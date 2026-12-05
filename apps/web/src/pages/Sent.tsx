@@ -8,6 +8,7 @@ import type { SentNote } from '../lib/db';
 import { ENV } from '../lib/env';
 import { formatBytes, formatDateTime, shortId } from '../lib/format';
 import { VERDICT_INFO } from '../lib/labels';
+import { checkReceipts, type ReceiptCheck } from '../lib/receipts';
 import { navigate } from '../lib/router';
 
 function recipientState(r: SentRecipient, expired: boolean): { text: string; tone: Tone } {
@@ -29,9 +30,28 @@ function guestState(g: SentGuest, expired: boolean): { text: string; tone: Tone 
 
 type RevokeTarget = { item: SentItem; kind: 'member'; r: SentRecipient } | { item: SentItem; kind: 'guest'; g: SentGuest };
 
+function ReceiptBadge({ r, check }: { r: SentRecipient; check: ReceiptCheck | undefined }) {
+  if (!r.receiptSigned) return r.opensUsed > 0 ? <Badge tone="neutral">No receipt yet</Badge> : null;
+  if (!check) return <Badge tone="neutral">Checking receipt</Badge>;
+  if (check.state === 'verified') {
+    return (
+      <span title={`Opened ${formatDateTime(check.openedAt.toISOString())}, signed with the recipient’s key`}>
+        <Badge tone="ok">Receipt verified</Badge>
+      </span>
+    );
+  }
+  if (check.state === 'key-changed') return <Badge tone="warn">Receipt: recipient key changed</Badge>;
+  return (
+    <span title={check.reason}>
+      <Badge tone="danger">Receipt invalid</Badge>
+    </span>
+  );
+}
+
 export function SentPage() {
-  const { db, me } = useApp();
+  const { db, me, keys } = useApp();
   const [items, setItems] = useState<SentItem[] | null>(null);
+  const [checks, setChecks] = useState<Map<string, ReceiptCheck>>(new Map());
   const [notes, setNotes] = useState<Map<string, SentNote>>(new Map());
   const [error, setError] = useState<string | null>(null);
   const [revoke, setRevoke] = useState<RevokeTarget | null>(null);
@@ -51,6 +71,28 @@ export function SentPage() {
     );
   }, [db]);
   useEffect(load, [load]);
+
+  useEffect(() => {
+    if (!items) return;
+    let live = true;
+    for (const t of items) {
+      if (!t.receiptRequested || !t.recipients.some((r) => r.receiptSigned)) continue;
+      checkReceipts(t.transferId, keys.edPk).then(
+        (m) => {
+          if (!live) return;
+          setChecks((prev) => {
+            const next = new Map(prev);
+            for (const [userId, c] of m) next.set(`${t.transferId}:${userId}`, c);
+            return next;
+          });
+        },
+        () => undefined,
+      );
+    }
+    return () => {
+      live = false;
+    };
+  }, [items, keys]);
 
   const doDelete = async () => {
     if (!removing) return;
@@ -156,7 +198,10 @@ export function SentPage() {
                             {r.revokedAt ? ` · revoked ${formatDateTime(r.revokedAt)}` : ''}
                           </div>
                         </div>
-                        <Badge tone={st.tone}>{st.text}</Badge>
+                        <div className="row">
+                          <Badge tone={st.tone}>{st.text}</Badge>
+                          {t.receiptRequested ? <ReceiptBadge r={r} check={checks.get(`${t.transferId}:${r.userId}`)} /> : null}
+                        </div>
                         {canRevoke ? (
                           <Button size="sm" variant="danger" onClick={() => setRevoke({ item: t, kind: 'member', r })}>
                             Revoke

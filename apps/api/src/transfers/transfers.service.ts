@@ -13,6 +13,7 @@ import {
   type SentRecipient,
   type SentResponse,
   type TransferLanding,
+  type TransferReceiptsResponse,
   type UploadTarget,
   type UploadUrlResponse,
   type Verdict,
@@ -44,7 +45,8 @@ import {
 import { markTransferDeleted, removeObjectAfterCommit } from './deletion.js';
 import { MANIFEST_SIG_LABEL, parseManifest } from './manifest.js';
 import { TransferNotifications } from './notifications.js';
-import type { ClientEventDto, CreateTransferDto } from './transfers.dto.js';
+import { RECEIPT_CLOCK_SKEW_MS, manifestHash, parseReceipt } from './receipt.js';
+import type { ClientEventDto, CreateTransferDto, SubmitReceiptDto } from './transfers.dto.js';
 import { watermarkCode } from './watermark.js';
 
 /** The one statement that releases a key (plan section 4, "The atomic open"), plus two narrowing
@@ -64,7 +66,7 @@ UPDATE recipient r
    AND t.expires_at   IS NOT NULL
    AND t.expires_at   > clock_timestamp()
    AND r.opens_used   < r.max_opens
-RETURNING r.id, r.sealed_key, r.opens_used, t.manifest, t.manifest_sig, t.meta_ct, t.object_key, t.label`;
+RETURNING r.id, r.sealed_key, r.opens_used, t.manifest, t.manifest_sig, t.meta_ct, t.object_key, t.label, t.receipt_requested`;
 
 /** Re-download window after the caller's own last open. */
 export const DOWNLOAD_WINDOW_MINUTES = 10;
@@ -88,6 +90,7 @@ interface TransferRow {
   expires_at: Date;
   completed_at: Date | null;
   deleted_at: Date | null;
+  receipt_requested: boolean;
   owner_email: string;
   owner_display_name: string;
 }
@@ -102,6 +105,7 @@ interface RecipientRow {
   last_open_at: Date | null;
   revoked_at: Date | null;
   has_key: boolean;
+  receipt_signed: boolean;
 }
 
 interface GuestRow {
@@ -148,18 +152,21 @@ function sentRecipient(r: RecipientRow): SentRecipient {
     opensUsed: r.opens_used,
     lastOpenAt: iso(r.last_open_at),
     revokedAt: iso(r.revoked_at),
+    receiptSigned: r.receipt_signed,
   };
 }
 
 const TRANSFER_SELECT = `
   SELECT t.id, t.owner_id, t.object_key, t.ct_len, t.label, t.verdict, t.created_at, t.expires_at,
-         t.completed_at, t.deleted_at, u.email AS owner_email, u.display_name AS owner_display_name
+         t.completed_at, t.deleted_at, t.receipt_requested, u.email AS owner_email, u.display_name AS owner_display_name
     FROM transfer t JOIN app_user u ON u.id = t.owner_id`;
 
 const RECIPIENT_SELECT = `
   SELECT r.transfer_id, r.user_id, u.email, u.display_name, r.max_opens, r.opens_used,
-         r.last_open_at, r.revoked_at, (r.sealed_key IS NOT NULL) AS has_key
-    FROM recipient r JOIN app_user u ON u.id = r.user_id`;
+         r.last_open_at, r.revoked_at, (r.sealed_key IS NOT NULL) AS has_key,
+         (rc.transfer_id IS NOT NULL) AS receipt_signed
+    FROM recipient r JOIN app_user u ON u.id = r.user_id
+    LEFT JOIN receipt rc ON rc.transfer_id = r.transfer_id AND rc.user_id = r.user_id`;
 
 @Injectable()
 export class TransfersService {
@@ -250,8 +257,8 @@ export class TransfersService {
 
       const ins = await c.query(
         `INSERT INTO transfer (id, owner_id, object_key, manifest, manifest_sig, meta_ct, ct_len, label, verdict,
-                               verdict_rules, override_reason, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11, $12)
+                               verdict_rules, override_reason, expires_at, receipt_requested)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11, $12, $13)
          ON CONFLICT (id) DO NOTHING RETURNING id`,
         [
           body.transferId,
@@ -266,6 +273,7 @@ export class TransfersService {
           body.verdictRules,
           decision.overrideUsed ? body.override!.reason : null,
           expiresAt,
+          body.requestReceipt === true || LABEL_RULES[body.label].receiptRequired,
         ],
       );
       if (ins.rowCount !== 1) return { conflict: true as const };
@@ -401,6 +409,7 @@ export class TransfersService {
         meta_ct: Buffer;
         object_key: string;
         label: Label;
+        receipt_requested: boolean;
       }>(OPEN_SQL, [transferId, p.userId]);
       const row = r.rows[0];
       if (r.rowCount === 1 && row) {
@@ -424,6 +433,7 @@ export class TransfersService {
           downloadUrl,
           watermarkCode: code,
           watermarkRequired: LABEL_RULES[row.label].watermark,
+          receiptRequested: row.receipt_requested,
         };
         return response;
       }
@@ -562,6 +572,80 @@ export class TransfersService {
     await removeObjectAfterCommit(this.db, this.store, this.log, transferId, objectKey);
   }
 
+  /* ------------------------------ signed receipts ------------------------------ */
+
+  async submitReceipt(p: Principal, transferId: string, body: SubmitReceiptDto): Promise<void> {
+    requireUser(p);
+    const receipt = decodeB64Strict(body.receipt);
+    if (!receipt || receipt.length !== SIZES.RECEIPT) throw validation('receipt must be 152 bytes');
+    const sig = decodeB64Strict(body.sig);
+    if (!sig || sig.length !== SIZES.SIGNATURE) throw validation('sig must be 64 bytes');
+    const parsed = parseReceipt(receipt);
+    if (!parsed) throw validation('receipt is malformed');
+
+    const t = await this.loadTransfer(this.db, transferId);
+    const rr = await this.db.query<{ transfer_id: string; user_id: string }>(
+      'SELECT transfer_id, user_id FROM recipient WHERE transfer_id = $1 AND user_id = $2',
+      [transferId, p.userId],
+    );
+    requireFound(isNamedRecipient(p, t, rr.rows[0]));
+    if (parsed.transferId !== transferId || parsed.recipientId !== p.userId) {
+      throw validation('receipt is for another transfer or recipient');
+    }
+
+    await this.db.tx(async (c) => {
+      const r = await c.query<{ opens_used: number; manifest: Buffer; receipt_requested: boolean; created_at: Date; now: Date }>(
+        `SELECT r.opens_used, t.manifest, t.receipt_requested, t.created_at, clock_timestamp() AS now
+           FROM recipient r JOIN transfer t ON t.id = r.transfer_id
+          WHERE r.transfer_id = $1 AND r.user_id = $2
+            FOR UPDATE OF r`,
+        [transferId, p.userId],
+      );
+      const row = r.rows[0];
+      if (!row) throw notFound();
+      if (!row.receipt_requested) throw conflict('no receipt was requested for this transfer');
+      if (row.opens_used < 1) throw conflict('the transfer has not been opened');
+      if (!manifestHash(row.manifest).equals(parsed.manifestHash)) throw validation('receipt is for another manifest');
+
+      const k = await c.query<{ key_record: Buffer }>('SELECT key_record FROM user_key WHERE user_id = $1', [p.userId]);
+      const kr = k.rows[0] ? parseKeyRecord(k.rows[0].key_record) : null;
+      if (!kr || !kr.edPk.equals(parsed.edPk)) throw validation('receipt key is not the registered key');
+      if (!ed25519Verify(kr.edPk, receipt, sig)) throw validation('receipt signature does not verify');
+
+      const at = parsed.openedAt.getTime();
+      if (at < row.created_at.getTime() - RECEIPT_CLOCK_SKEW_MS || at > row.now.getTime() + RECEIPT_CLOCK_SKEW_MS) {
+        throw validation('receipt time is out of range');
+      }
+
+      const ins = await c.query(
+        `INSERT INTO receipt (transfer_id, user_id, body, sig) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (transfer_id, user_id) DO NOTHING`,
+        [transferId, p.userId, receipt, sig],
+      );
+      if (ins.rowCount !== 1) throw conflict('a receipt was already recorded');
+      await this.audit.append(c, { actor: p.userId, action: 'RECEIPT_SIGNED', detail: { transferId, recipientId: p.userId } });
+    });
+  }
+
+  async receipts(p: Principal, transferId: string): Promise<TransferReceiptsResponse> {
+    requireUser(p);
+    const t = await this.loadTransfer(this.db, transferId);
+    requireFound(isOwner(p, t));
+    const m = await this.db.query<{ manifest: Buffer; manifest_sig: Buffer }>(
+      'SELECT manifest, manifest_sig FROM transfer WHERE id = $1',
+      [transferId],
+    );
+    const rs = await this.db.query<{ user_id: string; body: Buffer; sig: Buffer }>(
+      'SELECT rc.user_id, rc.body, rc.sig FROM receipt rc JOIN recipient r ON r.transfer_id = rc.transfer_id AND r.user_id = rc.user_id WHERE rc.transfer_id = $1 ORDER BY r.position',
+      [transferId],
+    );
+    return {
+      manifest: m.rows[0]!.manifest.toString('base64'),
+      manifestSig: m.rows[0]!.manifest_sig.toString('base64'),
+      receipts: rs.rows.map((r) => ({ userId: r.user_id, receipt: r.body.toString('base64'), sig: r.sig.toString('base64') })),
+    };
+  }
+
   /* ------------------------------ client events ------------------------------ */
 
   async clientEvent(p: Principal, transferId: string, body: ClientEventDto): Promise<void> {
@@ -616,6 +700,7 @@ export class TransfersService {
         opensUsed: mine.opens_used,
         revoked: mine.revoked_at !== null,
         openable: isOpenable(tr, mine, new Date()),
+        receiptRequested: tr.receipt_requested,
       },
     };
   }
@@ -631,7 +716,7 @@ export class TransfersService {
       }
     >(
       `SELECT t.id, t.owner_id, t.object_key, t.ct_len, t.label, t.verdict, t.created_at, t.expires_at,
-              t.completed_at, t.deleted_at, u.email AS owner_email, u.display_name AS owner_display_name,
+              t.completed_at, t.deleted_at, t.receipt_requested, u.email AS owner_email, u.display_name AS owner_display_name,
               r.max_opens, r.opens_used, r.revoked_at, (r.sealed_key IS NOT NULL) AS has_key
          FROM recipient r
          JOIN transfer t ON t.id = r.transfer_id
@@ -693,6 +778,7 @@ export class TransfersService {
         completed: t.completed_at !== null,
         deleted: t.deleted_at !== null,
         verdict: t.verdict,
+        receiptRequested: t.receipt_requested,
         recipients: (byTransfer.get(t.id) ?? []).map(sentRecipient),
         guests: (guestsBy.get(t.id) ?? []).map(sentGuest),
       }));

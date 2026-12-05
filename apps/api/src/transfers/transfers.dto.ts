@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsObject,
@@ -28,6 +29,7 @@ import {
   type Label,
   type OverrideReason,
   type PolicyRule,
+  type SubmitReceiptRequest,
   type Verdict,
 } from '@seyf/contracts';
 import { UUID_V4 } from '../platform/b64.js';
@@ -85,6 +87,12 @@ export class CreateTransferDto implements CreateTransferRequest {
   @ValidateNested({ each: true })
   @Type(() => GuestLinkDto)
   guests?: GuestLinkDto[];
+  @IsOptional() @IsBoolean() requestReceipt?: boolean;
+}
+
+export class SubmitReceiptDto implements SubmitReceiptRequest {
+  @IsString() @MaxLength(b64Max(SIZES.RECEIPT)) receipt!: string;
+  @IsString() @MaxLength(b64Max(SIZES.SIGNATURE)) sig!: string;
 }
 
 export class ClientEventDto implements ClientEventRequest {

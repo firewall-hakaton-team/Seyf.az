@@ -8,7 +8,7 @@ import {
   type OpenTransferResponse,
   type TransferLanding,
 } from '@seyf/contracts';
-import { fromB64, openTransfer, SeyfCryptoError, type FileMeta, type Manifest } from '@seyf/crypto';
+import { fromB64, openTransfer, SeyfCryptoError, signReceipt, toB64, type FileMeta, type Manifest } from '@seyf/crypto';
 import { IconAlert, IconCheck, IconClock, IconDownload, IconEye, IconFileLock, IconLock, IconRefresh, IconShieldCheck, IconX } from '../components/Icons';
 import { TrustBadge } from '../components/Trust';
 import { VerifyDialog, type VerifyTarget } from '../components/VerifyDialog';
@@ -74,6 +74,7 @@ export function OpenPage({ transferId }: { transferId: string }) {
   const [failure, setFailure] = useState<{ title: string; text: string; retryDownload?: boolean; senderChange?: CheckedContact } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [contacts, setContacts] = useState<Map<string, ContactPin>>(new Map());
+  const [receipt, setReceipt] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
 
   const opened = useRef<OpenTransferResponse | null>(null);
   const openedAt = useRef<number>(0);
@@ -215,6 +216,7 @@ export function OpenPage({ transferId }: { transferId: string }) {
       const declared = declaredKind(out.meta.type, name);
       const labelRule = (LABEL_RULES as Record<string, { watermark: boolean } | undefined>)[out.manifest.label];
       setResult({ manifest: out.manifest, meta: out.meta, name, preview, declared, watermark: o.watermarkRequired || !!labelRule?.watermark, sender: s });
+      if (o.receiptRequested) void sendReceipt();
       void db.listContacts().then((l) => setContacts(new Map(l.map((c) => [c.userId, c]))));
     } catch (e) {
       const step = e instanceof SeyfCryptoError && e.step ? e.step : null;
@@ -228,6 +230,19 @@ export function OpenPage({ transferId }: { transferId: string }) {
       });
     } finally {
       setRunning(false);
+    }
+  };
+
+  const sendReceipt = async () => {
+    const o = opened.current;
+    if (!o) return;
+    setReceipt('sending');
+    try {
+      const { receipt: body, sig } = signReceipt(keys, transferId, fromB64(o.manifest), new Date(openedAt.current));
+      await api.submitReceipt(transferId, { receipt: toB64(body), sig: toB64(sig) });
+      setReceipt('sent');
+    } catch (e) {
+      setReceipt(e instanceof ApiError && e.status === 409 ? 'sent' : 'failed');
     }
   };
 
@@ -306,7 +321,25 @@ export function OpenPage({ transferId }: { transferId: string }) {
       />
 
       {result ? (
-        <ResultView result={result} contacts={contacts} selfId={me.userId} onDownload={download} render={render} setChannel={setChannel} />
+        <>
+          <ResultView result={result} contacts={contacts} selfId={me.userId} onDownload={download} render={render} setChannel={setChannel} />
+          {receipt === 'sent' ? (
+            <div className="mt-16">
+              <Banner tone="ok" title="Signed receipt sent">
+                Your browser signed a proof of opening with your key. The sender can verify it.
+              </Banner>
+            </div>
+          ) : null}
+          {receipt === 'failed' ? (
+            <div className="mt-16">
+              <Banner tone="warn" title="The signed receipt could not be sent">
+                <Button size="sm" onClick={() => void sendReceipt()}>
+                  Send it again
+                </Button>
+              </Banner>
+            </div>
+          ) : null}
+        </>
       ) : (
         <div className="grid-side">
           <div className="stack-lg">
@@ -384,6 +417,9 @@ export function OpenPage({ transferId }: { transferId: string }) {
                       <p className="small">
                         Uses 1 of your {left} {left === 1 ? 'open' : 'opens'}.
                       </p>
+                      {self.receiptRequested ? (
+                        <p className="small">The sender asked for a signed receipt. After the checks pass, your browser signs one with your key.</p>
+                      ) : null}
                       <Button variant="primary" size="lg" block onClick={() => void start()} busy={running}>
                         Open securely
                       </Button>

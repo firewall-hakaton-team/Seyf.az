@@ -43,6 +43,8 @@ const CONTRACT_ROUTES = [
   'GET /api/guest/:linkId/open',
   'HEAD /api/guest/:linkId/open',
   'POST /api/transfers/:id/events',
+  'POST /api/transfers/:id/receipt',
+  'GET /api/transfers/:id/receipts',
   'GET /api/audit',
   'GET /api/audit/verify',
   'GET /api/audit/head',

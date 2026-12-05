@@ -115,6 +115,7 @@ export function SendPage() {
   const [expiry, setExpiry] = useState(defaults('internal').expiry);
   const [opens, setOpens] = useState(defaults('internal').opens);
   const [override, setOverride] = useState<OverrideReason | null>(null);
+  const [wantReceipt, setWantReceipt] = useState(false);
 
   /* sending */
   const [stage, setStage] = useState<Stage | null>(null);
@@ -312,6 +313,7 @@ export function SendPage() {
         verdict: scan.verdict,
         verdictRules: scan.rules,
         recipients: out.sealedKeys.map((s) => ({ userId: s.userId, sealedKey: toB64(s.sealedKey) })),
+        requestReceipt: LABEL_RULES[label].receiptRequired || wantReceipt,
       };
       if (needsOverride && override) body.override = { reason: override };
       if (out.guestLinks.length) {
@@ -598,6 +600,22 @@ export function SendPage() {
                 <span className="field-hint">Up to {rule.maxOpensMax} for this label</span>
               </div>
             </div>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={rule.receiptRequired || wantReceipt}
+                disabled={rule.receiptRequired}
+                onChange={(e) => setWantReceipt(e.target.checked)}
+              />
+              <span>
+                Request a signed receipt
+                <span className="field-hint">
+                  {rule.receiptRequired
+                    ? ' Always on for this label. Each recipient’s browser signs a proof of opening with their own key.'
+                    : ' Each recipient’s browser signs a proof of opening with their own key.'}
+                </span>
+              </span>
+            </label>
             </div>
           </section>
 
