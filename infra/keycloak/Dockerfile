@@ -11,6 +11,8 @@ RUN /opt/keycloak/bin/kc.sh build
 
 FROM quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
 COPY --from=builder /opt/keycloak/ /opt/keycloak/
+# Seyf sign-in theme (login pages only); the realm selects it with loginTheme=seyf.
+COPY --chown=1000:0 themes/seyf /opt/keycloak/themes/seyf
 USER 1000
 # Health lives on the management port (9000), which is never routed by Caddy.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=90s --retries=12 \

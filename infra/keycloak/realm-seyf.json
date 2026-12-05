@@ -1,6 +1,7 @@
 {
   "realm": "seyf",
   "displayName": "Seyf",
+  "loginTheme": "seyf",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,
