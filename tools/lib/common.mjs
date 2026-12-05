@@ -13,6 +13,7 @@ export const ORIGINS = {
   store: 'https://s3.seyf.localhost',
   auth: 'https://auth.seyf.localhost',
   view: 'https://view.seyf.localhost',
+  mail: 'https://mail.seyf.localhost',
 };
 export const BUCKET = process.env.S3_BUCKET || 'seyf-objects';
 

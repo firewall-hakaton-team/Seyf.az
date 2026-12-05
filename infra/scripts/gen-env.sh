@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Writes .env at the repository root with a strong random value for every
 # variable named in .env.example. Refuses to overwrite an existing .env unless
-# --force is given (overwriting breaks an existing stack: the database and the
+# --force is given, or --add-missing to only append new variables (overwriting breaks an existing stack: the database and the
 # object store keep the old credentials in their volumes).
 set -euo pipefail
 
@@ -10,13 +10,15 @@ EXAMPLE="$ROOT/.env.example"
 TARGET="$ROOT/.env"
 
 force=false
+add_missing=false
 case "${1:-}" in
   --force) force=true ;;
+  --add-missing) add_missing=true ;;
   "") ;;
-  *) echo "usage: $0 [--force]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--force | --add-missing]" >&2; exit 2 ;;
 esac
 
-if [[ -e "$TARGET" && "$force" != true ]]; then
+if [[ -e "$TARGET" && "$force" != true && "$add_missing" != true ]]; then
   echo "refusing to overwrite $TARGET (use --force; then also run 'docker compose down -v', the volumes hold the old secrets)" >&2
   exit 1
 fi
@@ -41,6 +43,21 @@ value_for() {
     *)                           rand 40 'A-Za-z0-9' ;;   # URL-safe: used inside connection URLs
   esac
 }
+
+# --add-missing: an existing .env gets a value for every variable added to
+# .env.example since it was written; existing values are never touched.
+if [[ "$add_missing" == true && -e "$TARGET" ]]; then
+  [[ -s "$TARGET" && -n "$(tail -c1 "$TARGET")" ]] && echo >> "$TARGET"
+  added=0
+  for name in $(grep -E '^[A-Z][A-Z0-9_]*=' "$EXAMPLE" | cut -d= -f1); do
+    grep -qE "^${name}=" "$TARGET" && continue
+    printf '%s=%s
+' "$name" "$(value_for "$name")" >> "$TARGET"
+    added=$((added + 1))
+  done
+  if (( added > 0 )); then echo "added $added new variable(s) to $TARGET"; fi
+  exit 0
+fi
 
 umask 077
 tmp="$(mktemp "$ROOT/.env.tmp.XXXXXX")"

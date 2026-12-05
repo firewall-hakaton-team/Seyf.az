@@ -31,6 +31,10 @@ x-api-env: &api-env
   S3_SECRET_KEY: ${S3_SECRET_KEY:?run infra/scripts/gen-env.sh}
   APP_ORIGIN: https://seyf.localhost
   WATERMARK_KEY: ${WATERMARK_KEY:?run infra/scripts/gen-env.sh}
+  # Content-free "you have a new file" mail (apps/api/src/transfers/notifications.ts).
+  # Local demo: the Mailpit catcher below. Production: the organisation's SMTP relay.
+  SMTP_URL: smtp://mail:1025
+  MAIL_FROM: Seyf <no-reply@seyf.localhost>
 
 x-api-build: &api-build
   context: .
@@ -127,6 +131,28 @@ services:
       retries: 20
       start_period: 10s
 
+  # Local demo mail catcher: receives the notification mail on the internal network and shows it
+  # at https://mail.seyf.localhost (basic auth: user "demo", password MAIL_UI_PASSWORD from .env).
+  # Messages live in /tmp (tmpfs) only and are gone when the container stops.
+  mail:
+    <<: *hardening
+    image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
+    user: "10001:10001"
+    environment:
+      MP_UI_AUTH: demo:${MAIL_UI_PASSWORD:?run infra/scripts/gen-env.sh --add-missing}
+      MP_DISABLE_VERSION_CHECK: "true"
+      MP_BLOCK_REMOTE_CSS_AND_FONTS: "true"
+      MP_MAX_MESSAGES: "500"
+    tmpfs:
+      - /tmp:mode=1777
+    networks: [internal]
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+
   api-migrate:
     <<: *hardening
     build: *api-build
@@ -155,6 +181,7 @@ services:
       postgres: { condition: service_healthy }
       keycloak: { condition: service_healthy }
       store: { condition: service_healthy }
+      mail: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 10s

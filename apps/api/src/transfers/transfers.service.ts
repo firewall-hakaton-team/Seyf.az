@@ -41,6 +41,7 @@ import {
 } from '../policy/policy.js';
 import { markTransferDeleted, removeObjectAfterCommit } from './deletion.js';
 import { MANIFEST_SIG_LABEL, parseManifest } from './manifest.js';
+import { TransferNotifications } from './notifications.js';
 import type { ClientEventDto, CreateTransferDto } from './transfers.dto.js';
 import { watermarkCode } from './watermark.js';
 
@@ -140,6 +141,7 @@ export class TransfersService {
     private readonly audit: AuditService,
     private readonly store: ObjectStore,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly notifications: TransferNotifications,
   ) {}
 
   /* ------------------------------ create ------------------------------ */
@@ -324,6 +326,11 @@ export class TransfersService {
       return row.completed_at;
     });
     if (!completedAt) throw conflict('transfer already completed');
+    // After the commit; best effort and content-free (see notifications.ts). Never fails the request.
+    await this.notifications.transferCompleted(
+      { id: transferId, label: t!.label, expiresAt: t!.expires_at, senderName: t!.owner_display_name, senderEmail: t!.owner_email },
+      p.userId,
+    );
     return { transferId, completedAt: completedAt.toISOString() };
   }
 

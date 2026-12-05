@@ -11,6 +11,7 @@ import { configureApp } from '../src/bootstrap';
 import { TokenRejected, TokenVerifier, type VerifiedClaims } from '../src/identity/token-verifier';
 import { APP_CONFIG, type AppConfig } from '../src/platform/config';
 import { SafeLogger } from '../src/platform/logger';
+import { InMemoryMailer, Mailer } from '../src/platform/mailer';
 import { InMemoryObjectStore, ObjectStore } from '../src/platform/object-store';
 
 /** Issues opaque test tokens for given claims; accepts nothing else. */
@@ -33,6 +34,7 @@ export interface TestCtx {
   http: ReturnType<INestApplication['getHttpServer']>;
   verifier: FakeTokenVerifier;
   store: InMemoryObjectStore;
+  mailer: InMemoryMailer;
   owner: pg.Pool;
   api: pg.Pool;
   logs: string[];
@@ -57,6 +59,7 @@ export function testConfig(): AppConfig {
     watermarkKey: randomBytes(32),
     sweepIntervalMs: 0,
     userQuotaBytes: 2 * 1024 * 1024 * 1024,
+    smtp: null,
   };
 }
 
@@ -64,6 +67,7 @@ export async function createTestApp(): Promise<TestCtx> {
   await sodium.ready;
   const verifier = new FakeTokenVerifier();
   const store = new InMemoryObjectStore();
+  const mailer = new InMemoryMailer();
   const logs: string[] = [];
   const config = testConfig();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
@@ -73,6 +77,8 @@ export async function createTestApp(): Promise<TestCtx> {
     .useValue(verifier)
     .overrideProvider(ObjectStore)
     .useValue(store)
+    .overrideProvider(Mailer)
+    .useValue(mailer)
     .compile();
   const app = moduleRef.createNestApplication({
     bodyParser: false,
@@ -87,6 +93,7 @@ export async function createTestApp(): Promise<TestCtx> {
     http: app.getHttpServer(),
     verifier,
     store,
+    mailer,
     owner,
     api,
     logs,

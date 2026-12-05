@@ -65,12 +65,13 @@ infra/scripts/trust-local-ca.sh  # prints the one sudo command that trusts Caddy
 | https://auth.seyf.localhost | Keycloak, realm `seyf` only (`/admin` and `/realms/master` are 404) |
 | https://s3.seyf.localhost | object store, presigned URLs only; every response is forced to `octet-stream`, `attachment`, `nosniff`, `CSP: sandbox` |
 | https://view.seyf.localhost | sandboxed document viewer, framed by the app only |
+| https://mail.seyf.localhost | demo mail catcher: the content-free "new file" mail lands here (user `demo`, password `MAIL_UI_PASSWORD` in `.env`) |
 
 Demo users: `leyla`, `rauf`, `kamran`, `audit` (role `seyf-auditor`), `admin` (role `seyf-admin`), all `@seyf.local`, password `DEMO_USER_PASSWORD` from `.env`.
 
 ### What runs
 
-`compose.yaml` (project `seyf`): `postgres`, `keycloak` (production `start --optimized`, realm imported from `infra/keycloak/realm-seyf.json`), `store` (RustFS), `api-migrate` (one-shot, `node dist/migrate.js` as `seyf_owner`), `api` (runtime role `seyf_api`), `caddy` (builds `apps/web` and `apps/viewer`, serves the four origins).
+`compose.yaml` (project `seyf`): `postgres`, `keycloak` (production `start --optimized`, realm imported from `infra/keycloak/realm-seyf.json`), `store` (RustFS), `api-migrate` (one-shot, `node dist/migrate.js` as `seyf_owner`), `api` (runtime role `seyf_api`), `caddy` (builds `apps/web` and `apps/viewer`, serves the four origins), `mail` (Mailpit, local demo mail catcher on the internal network; its UI is served at `mail.seyf.localhost`).
 Only Caddy is published, on `127.0.0.1:443/80`; everything else is on the `internal` network (`internal: true`).
 Every container is non-root, `read_only`, `cap_drop: [ALL]`, `no-new-privileges`; images are pinned by digest.
 Secrets come only from `.env` (`infra/scripts/gen-env.sh`, mode 600); Compose refuses to start without it.
