@@ -18,6 +18,19 @@ export interface AppConfig {
   watermarkKey: Buffer;
   /** Sweep interval in ms; 0 disables the timer (tests call the sweep directly). */
   sweepIntervalMs: number;
+  /** Ciphertext bytes one user may hold in live (not deleted) transfers; reserved at create time. */
+  userQuotaBytes: number;
+}
+
+export const DEFAULT_USER_QUOTA_BYTES = 2 * 1024 * 1024 * 1024;
+
+function positiveInt(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const raw = env[name]?.trim();
+  if (!raw) return fallback;
+  if (!/^[1-9][0-9]{0,15}$/.test(raw)) throw new ConfigError(`${name} must be a positive integer`);
+  const n = Number(raw);
+  if (!Number.isSafeInteger(n)) throw new ConfigError(`${name} must be a positive integer`);
+  return n;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -89,5 +102,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     appOrigin: url(env, 'APP_ORIGIN', ['http:', 'https:']),
     watermarkKey: decodeWatermarkKey(req(env, 'WATERMARK_KEY')),
     sweepIntervalMs: 60_000,
+    userQuotaBytes: positiveInt(env, 'USER_QUOTA_BYTES', DEFAULT_USER_QUOTA_BYTES),
   };
 }

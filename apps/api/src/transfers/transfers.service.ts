@@ -22,7 +22,7 @@ import { decodeB64Strict } from '../platform/b64.js';
 import { APP_CONFIG, type AppConfig } from '../platform/config.js';
 import { Db } from '../platform/db.js';
 import { ed25519Verify } from '../platform/ed25519.js';
-import { conflict, gone, notFound, unprocessable, validation } from '../platform/errors.js';
+import { conflict, gone, notFound, tooManyRequests, unprocessable, validation } from '../platform/errors.js';
 import { ObjectStore } from '../platform/object-store.js';
 import {
   canRevoke,
@@ -62,6 +62,14 @@ RETURNING r.id, r.sealed_key, r.opens_used, t.manifest, t.manifest_sig, t.meta_c
 
 /** Re-download window after the caller's own last open. */
 export const DOWNLOAD_WINDOW_MINUTES = 10;
+
+/** Advisory-lock class for per-user quota reservation (two-key space, apart from the audit lock). */
+export const QUOTA_LOCK_CLASS = 4242002;
+
+/** Failed opens a user may make in the window before every open is refused with 429.
+ *  Only failures count, so normal use never locks anyone out and a success says nothing. */
+export const OPEN_FAILURE_LIMIT = 20;
+export const OPEN_FAILURE_WINDOW_MINUTES = 5;
 
 interface TransferRow {
   id: string;
@@ -184,6 +192,17 @@ export class TransfersService {
       ]);
       if (rk.rows.length !== recipientIds.length) throw unprocessable('every recipient must have registered keys');
 
+      // Quota is reserved now, from the declared size, so parallel creates cannot overshoot it:
+      // the per-user lock serialises them and the sum includes every live transfer, finished or not.
+      await c.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [QUOTA_LOCK_CLASS, p.userId]);
+      const used = await c.query<{ used: string }>(
+        'SELECT coalesce(sum(ct_len), 0)::text AS used FROM transfer WHERE owner_id = $1 AND deleted_at IS NULL',
+        [p.userId],
+      );
+      if (Number(used.rows[0]!.used) + body.ctLen > this.config.userQuotaBytes) {
+        throw unprocessable('storage quota exceeded');
+      }
+
       const ins = await c.query(
         `INSERT INTO transfer (id, owner_id, object_key, manifest, manifest_sig, meta_ct, ct_len, label, verdict,
                                verdict_rules, override_reason, expires_at)
@@ -292,6 +311,15 @@ export class TransfersService {
 
   async open(p: Principal, transferId: string): Promise<OpenTransferResponse> {
     requireUser(p);
+    // Read-only check before anything changes: a locked-out caller leaves no trace and consumes nothing.
+    const failures = await this.db.query<{ n: number }>(
+      `SELECT count(*)::int AS n FROM audit_event
+        WHERE action = 'OPEN_DENIED' AND actor = $1
+          AND ts > clock_timestamp() - make_interval(mins => $2)`,
+      [p.userId, OPEN_FAILURE_WINDOW_MINUTES],
+    );
+    if (failures.rows[0]!.n >= OPEN_FAILURE_LIMIT) throw tooManyRequests();
+
     const out = await this.db.tx(async (c) => {
       const r = await c.query<{
         id: string;

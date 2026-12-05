@@ -35,3 +35,4 @@ export const conflict = (m?: string) => new ApiHttpError('CONFLICT', m);
 export const validation = (m?: string) => new ApiHttpError('VALIDATION', m);
 export const unprocessable = (m?: string) => new ApiHttpError('UNPROCESSABLE', m);
 export const methodNotAllowed = () => new ApiHttpError('METHOD_NOT_ALLOWED');
+export const tooManyRequests = () => new ApiHttpError('TOO_MANY_REQUESTS');
