@@ -1,0 +1,34 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Seyf.Core", "Seyf.Core\Seyf.Core.csproj", "{3B8937CF-200F-440E-84FD-0DD79EF45487}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Seyf.Core.Tests", "Seyf.Core.Tests\Seyf.Core.Tests.csproj", "{DB3719DC-F90E-47D6-82D8-327DD0AB1F90}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Seyf.Windows", "Seyf.Windows\Seyf.Windows.csproj", "{E7ED01F1-2ACE-4734-BA1F-A8AC23A0F081}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{3B8937CF-200F-440E-84FD-0DD79EF45487}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{3B8937CF-200F-440E-84FD-0DD79EF45487}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{3B8937CF-200F-440E-84FD-0DD79EF45487}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{3B8937CF-200F-440E-84FD-0DD79EF45487}.Release|Any CPU.Build.0 = Release|Any CPU
+		{DB3719DC-F90E-47D6-82D8-327DD0AB1F90}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DB3719DC-F90E-47D6-82D8-327DD0AB1F90}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DB3719DC-F90E-47D6-82D8-327DD0AB1F90}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DB3719DC-F90E-47D6-82D8-327DD0AB1F90}.Release|Any CPU.Build.0 = Release|Any CPU
+		{E7ED01F1-2ACE-4734-BA1F-A8AC23A0F081}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{E7ED01F1-2ACE-4734-BA1F-A8AC23A0F081}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{E7ED01F1-2ACE-4734-BA1F-A8AC23A0F081}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{E7ED01F1-2ACE-4734-BA1F-A8AC23A0F081}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

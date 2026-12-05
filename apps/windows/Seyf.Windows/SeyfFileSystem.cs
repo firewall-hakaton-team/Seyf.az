@@ -1,0 +1,386 @@
+using System.Buffers;
+using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using Fsp;
+using Seyf.Core.Crypto;
+using Seyf.Core.Volume;
+using FileInfo = Fsp.Interop.FileInfo;
+using VolumeInfo = Fsp.Interop.VolumeInfo;
+
+namespace Seyf.Windows;
+
+/// <summary>
+/// WinFsp adapter: maps each file-system callback to <see cref="SeyfVolume"/>. WinFsp calls these on its own dispatcher
+/// threads (never Explorer's UI thread); network and crypto run there. No path, name or content is ever logged.
+/// </summary>
+internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<string> report) : FileSystemBase
+{
+    private const uint FileDirectoryFile = 0x00000001;
+    private const uint AttrReadOnly = 0x1, AttrDirectory = 0x10, AttrArchive = 0x20;
+    private const uint CleanupDeleteFlag = 0x01;
+    private const int StatusEndOfFile = unchecked((int)0xC0000011);
+    private readonly byte[] _fileSd = Sd(inherit: false);
+    private readonly byte[] _dirSd = Sd(inherit: true);
+    private readonly ConcurrentDictionary<FileHandle, byte> _open = new();
+
+    /// <summary>Uploads every file still being written (before lock or unmount). False if any upload failed.</summary>
+    public bool FlushAll()
+    {
+        var ok = true;
+        foreach (var h in _open.Keys)
+        {
+            if (!h.Node.Dirty) continue;
+            try
+            {
+                Run(volume.FlushAsync(h));
+            }
+            catch (FsException e)
+            {
+                report($"saving a file failed: {e.Reason}");
+                ok = false;
+            }
+        }
+        return ok;
+    }
+
+    private static byte[] Sd(bool inherit)
+    {
+        var sid = WindowsIdentity.GetCurrent().User!.Value;
+        var f = inherit ? "OICI" : "";
+        var sd = new RawSecurityDescriptor($"O:{sid}G:{sid}D:P(A;{f};FA;;;SY)(A;{f};FA;;;BA)(A;{f};FA;;;{sid})");
+        var b = new byte[sd.BinaryLength];
+        sd.GetBinaryForm(b, 0);
+        return b;
+    }
+
+    private static T Run<T>(Task<T> t) => t.GetAwaiter().GetResult();
+    private static void Run(Task t) => t.GetAwaiter().GetResult();
+
+    public override int ExceptionHandler(Exception ex)
+    {
+        if (ex is FsException fs)
+        {
+            if (fs.Status is NtStatus.DataError or NtStatus.NetworkUnreachable or NtStatus.DiskFull or NtStatus.IoDeviceError) report(fs.Reason);
+            return fs.Status;
+        }
+        report("internal error (" + ex.GetType().Name + ")");
+        return NtStatus.IoDeviceError;
+    }
+
+    public override int Init(object host0)
+    {
+        var host = (FileSystemHost)host0;
+        host.SectorSize = 4096;
+        host.SectorsPerAllocationUnit = 1;
+        host.MaxComponentLength = 255;
+        host.FileInfoTimeout = 1000;
+        host.CaseSensitiveSearch = false;
+        host.CasePreservedNames = true;
+        host.UnicodeOnDisk = true;
+        host.PersistentAcls = true;
+        host.ReparsePoints = false;
+        host.NamedStreams = false;
+        host.ExtendedAttributes = false;
+        host.VolumeCreationTime = (ulong)DateTime.UtcNow.ToFileTimeUtc();
+        host.VolumeSerialNumber = 0x5E1F0001;
+        host.FileSystemName = "Seyf";
+        return NtStatus.Success;
+    }
+
+    public override int GetVolumeInfo(out VolumeInfo info)
+    {
+        info = default;
+        var (total, free) = Run(volume.SpaceAsync());
+        info.TotalSize = (ulong)total;
+        info.FreeSize = (ulong)free;
+        info.SetVolumeLabel("Seyf");
+        return NtStatus.Success;
+    }
+
+    public override int GetSecurityByName(string fileName, out uint fileAttributes, ref byte[] securityDescriptor)
+    {
+        var n = Run(volume.ResolveAsync(fileName));
+        if (n is null)
+        {
+            fileAttributes = 0;
+            return NtStatus.ObjectNameNotFound;
+        }
+        fileAttributes = Attributes(n);
+        if (securityDescriptor is not null) securityDescriptor = n.IsDir ? _dirSd : _fileSd;
+        return NtStatus.Success;
+    }
+
+    public override int Create(string fileName, uint createOptions, uint grantedAccess, uint fileAttributes, byte[] securityDescriptor, ulong allocationSize,
+        out object fileNode, out object fileDesc, out FileInfo fileInfo, out string normalizedName)
+    {
+        touch();
+        var h = Run(volume.CreateAsync(fileName, (createOptions & FileDirectoryFile) != 0));
+        fileNode = h.Node;
+        fileDesc = h;
+        _open[h] = 0;
+        fileInfo = Info(h.Node);
+        normalizedName = Normalized(fileName, h.Node);
+        return NtStatus.Success;
+    }
+
+    public override int Open(string fileName, uint createOptions, uint grantedAccess, out object fileNode, out object fileDesc, out FileInfo fileInfo, out string normalizedName)
+    {
+        var n = Run(volume.ResolveAsync(fileName));
+        if (n is null)
+        {
+            fileNode = fileDesc = null!;
+            fileInfo = default;
+            normalizedName = null!;
+            return NtStatus.ObjectNameNotFound;
+        }
+        var h = volume.Open(n);
+        _open[h] = 0;
+        fileNode = n;
+        fileDesc = h;
+        fileInfo = Info(n);
+        normalizedName = Normalized(fileName, n);
+        return NtStatus.Success;
+    }
+
+    public override int Overwrite(object fileNode, object fileDesc, uint fileAttributes, bool replaceFileAttributes, ulong allocationSize, out FileInfo fileInfo)
+    {
+        touch();
+        var h = (FileHandle)fileDesc;
+        Run(volume.TruncateOnOpenAsync(h));
+        fileInfo = Info(h.Node);
+        return NtStatus.Success;
+    }
+
+    public override void Cleanup(object fileNode, object fileDesc, string fileName, uint flags)
+    {
+        touch();
+        var h = (FileHandle)fileDesc;
+        try
+        {
+            if ((flags & CleanupDeleteFlag) != 0)
+            {
+                h.DeleteOnClose = true;
+                Run(volume.CloseAsync(h));
+            }
+            else if (h.Node.Dirty)
+            {
+                // Save on the application's close. Cleanup cannot return an error, so a failed upload is reported in the tray
+                // and the plaintext stays only in memory until the next flush or close retries it.
+                Run(volume.FlushAsync(h));
+            }
+        }
+        catch (FsException e)
+        {
+            report($"saving a file failed: {e.Reason}");
+        }
+    }
+
+    public override void Close(object fileNode, object fileDesc)
+    {
+        var h = (FileHandle)fileDesc;
+        _open.TryRemove(h, out _);
+        try
+        {
+            Run(volume.CloseAsync(h));
+        }
+        catch (FsException e)
+        {
+            report($"saving a file failed: {e.Reason}");
+        }
+    }
+
+    public override int Read(object fileNode, object fileDesc, IntPtr buffer, ulong offset, uint length, out uint bytesTransferred)
+    {
+        touch();
+        var h = (FileHandle)fileDesc;
+        if ((long)offset >= h.Node.Size)
+        {
+            bytesTransferred = 0;
+            return StatusEndOfFile;
+        }
+        var tmp = ArrayPool<byte>.Shared.Rent((int)length);
+        try
+        {
+            var got = Run(volume.ReadAsync(h, (long)offset, tmp.AsMemory(0, (int)length)));
+            Marshal.Copy(tmp, 0, buffer, got);
+            bytesTransferred = (uint)got;
+            return NtStatus.Success;
+        }
+        finally
+        {
+            Sodium.Zero(tmp.AsSpan(0, (int)length));
+            ArrayPool<byte>.Shared.Return(tmp);
+        }
+    }
+
+    public override int Write(object fileNode, object fileDesc, IntPtr buffer, ulong offset, uint length, bool writeToEndOfFile, bool constrainedIo,
+        out uint bytesTransferred, out FileInfo fileInfo)
+    {
+        touch();
+        var h = (FileHandle)fileDesc;
+        var size = (ulong)h.Node.Size;
+        if (constrainedIo)
+        {
+            if (offset >= size)
+            {
+                bytesTransferred = 0;
+                fileInfo = Info(h.Node);
+                return NtStatus.Success;
+            }
+            length = (uint)Math.Min(length, size - offset);
+        }
+        if (writeToEndOfFile) offset = size;
+        var tmp = ArrayPool<byte>.Shared.Rent((int)length);
+        try
+        {
+            Marshal.Copy(buffer, tmp, 0, (int)length);
+            Run(volume.WriteAsync(h, (long)offset, tmp.AsMemory(0, (int)length)));
+        }
+        finally
+        {
+            Sodium.Zero(tmp.AsSpan(0, (int)length));
+            ArrayPool<byte>.Shared.Return(tmp);
+        }
+        bytesTransferred = length;
+        fileInfo = Info(h.Node);
+        return NtStatus.Success;
+    }
+
+    public override int Flush(object fileNode, object fileDesc, out FileInfo fileInfo)
+    {
+        if (fileDesc is not FileHandle h)
+        {
+            fileInfo = default;
+            return NtStatus.Success; // volume flush: nothing is buffered outside open handles
+        }
+        Run(volume.FlushAsync(h));
+        fileInfo = Info(h.Node);
+        return NtStatus.Success;
+    }
+
+    public override int GetFileInfo(object fileNode, object fileDesc, out FileInfo fileInfo)
+    {
+        fileInfo = Info((Node)fileNode);
+        return NtStatus.Success;
+    }
+
+    public override int SetBasicInfo(object fileNode, object fileDesc, uint fileAttributes, ulong creationTime, ulong lastAccessTime, ulong lastWriteTime,
+        ulong changeTime, out FileInfo fileInfo)
+    {
+        var n = (Node)fileNode;
+        // Times are kept for this session; the server stores fileModifiedAt at upload (set from this value on save).
+        if (lastWriteTime != 0) n.Modified = DateTimeOffset.FromFileTime((long)lastWriteTime);
+        if (creationTime != 0) n.Created = DateTimeOffset.FromFileTime((long)creationTime);
+        fileInfo = Info(n);
+        return NtStatus.Success;
+    }
+
+    public override int SetFileSize(object fileNode, object fileDesc, ulong newSize, bool setAllocationSize, out FileInfo fileInfo)
+    {
+        touch();
+        var h = (FileHandle)fileDesc;
+        // Allocation size is a hint; only shrink below the allocation if the file is actually larger.
+        if (!setAllocationSize || (long)newSize < h.Node.Size) Run(volume.SetSizeAsync(h, (long)newSize));
+        fileInfo = Info(h.Node);
+        return NtStatus.Success;
+    }
+
+    public override int CanDelete(object fileNode, object fileDesc, string fileName)
+    {
+        return Run(volume.CanDeleteAsync((Node)fileNode));
+    }
+
+    public override int Rename(object fileNode, object fileDesc, string fileName, string newFileName, bool replaceIfExists)
+    {
+        touch();
+        Run(volume.RenameAsync(fileName, newFileName, replaceIfExists));
+        return NtStatus.Success;
+    }
+
+    public override int GetSecurity(object fileNode, object fileDesc, ref byte[] securityDescriptor)
+    {
+        securityDescriptor = ((Node)fileNode).IsDir ? _dirSd : _fileSd;
+        return NtStatus.Success;
+    }
+
+    public override int SetSecurity(object fileNode, object fileDesc, AccessControlSections sections, byte[] securityDescriptor) => NtStatus.Success;
+
+    public override bool ReadDirectoryEntry(object fileNode, object fileDesc, string pattern, string marker, ref object context, out string fileName, out FileInfo fileInfo)
+    {
+        var dir = (Node)fileNode;
+        if (context is not IEnumerator<(string Name, Node Node)> e)
+        {
+            touch();
+            var list = new List<(string, Node)>();
+            if (!dir.IsRoot)
+            {
+                list.Add((".", dir));
+                list.Add(("..", dir));
+            }
+            list.AddRange(Run(volume.ChildrenAsync(dir)).OrderBy(n => n.Name, StringComparer.OrdinalIgnoreCase).Select(n => (n.Name, n)));
+            IEnumerable<(string Name, Node)> seq = list;
+            if (marker is not null)
+            {
+                // Resume after the marker; if it vanished meanwhile, continue with the names that sort after it.
+                var at = list.FindIndex(x => string.Equals(x.Item1, marker, StringComparison.OrdinalIgnoreCase));
+                seq = at >= 0
+                    ? list.Skip(at + 1)
+                    : list.Where(x => x.Item1 is not ("." or "..") && string.Compare(x.Item1, marker, StringComparison.OrdinalIgnoreCase) > 0);
+            }
+            e = seq.GetEnumerator();
+            context = e;
+        }
+        if (e.MoveNext())
+        {
+            fileName = e.Current.Name;
+            fileInfo = Info(e.Current.Node);
+            return true;
+        }
+        fileName = null!;
+        fileInfo = default;
+        return false;
+    }
+
+    public override int GetDirInfoByName(object fileNode, object fileDesc, string fileName, out string normalizedName, out FileInfo fileInfo)
+    {
+        var n = Run(volume.ChildrenAsync((Node)fileNode)).FirstOrDefault(c => string.Equals(c.Name, fileName, StringComparison.OrdinalIgnoreCase));
+        if (n is null)
+        {
+            normalizedName = null!;
+            fileInfo = default;
+            return NtStatus.ObjectNameNotFound;
+        }
+        normalizedName = n.Name;
+        fileInfo = Info(n);
+        return NtStatus.Success;
+    }
+
+    private static string Normalized(string requested, Node n)
+    {
+        var i = requested.LastIndexOf('\\');
+        return n.IsRoot ? "\\" : requested[..(i + 1)] + n.Name;
+    }
+
+    private static uint Attributes(Node n) =>
+        n.IsDir ? AttrDirectory : AttrArchive | (n.Readable && n.Finished ? 0 : AttrReadOnly);
+
+    private static FileInfo Info(Node n)
+    {
+        var size = (ulong)Math.Max(0, n.Size);
+        var modified = (ulong)n.Modified.ToFileTime();
+        return new FileInfo
+        {
+            FileAttributes = Attributes(n),
+            FileSize = size,
+            AllocationSize = (size + 4095) / 4096 * 4096,
+            CreationTime = (ulong)(n.Created == default ? n.Modified : n.Created).ToFileTime(),
+            LastAccessTime = modified,
+            LastWriteTime = modified,
+            ChangeTime = modified,
+            IndexNumber = 0,
+            HardLinks = 0,
+        };
+    }
+}
