@@ -12,6 +12,7 @@ To try it without a server, on any OS, run `dotnet run --project apps/windows/Se
 | `Seyf.Core` | Cross-platform core: `seyf-drive-v1` and identity crypto, the `/api/storage` client with scoped TLS trust, OIDC with PKCE and loopback, the key vault, and the volume logic (path map, chunked reads, buffered writes, NTSTATUS mapping) |
 | `Seyf.Core.Tests` | xUnit: known-answer tests against `packages/crypto`, the volume against the in-memory server, auth, and live API tests (skipped unless `SEYF_LIVE_TOKEN` is set) |
 | `Seyf.Windows` | The app: Avalonia views and view models (`Views/`, `ViewModels/`), the session state machine and backends (`Services/`), and the Windows parts (`Platform/`: WinFsp adapter, DPAPI vault, Credential Manager) |
+| `Seyf.Windows/Assets/Fonts` | Plus Jakarta Sans (SIL OFL 1.1, `OFL.txt`), the web app's typeface, as static weights |
 | `Seyf.Screenshots` | Drives the app headless through every screen in demo mode and saves PNGs (`docs/img/windows/`) |
 
 ## Prerequisites

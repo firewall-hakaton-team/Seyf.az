@@ -8,8 +8,10 @@ design, see [windows-client-plan.md](windows-client-plan.md).
 | Sign in | Set up this PC | Check the fingerprint |
 |---|---|---|
 | ![Sign in](img/windows/01-sign-in.png) | ![Recovery code](img/windows/03-setup-recovery-code.png) | ![Fingerprint](img/windows/05-setup-fingerprint.png) |
-| **My files** | **Tampered file refused** | **Locked** |
-| ![My files](img/windows/06-drive-my-files.png) | ![Tampered](img/windows/09-drive-tampered-file.png) | ![Locked](img/windows/11-locked.png) |
+| **My files** | **Uploads and transfers** | **Locked** |
+| ![My files](img/windows/06-drive-my-files.png) | ![Transfers](img/windows/10-drive-uploaded.png) | ![Locked](img/windows/14-locked.png) |
+
+The app uses the web app's look (dark, lime accent, Plus Jakarta Sans, the same icons and copy), so both feel like one product.
 
 ## The app
 
@@ -17,9 +19,11 @@ design, see [windows-client-plan.md](windows-client-plan.md).
 |---|---|
 | Sign in | One button opens your browser to sign in with your organisation account (OIDC + PKCE). The app never sees your password. It continues by itself when the browser is done. |
 | Set up this PC | First run only. Paste your recovery code, or choose a `.seyfkey` file and its passphrase. Then compare the fingerprint with the web app and confirm. |
-| My files | Breadcrumbs, filter, Upload (button or drag and drop), New folder, Download, Rename, Delete, multi-select, keyboard (Enter, Backspace, F2, Delete, F5). Storage use and the account are in the sidebar. |
+| My files | Stats strip (used, available, files here, drive). Breadcrumbs, filter, sortable columns (folders first), multi-select with a selection toolbar, row actions on hover, right-click menu. Upload with the button or by dropping files on the list. |
+| Transfers | Every upload and download with its state (Waiting, Encrypting, Uploading, Downloading, Uploaded, Saved, Failed, Cancelled), progress and a Cancel button. Downloads go to `name.partial` and are renamed when complete; a failed or cancelled one leaves nothing behind and never overwrites an existing file. |
+| Keyboard | Enter open, Backspace or Alt+← up, F2 rename, Delete delete, F5 refresh, Ctrl+U upload, Ctrl+Shift+N new folder, Ctrl+F filter, Esc clear selection or filter. |
 | File Explorer switch | Shows or hides My files as `S:`. "Open in File Explorer" opens the drive. The browser and the drive share one volume, so a change in one shows in the other. |
-| Settings (gear) | Drive letter, mount on unlock, auto-lock minutes, server addresses, private CA file. |
+| Settings (gear, on every screen) | Drive letter, mount on unlock, auto-lock minutes, server addresses, private CA file (checked when saved). |
 | Locked | Keys are on the PC (DPAPI) but not in memory. One click unlocks. |
 
 Closing the window while the drive is mounted keeps Seyf in the tray (Open Seyf, Open drive, Lock, Quit), so the
@@ -81,7 +85,10 @@ The server stays zero-knowledge. This client sits inside the trust boundary, nex
 
 Also:
 
-- **Lock** (the lock button, the tray, after 15 minutes idle, or when Windows locks) saves open files, unmounts and wipes every
+- **Lock** (the lock button, the tray, after 15 minutes idle, or when Windows locks). A running upload or download
+  counts as activity; locking cancels transfers and waits for them to stop before keys are wiped. If a file on the
+  drive can't be saved, the idle lock retries and says so, then locks anyway after 15 more minutes; a Windows lock
+  always locks at once. Lock saves open files, unmounts and wipes every
   key and plaintext byte from memory. **Unlock** reads the keys from DPAPI again. Lock protects memory and the
   mounted drive. It does not protect against malware already running as you, which could also call DPAPI. That is
   the same limit the browser has.
@@ -89,7 +96,9 @@ Also:
   itself from Windows Error Reporting, so a crash ships no heap.
 - **Sign-in.** Sign-in uses OIDC authorization code with PKCE (S256) in your default browser, with a loopback
   redirect to `http://127.0.0.1:47613/callback`. `seyf-windows` is a public client, so Seyf never sees your
-  password. The callback is checked against a random `state`.
+  password. The callback is checked against a random `state`. If the sign-in expires or is revoked
+  while Seyf is open, it locks and shows the sign-in screen; the keys stored on this PC stay, so signing in again
+  unlocks without the recovery code.
 - **TLS.** TLS is validated normally. For the local stack, you can either trust Caddy's root in Windows or set
   `caFile`. That CA is then trusted only for Seyf's own connections, and a name mismatch is never forgiven.
 - **Keys come only from you.** They come from your recovery code, or from a passphrase-wrapped `.seyfkey` file that
@@ -156,7 +165,8 @@ secrets. Settings in the app edit it.
 }
 ```
 
-If you change `redirectPort`, also change the redirect URI of the `seyf-windows` client in Keycloak.
+If you change `redirectPort`, also change the redirect URI of the `seyf-windows` client in Keycloak. If the file
+can't be read, or its `caFile` can't be loaded, Seyf starts with the defaults (and no extra CA) and says so.
 
 ### Remove
 
