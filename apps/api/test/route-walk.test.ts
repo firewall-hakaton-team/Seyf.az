@@ -27,6 +27,7 @@ const CONTRACT_ROUTES = [
   'GET /api/transfers/:id/open',
   'HEAD /api/transfers/:id/open',
   'POST /api/transfers/:id/download-url',
+  'DELETE /api/transfers/:id',
   'DELETE /api/transfers/:id/recipients/:userId',
   'POST /api/transfers/:id/events',
   'GET /api/audit',

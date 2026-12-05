@@ -14,6 +14,7 @@ import { Db } from '../platform/db.js';
 import { notFound } from '../platform/errors.js';
 import { ObjectStore } from '../platform/object-store.js';
 import { requireAdmin } from '../policy/policy.js';
+import { markTransferDeleted, removeObjectAfterCommit } from '../transfers/deletion.js';
 
 const LIST_LIMIT = 200;
 
@@ -134,30 +135,11 @@ export class AdminService {
    */
   async deleteTransfer(p: Principal, transferId: string): Promise<AdminDeleteTransferResponse> {
     requireAdmin(p);
-    const objectKey = await this.db.tx(async (c) => {
-      const m = await c.query<{ object_key: string }>(
-        'UPDATE transfer SET deleted_at = clock_timestamp() WHERE id = $1 AND deleted_at IS NULL RETURNING object_key',
-        [transferId],
-      );
-      const row = m.rows[0];
-      if (!row) return null;
-      const n = await c.query('UPDATE recipient SET sealed_key = NULL WHERE transfer_id = $1 AND sealed_key IS NOT NULL', [
-        transferId,
-      ]);
-      await this.audit.append(c, {
-        actor: p.userId,
-        action: 'TRANSFER_DELETED',
-        detail: { transferId, reason: 'ADMIN', sealedKeysCleared: n.rowCount ?? 0 },
-      });
-      return row.object_key;
-    });
+    const objectKey = await this.db.tx((c) =>
+      markTransferDeleted(c, this.audit, { transferId, actor: p.userId, reason: 'ADMIN' }),
+    );
     if (!objectKey) throw notFound();
-    try {
-      await this.store.delete(objectKey);
-      await this.db.query('UPDATE transfer SET object_deleted_at = clock_timestamp() WHERE id = $1', [transferId]);
-    } catch {
-      this.log.warn('object removal after admin delete failed; the sweep will retry');
-    }
+    await removeObjectAfterCommit(this.db, this.store, this.log, transferId, objectKey);
     return { transferId };
   }
 }

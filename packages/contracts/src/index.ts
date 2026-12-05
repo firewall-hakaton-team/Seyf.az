@@ -260,9 +260,13 @@ export interface SentItem {
   createdAt: string;
   expiresAt: string;
   completed: boolean;
+  deleted: boolean; // ended by the sender, an admin, expiry or the sweep; no key is released any more
   verdict: Verdict;
   recipients: SentRecipient[];
 }
+/** DELETE /api/transfers/:id — owner only; ends the transfer now (sealed keys erased, object removed,
+ *  audited as TRANSFER_DELETED with reason OWNER) → 204. Not yours, unknown or already deleted → 404. */
+
 /** GET /api/transfers/sent */
 export type SentResponse = SentItem[];
 

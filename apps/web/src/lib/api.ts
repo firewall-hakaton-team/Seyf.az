@@ -141,6 +141,7 @@ export const api = {
   landing: (id: string) => call<TransferLanding>('GET', `/transfers/${enc(id)}`),
   open: (id: string) => call<OpenTransferResponse>('POST', `/transfers/${enc(id)}/open`),
   downloadUrl: (id: string) => call<DownloadUrlResponse>('POST', `/transfers/${enc(id)}/download-url`),
+  deleteTransfer: (id: string) => call<void>('DELETE', `/transfers/${enc(id)}`),
   revoke: (id: string, userId: string) => call<void>('DELETE', `/transfers/${enc(id)}/recipients/${enc(userId)}`),
   reportEvent: (id: string, b: ClientEventRequest) => call<void>('POST', `/transfers/${enc(id)}/events`, b),
 
