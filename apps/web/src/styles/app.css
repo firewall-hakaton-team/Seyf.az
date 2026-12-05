@@ -2227,6 +2227,7 @@ button.drive-name:hover:not(:disabled) span {
 }
 .transfer-main {
   min-width: 0;
+}
 select.input.select {
   padding-right: 34px;
   cursor: pointer;
