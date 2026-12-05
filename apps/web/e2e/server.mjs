@@ -86,7 +86,7 @@ async function api(req, res) {
       return send(200, { transferId: gl.transferId, manifest: t.manifest, manifestSig: t.manifestSig, metaCt: t.metaCt, wrappedKey: gl.wrappedKey, downloadUrl: `${S3}/seyf-objects/${gl.transferId}?X-Amz-Signature=guest`, watermarkCode: code, watermarkRequired: LABEL_RULES[t.label].watermark, guestEmail: gl.email });
     }
   }
-  // File-request links: public, no token (crypto-spec section 11).
+  // File-request links: public, no token (crypto-spec section 14).
   {
     const ru = new URL(req.url, 'http://x'); const rp = ru.pathname.replace(/^\/api/, ''); let q;
     if ((q = /^\/request\/([^/]+)(\/email|\/verify|\/uploads|\/uploads\/([^/]+)\/complete)?$/.exec(rp))) {

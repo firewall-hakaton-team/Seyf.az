@@ -14,7 +14,7 @@ import { UuidV4Pipe } from '../platform/uuid.pipe.js';
 import { CreateRequestLinkDto, RequestCompleteDto, RequestEmailDto, RequestUploadDto, RequestVerifyDto } from './requests.dto.js';
 import { RequestsService } from './requests.service.js';
 
-/** The member's own request links (crypto-spec section 11). */
+/** The member's own request links (crypto-spec section 14). */
 @Controller('requests')
 export class RequestsController {
   constructor(private readonly requests: RequestsService) {}

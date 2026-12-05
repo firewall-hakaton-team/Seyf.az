@@ -1,5 +1,5 @@
 /**
- * File-request links (docs/crypto-spec.md section 11): a member asks an external party without an
+ * File-request links (docs/crypto-spec.md section 14): a member asks an external party without an
  * account for a file. The link fragment (member fingerprint ‖ R) never reaches the server. The
  * uploader's e-mail is checked with a one-time code; a verified address gets a token for one upload.
  *

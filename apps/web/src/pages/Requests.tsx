@@ -1,5 +1,5 @@
 /**
- * File requests (docs/crypto-spec.md section 11). A member makes a link; someone without an account
+ * File requests (docs/crypto-spec.md section 14). A member makes a link; someone without an account
  * opens it, proves their e-mail with a code and uploads a file encrypted to this member only.
  *
  * The link's fragment is derived from this member's keys and the request id, so it can be shown again

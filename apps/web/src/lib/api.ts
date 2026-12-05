@@ -9,6 +9,7 @@ import {
   type AdminDeleteTransferResponse,
   type AdminOverviewResponse,
   type AppFile,
+  type ApprovalsResponse,
   type ApiError as ApiErrorBody,
   type AuditHeadResponse,
   type AuditListResponse,
@@ -37,6 +38,7 @@ import {
   type MyKeysResponse,
   type OpenTransferResponse,
   type RegisterKeysRequest,
+  type RejectTransferRequest,
   type RegisterKeysResponse,
   type RenameStorageRequest,
   type SentResponse,
@@ -45,7 +47,9 @@ import {
   type StorageOrderBy,
   type StorageSearchRequest,
   type StorageStatsResponse,
+  type SubmitReceiptRequest,
   type TransferLanding,
+  type TransferReceiptsResponse,
   type UploadTarget,
   type UploadUrlResponse,
   type UserKeyResponse,
@@ -187,6 +191,12 @@ export const api = {
   revokeRequest: (id: string) => call<void>('DELETE', `/requests/${enc(id)}`),
   revokeGuest: (id: string, linkId: string) => call<void>('DELETE', `/transfers/${enc(id)}/guests/${enc(linkId)}`),
   reportEvent: (id: string, b: ClientEventRequest) => call<void>('POST', `/transfers/${enc(id)}/events`, b),
+  submitReceipt: (id: string, b: SubmitReceiptRequest) => call<void>('POST', `/transfers/${enc(id)}/receipt`, b),
+  receipts: (id: string) => call<TransferReceiptsResponse>('GET', `/transfers/${enc(id)}/receipts`),
+
+  approvals: () => call<ApprovalsResponse>('GET', '/approvals'),
+  approve: (id: string) => call<void>('POST', `/approvals/${enc(id)}/approve`),
+  reject: (id: string, b: RejectTransferRequest) => call<void>('POST', `/approvals/${enc(id)}/reject`, b),
 
   auditList: (beforeSeq?: number, limit = 50) =>
     call<AuditListResponse>('GET', `/audit?limit=${limit}${beforeSeq !== undefined ? `&beforeSeq=${beforeSeq}` : ''}`),
@@ -264,7 +274,7 @@ export const guestApi = {
   open: (linkId: string, proof: string) => publicCall<GuestOpenResponse>('POST', `/guest/${enc(linkId)}/open`, { proof }),
 };
 
-/** File-request links (crypto-spec section 11): public, no token. */
+/** File-request links (crypto-spec section 14): public, no token. */
 export const requestApi = {
   landing: (id: string) => publicCall<RequestLanding>('GET', `/request/${enc(id)}`),
   email: (id: string, email: string) => publicCall<void>('POST', `/request/${enc(id)}/email`, { email }),

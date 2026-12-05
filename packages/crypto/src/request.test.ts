@@ -50,7 +50,7 @@ function openInput(self: IdentityKeys, requestId: string, u: { out: EncryptReque
   };
 }
 
-describe('file-request links (crypto-spec §11)', () => {
+describe('file-request links (crypto-spec §14)', () => {
   const member = party();
   const requestId = randomUuidV4();
 

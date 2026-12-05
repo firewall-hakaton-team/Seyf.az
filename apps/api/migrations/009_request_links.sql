@@ -1,5 +1,5 @@
--- 006_request_links.sql — forward-only. File-request links: an external party without an account
--- uploads a file encrypted to a member (docs/crypto-spec.md section 11). The server stores no link
+-- 009_request_links.sql — forward-only. File-request links: an external party without an account
+-- uploads a file encrypted to a member (docs/crypto-spec.md section 14). The server stores no link
 -- secret; it checks the uploader's e-mail with a one-time code and hands out a one-upload token.
 
 CREATE TABLE request_link (
@@ -45,7 +45,8 @@ ALTER TABLE audit_event ADD CONSTRAINT audit_event_action_check CHECK (action IN
   'TRANSFER_COMPLETED', 'POLICY_OVERRIDE', 'UNVERIFIED_RECIPIENT_OVERRIDE', 'OPEN_GRANTED',
   'OPEN_DENIED', 'DOWNLOAD_URL_ISSUED', 'RECIPIENT_REVOKED', 'TRANSFER_DELETED',
   'DECRYPT_FAILED', 'AUDIT_VERIFIED', 'WATERMARK_LOOKUP',
-  'GUEST_OPEN_GRANTED', 'GUEST_OPEN_DENIED', 'GUEST_REVOKED',
+  'GUEST_OPEN_GRANTED', 'GUEST_OPEN_DENIED', 'GUEST_REVOKED', 'RECEIPT_SIGNED',
+  'APPROVAL_REQUESTED', 'APPROVED', 'REJECTED',
   'REQUEST_LINK_CREATED', 'REQUEST_LINK_REVOKED', 'REQUEST_UPLOAD'));
 
 REVOKE ALL ON request_link, request_challenge FROM PUBLIC;

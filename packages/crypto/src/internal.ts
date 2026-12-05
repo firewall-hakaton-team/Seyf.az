@@ -22,8 +22,8 @@ export const GUEST_VERSION = 0x02;
 export const GUEST_PLAIN_LEN = 1 + 16 + 16 + 16 + 32 + 32; // 113
 export const GUEST_WRAPPED_LEN = 24 + GUEST_PLAIN_LEN + 16; // 153
 export const GUEST_CODE_BYTES = 5; // 8 Crockford base32 characters
-export const LABEL_REQUEST_SECRET = 'seyf/v1/request-secret'; // §11
-export const LABEL_REQUEST_SENDER = 'seyf/v1/request-sender'; // §11
+export const LABEL_REQUEST_SECRET = 'seyf/v1/request-secret'; // §14
+export const LABEL_REQUEST_SENDER = 'seyf/v1/request-sender'; // §14
 export const REQUEST_FRAGMENT_BYTES = 64; // fingerprint(32) ‖ R(32)
 export const OBJECT_MAGIC = 'SEYF'; // §4
 
@@ -31,6 +31,9 @@ export const FORMAT_VERSION = 0x01;
 export const KDF_FILE = { id: 1, ctx: 'seyffile' } as const; // §3
 export const KDF_META = { id: 2, ctx: 'seyfmeta' } as const;
 export const KDF_COMM = { id: 3, ctx: 'seyfcomm' } as const;
+export const MULTI_VERSION = 0x02;
+export const KDF_PART_BASE = 16;
+export const MAX_PARTS = 10;
 
 export const KEY_RECORD_LEN = 18 + 16 + 32 + 32 + 8; // 106
 export const SEALED_PLAIN_LEN = 1 + 16 + 16 + 32; // 65
@@ -198,8 +201,12 @@ export function wipeSubkeys(k: Subkeys): void {
 }
 
 /** ctx = H("seyf/v1/ctx" ‖ 0x01 ‖ transfer_id(16) ‖ sender_id(16) ‖ sender_ed_pk(32) ‖ chunk_size(u32 BE)) */
-export function transferCtx(transferId: Uint8Array, senderId: Uint8Array, senderEdPk: Uint8Array, chunkSize: number): Uint8Array {
-  return H(concat(utf8(LABEL_CTX), Uint8Array.of(FORMAT_VERSION), transferId, senderId, senderEdPk, u32be(chunkSize)));
+export function transferCtx(transferId: Uint8Array, senderId: Uint8Array, senderEdPk: Uint8Array, chunkSize: number, version = FORMAT_VERSION): Uint8Array {
+  return H(concat(utf8(LABEL_CTX), Uint8Array.of(version), transferId, senderId, senderEdPk, u32be(chunkSize)));
+}
+
+export function partKey(K: Uint8Array, index: number): Uint8Array {
+  return na().crypto_kdf_derive_from_key(32, KDF_PART_BASE + index, KDF_FILE.ctx, K);
 }
 
 /** key_commit = H_{K_com}("seyf/v1/key-commit" ‖ ctx) */
@@ -233,6 +240,7 @@ export function serializeManifest(m: Manifest): Uint8Array {
     ',"recipients":[' + recipients + ']' +
     ',"chunk_size":' + q(m.chunk_size) +
     ',"ct_len":' + q(m.ct_len) +
+    (m.v === 2 ? ',"parts":[' + (m.parts ?? []).map((p) => q(p)).join(',') + ']' : '') +
     ',"ct_hash":' + q(m.ct_hash) +
     ',"meta_hash":' + q(m.meta_hash) +
     ',"key_commit":' + q(m.key_commit) +

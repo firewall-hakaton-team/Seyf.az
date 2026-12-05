@@ -1,5 +1,5 @@
 /**
- * File-request upload page (docs/crypto-spec.md section 11). No account, no sign-in, no local database.
+ * File-request upload page (docs/crypto-spec.md section 14). No account, no sign-in, no local database.
  *
  * The link fragment holds the member's key fingerprint and the link secret R. It is read once and
  * removed from the address bar; it never reaches the server. The page checks the member's signed key

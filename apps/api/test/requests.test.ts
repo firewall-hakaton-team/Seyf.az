@@ -16,7 +16,7 @@ import {
   type TestUser,
 } from './helpers';
 
-describe('file-request links (crypto-spec section 11)', () => {
+describe('file-request links (crypto-spec section 14)', () => {
   let ctx: TestCtx;
   let mina: TestUser;
   let rauf: TestUser;

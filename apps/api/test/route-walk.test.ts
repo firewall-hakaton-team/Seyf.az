@@ -12,7 +12,7 @@ const PUBLIC_ALLOWLIST = new Map<string, number>([
   ['POST /api/guest/:linkId/open', 400],
   ['GET /api/guest/:linkId/open', 405],
   ['HEAD /api/guest/:linkId/open', 405],
-  // File-request links (crypto-spec section 11): unknown link 404, missing body 400, scanners 405.
+  // File-request links (crypto-spec section 14): unknown link 404, missing body 400, scanners 405.
   ['GET /api/request/:id', 404],
   ['POST /api/request/:id/email', 400],
   ['POST /api/request/:id/verify', 400],
@@ -61,6 +61,11 @@ const CONTRACT_ROUTES = [
   'GET /api/request/:id/email',
   'HEAD /api/request/:id/email',
   'POST /api/transfers/:id/events',
+  'POST /api/transfers/:id/receipt',
+  'GET /api/transfers/:id/receipts',
+  'GET /api/approvals',
+  'POST /api/approvals/:id/approve',
+  'POST /api/approvals/:id/reject',
   'GET /api/audit',
   'GET /api/audit/verify',
   'GET /api/audit/head',
