@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { IconDevice, IconFingerprint, IconShieldCheck, IconUsers } from '../components/Icons';
+import { IconShieldCheck, IconUsers } from '../components/Icons';
 import { Badge, Button, Dialog, Empty, Fingerprint, Loading, PageHead } from '../components/ui';
 import { useApp } from '../lib/context';
 import type { ContactPin, KeyLogEntry } from '../lib/db';
@@ -7,10 +7,10 @@ import { formatDateTime } from '../lib/format';
 import { setVerified } from '../lib/trust';
 
 const LOG_TEXT: Record<KeyLogEntry['kind'], string> = {
-  'first-contact': 'First contact — key pinned',
+  'first-contact': 'First contact, key pinned',
   'key-change-accepted': 'Changed key accepted',
   'key-change-blocked': 'Changed key blocked',
-  'sender-key-changed': 'Sender key changed — open blocked',
+  'sender-key-changed': 'Sender key changed, open blocked',
   'marked-verified': 'Marked verified',
   'unmarked-verified': 'Verification removed',
 };
@@ -36,30 +36,19 @@ export function ContactsPage() {
   return (
     <>
       <PageHead
-        eyebrow="Trust"
         title="Contacts & keys"
-        sub="Seyf pins each colleague’s key the first time you exchange files. If the server ever hands out a different key for them, you are stopped and asked."
+        sub="Keys are pinned on first contact. A changed key stops you."
       />
 
       <div className="stack-lg">
         <section className="card card-pad">
-          <div className="hero-ok">
-            <div className="seal">
-              <IconFingerprint />
+          <div className="stack">
+            <div>
+              <h2 className="card-title">Your fingerprint</h2>
+              <p className="muted small mt-4">Read it to a colleague so they can verify you.</p>
             </div>
-            <div className="stack">
-              <div>
-                <h2>Your fingerprint</h2>
-                <p className="muted small mt-4">
-                  Derived on this device from your own keys — never taken from the server. Read it to a colleague in person or on a call so they
-                  can mark you as verified.
-                </p>
-              </div>
-              <Fingerprint value={ownFp} size="lg" />
-              <div className="row muted small">
-                <IconDevice width={15} height={15} /> {me.email} · private keys stored unencrypted in this browser on this device
-              </div>
-            </div>
+            <Fingerprint value={ownFp} size="lg" />
+            <div className="muted small">{me.email}</div>
           </div>
         </section>
 
@@ -71,9 +60,7 @@ export function ContactsPage() {
           {contacts === null ? (
             <Loading />
           ) : contacts.length === 0 ? (
-            <Empty icon={<IconUsers />} title="No contacts yet">
-              People are pinned automatically the first time you send to them or open something they sent.
-            </Empty>
+            <Empty icon={<IconUsers />} title="No contacts yet" />
           ) : (
             <div className="table-wrap">
               <table className="table">
@@ -99,9 +86,7 @@ export function ContactsPage() {
                       <td className="nowrap muted">{formatDateTime(c.firstSeen)}</td>
                       <td>
                         {c.verified ? (
-                          <Badge tone="ok" icon={<IconShieldCheck />}>
-                            Verified
-                          </Badge>
+                          <Badge tone="ok">Verified</Badge>
                         ) : (
                           <Badge tone="warn">Not verified</Badge>
                         )}
@@ -128,7 +113,7 @@ export function ContactsPage() {
         <section className="card">
           <div className="card-head">
             <h3>Key log on this device</h3>
-            <span className="muted small">Trust decisions, newest first</span>
+            <span className="muted small">Newest first</span>
           </div>
           {log.length === 0 ? (
             <div className="card-body muted small">No entries yet.</div>
@@ -184,16 +169,13 @@ export function ContactsPage() {
           </>
         }
       >
-        <p>
-          Ask {confirm?.displayName || confirm?.email} to open <b>Contacts &amp; keys</b> in their Seyf and read their fingerprint to you — in
-          person or on a call where you recognise their voice. Do not use e-mail or chat: whoever controls those could also control the key.
-        </p>
+        <p>Ask {confirm?.displayName || confirm?.email} to read their fingerprint to you, in person or by voice. Not by e-mail or chat.</p>
         {confirm ? (
           <div className="panel">
             <Fingerprint value={confirm.fpText} size="lg" />
           </div>
         ) : null}
-        <p className="small">Mark verified only if every group matches.</p>
+
       </Dialog>
     </>
   );

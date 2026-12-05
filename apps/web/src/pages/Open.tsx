@@ -12,7 +12,7 @@ import { fromB64, openTransfer, SeyfCryptoError, type FileMeta, type Manifest } 
 import { IconAlert, IconCheck, IconClock, IconDownload, IconEye, IconFileLock, IconLock, IconRefresh, IconShieldCheck, IconX } from '../components/Icons';
 import { TrustBadge } from '../components/Trust';
 import { ViewerFrame } from '../components/ViewerFrame';
-import { Badge, Banner, Button, Countdown, Fingerprint, LabelChip, Loading, PageHead, useNow } from '../components/ui';
+import { Badge, Banner, Button, Countdown, Fingerprint, LabelChip, Loading, PageHead, useNow, More } from '../components/ui';
 import { api, ApiError, downloadObject } from '../lib/api';
 import { toArrayBuffer, zero } from '../lib/bytes';
 import { useApp } from '../lib/context';
@@ -28,7 +28,7 @@ type StepState = 'pending' | 'running' | 'ok' | 'fail' | 'skipped';
 type PreId = 'release' | 'sender' | 'download';
 
 const PRE: { id: PreId; title: string; sub: string }[] = [
-  { id: 'release', title: 'Server releases your sealed key', sub: 'Uses one of your opens — the only thing the server decides' },
+  { id: 'release', title: 'Server releases your sealed key', sub: 'Uses one of your opens. This is the only thing the server decides' },
   { id: 'sender', title: 'Sender’s key checked against your pin', sub: 'Signature on the directory record, then compared with the key this device pinned' },
   { id: 'download', title: 'Encrypted file downloaded', sub: 'Straight from the object store; still ciphertext' },
 ];
@@ -121,7 +121,7 @@ export function OpenPage({ transferId }: { transferId: string }) {
       if (e instanceof ApiError && e.status === 410) {
         setFailure({
           title: 'This transfer cannot be opened',
-          text: 'It may have expired, been revoked, used all its opens, or not be addressed to you. The server deliberately gives the same answer for all of these. No open was used.',
+          text: 'Expired, revoked, used up, or not for you. The server gives one answer for all. No open was used.',
         });
       } else {
         setFailure({ title: 'The key could not be released', text: e instanceof ApiError ? `The server answered ${e.status} ${e.code}.` : 'The server could not be reached.' });
@@ -144,8 +144,8 @@ export function OpenPage({ transferId }: { transferId: string }) {
         setP('sender', 'fail');
         setRunning(false);
         setFailure({
-          title: 'The sender’s key has changed — opening is blocked',
-          text: 'The directory now returns a different key for the sender than the one this device pinned. Until you accept the new key, nothing is decrypted. The event was reported to the audit log.',
+          title: 'Sender’s key changed. Opening is blocked',
+          text: 'It differs from the key pinned on this device. Nothing was decrypted. Reported to the audit log.',
           senderChange: c,
         });
         return;
@@ -183,7 +183,7 @@ export function OpenPage({ transferId }: { transferId: string }) {
       setRunning(false);
       setFailure({
         title: 'The download was interrupted',
-        text: 'Your key was already released for this open. For 10 minutes after opening you can fetch the encrypted file again without using another open — as long as you stay on this page.',
+        text: 'You can fetch it again for 10 minutes without using another open. Stay on this page.',
         retryDownload: true,
       });
       return;
@@ -219,7 +219,7 @@ export function OpenPage({ transferId }: { transferId: string }) {
       report(reason);
       setFailure({
         title: step ? `Verification failed at step ${step}: ${NINE[step - 1]?.title ?? ''}` : 'Verification failed',
-        text: `Nothing was decrypted or shown (${code}). This was reported to the audit log as a failed decryption. Do not trust this transfer; tell the sender and your security team.`,
+        text: `Nothing was decrypted (${code}). Reported to the audit log. Do not trust this transfer.`,
       });
     } finally {
       setRunning(false);
@@ -228,7 +228,7 @@ export function OpenPage({ transferId }: { transferId: string }) {
 
   const retryDownload = async () => {
     if (Date.now() - openedAt.current > 10 * 60_000) {
-      setFailure({ title: 'The 10-minute window has passed', text: 'A new download link can only be issued within 10 minutes of opening. Opening again would use another open, if any are left.' });
+      setFailure({ title: 'The 10-minute window has passed', text: 'Opening again uses another open, if any are left.' });
       return;
     }
     try {
@@ -281,10 +281,8 @@ export function OpenPage({ transferId }: { transferId: string }) {
   if (landingError === 'not-found') {
     return (
       <>
-        <PageHead eyebrow="Transfer" title="Not available" />
-        <Banner tone="info" title="This transfer does not exist or is not addressed to you.">
-          The server answers the same way in both cases, so this page cannot tell you which.
-        </Banner>
+        <PageHead title="Not available" />
+        <Banner tone="info" title="This transfer does not exist or is not for you." />
       </>
     );
   }
@@ -298,9 +296,8 @@ export function OpenPage({ transferId }: { transferId: string }) {
   return (
     <>
       <PageHead
-        eyebrow={`Transfer ${shortId(transferId)}`}
-        title={result ? result.name : landing.role === 'owner' ? 'A transfer you sent' : 'Encrypted file for you'}
-        sub={result ? undefined : 'Nothing is downloaded or decrypted until you choose to open it.'}
+        meta={`transfer ${shortId(transferId)}`}
+        title={result ? result.name : landing.role === 'owner' ? 'Your transfer' : 'Encrypted file'}
       />
 
       {result ? (
@@ -310,14 +307,9 @@ export function OpenPage({ transferId }: { transferId: string }) {
           <div className="stack-lg">
             <section className="card">
               <div className="card-head">
-                <div className="row">
-                  <div className="file-icon accent">
-                    <IconFileLock />
-                  </div>
-                  <div>
-                    <div className="strong">From {landing.senderDisplayName || landing.senderEmail}</div>
-                    <div className="muted small">{landing.senderEmail} · directory information, not yet verified</div>
-                  </div>
+                <div>
+                  <div className="strong">From {landing.senderDisplayName || landing.senderEmail}</div>
+                  <div className="muted small">{landing.senderEmail} · verified on open</div>
                 </div>
                 <LabelChip label={landing.label} />
               </div>
@@ -341,10 +333,10 @@ export function OpenPage({ transferId }: { transferId: string }) {
               </div>
               {landing.role === 'owner' ? (
                 <div className="card-foot row">
-                  <span className="muted small">You sent this transfer. Only its recipients can open it.</span>
+                  <span className="muted small">Only recipients can open it.</span>
                   <span className="spacer" />
                   <Button size="sm" onClick={() => navigate('/sent')}>
-                    See status in Sent
+                    View in Sent
                   </Button>
                 </div>
               ) : null}
@@ -352,9 +344,7 @@ export function OpenPage({ transferId }: { transferId: string }) {
 
             {landing.role === 'recipient' ? (
               <section className="card card-pad stack">
-                <div className="section-title">
-                  <IconShieldCheck width={18} height={18} className="muted" /> Verification
-                </div>
+                <div className="section-title">Verification</div>
                 <ol className="steps">
                   {PRE.map((s) => (
                     <Step key={s.id} state={pre[s.id]} title={s.title} sub={s.id === 'download' && pre.download === 'running' ? `${Math.round(dlPct * 100)}%` : s.sub} />
@@ -364,7 +354,7 @@ export function OpenPage({ transferId }: { transferId: string }) {
                   ))}
                 </ol>
                 {pre.download === 'running' ? <progress className="bar" max={1} value={dlPct} /> : null}
-                <p className="muted tiny">Steps 1–9 run together in one verified call; plaintext exists only if all nine pass.</p>
+                <p className="muted tiny">Plaintext exists only if all nine checks pass.</p>
               </section>
             ) : null}
           </div>
@@ -386,32 +376,19 @@ export function OpenPage({ transferId }: { transferId: string }) {
                 {!started ? (
                   self?.openable ? (
                     <>
-                      <div className="stack small">
-                        <div className="row">
-                          <IconEye width={16} height={16} className="muted" />
-                          <span>
-                            Opening uses <b>1 of your {left}</b> remaining {left === 1 ? 'open' : 'opens'}.
-                          </span>
-                        </div>
-                        <div className="row">
-                          <IconLock width={16} height={16} className="muted" />
-                          <span>The file is decrypted in this browser only after every check passes.</span>
-                        </div>
-                        <div className="row">
-                          <IconClock width={16} height={16} className="muted" />
-                          <span>
-                            “One-time” means one key release by the server. If the download is interrupted, you can fetch the file again
-                            for 10 minutes without using another open.
-                          </span>
-                        </div>
-                      </div>
+                      <p className="small">
+                        Uses 1 of your {left} {left === 1 ? 'open' : 'opens'}.
+                      </p>
                       <Button variant="primary" size="lg" block onClick={() => void start()} busy={running}>
-                        <IconLock /> Open securely
+                        Open securely
                       </Button>
+                      <More label="What happens">
+                        <p className="muted small">The server releases your key once. The file is checked and decrypted here. If the download breaks, you can retry for 10 minutes.</p>
+                      </More>
                     </>
                   ) : (
                     <Banner tone="info" title={self?.revoked ? 'Access was revoked by the sender' : left === 0 ? 'You have used all opens' : 'This transfer can no longer be opened'}>
-                      {self?.revoked ? 'The server no longer releases the key for you.' : 'Ask the sender to send it again if you still need it.'}
+                      {self?.revoked ? null : 'Ask the sender to send it again.'}
                     </Banner>
                   )
                 ) : running ? (
@@ -432,10 +409,7 @@ function Step({ state, title, sub, no }: { state: StepState; title: string; sub:
   return (
     <li className={`step ${state === 'pending' ? '' : state}`}>
       <span className="ind">{state === 'ok' ? <IconCheck /> : state === 'fail' ? <IconX /> : null}</span>
-      <span>
-        {title}
-        <span className="step-sub">{sub}</span>
-      </span>
+      <span title={sub}>{title}</span>
       <span className="step-no">{no ? `${no}/9` : ''}</span>
     </li>
   );
@@ -447,20 +421,20 @@ function SenderChange({ c, onAccept }: { c: CheckedContact; onAccept: (compared:
   return (
     <div className="panel stack small">
       <div>
-        <div className="muted tiny">Pinned fingerprint</div>
-        <Fingerprint value={c.previous?.fpText ?? '—'} />
+        <div className="muted tiny">Pinned</div>
+        <Fingerprint value={c.previous?.fpText ?? 'none'} />
       </div>
       <div>
-        <div className="muted tiny">New fingerprint from the directory</div>
+        <div className="muted tiny">New</div>
         <Fingerprint value={c.fpText} changed />
       </div>
       <label className="check">
         <input type="checkbox" checked={compared} onChange={(e) => setCompared(e.target.checked)} />
-        <span>I compared the new fingerprint with {c.displayName || c.email} in person or on a call I trust.</span>
+        <span>I checked the new fingerprint with {c.displayName || c.email} directly</span>
       </label>
       <label className="check">
         <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
-        <span>I understand that a key I did not expect may belong to someone impersonating the sender.</span>
+        <span>I understand an unexpected key may be an impostor</span>
       </label>
       <Button variant="danger" disabled={!understood} onClick={() => onAccept(compared)}>
         Accept the new key and continue
@@ -491,12 +465,12 @@ function ResultView({
   return (
     <div className="stack-lg">
       <Banner tone="accent" title="Verified and decrypted in this browser" icon={<IconShieldCheck />}>
-        All nine checks passed. The details below come from the manifest the sender signed — not from the server.
+        All nine checks passed. Details below come from the sender’s signature.
       </Banner>
       <div className="grid-side">
         <section className="card">
           <div className="card-head">
-            <h3>From the signed manifest</h3>
+            <h3>Signed details</h3>
             <LabelChip label={label} />
           </div>
           <div className="card-body">
@@ -537,17 +511,13 @@ function ResultView({
         <aside className="card card-pad stack sticky-side">
           {result.isPdf ? (
             <>
-              <div className="row">
-                <Badge tone="accent" icon={<IconEye />}>
-                  Viewing in the isolated viewer
-                </Badge>
-              </div>
+              <div className="strong small">Isolated viewer</div>
               <p className="small muted">
-                The PDF is rendered in a sandboxed frame on a separate origin with no network access.
-                {result.watermark ? ' Each page carries a watermark with your e-mail, the time and a code the server can trace to this open.' : ''}
+                Rendered in a sandbox with no network.
+                {result.watermark ? ' Pages carry your e-mail, the time and a trace code.' : ''}
               </p>
               {result.watermark ? (
-                <p className="tiny muted">Download is disabled for watermarked labels. Anything shown on screen can still be photographed.</p>
+                <p className="tiny muted">Download is off for this label.</p>
               ) : (
                 <Button onClick={onDownload}>
                   <IconDownload /> Download
@@ -556,26 +526,20 @@ function ResultView({
             </>
           ) : (
             <>
-              <p className="small">
-                This file type is not shown in the browser. Download it and open it with the right application. It is saved as raw bytes; check
-                the name before opening it.
-              </p>
+              <p className="small muted">This type is not previewed. Check the name before opening the download.</p>
               <Button variant="primary" onClick={onDownload}>
                 <IconDownload /> Download {result.name}
               </Button>
             </>
           )}
-          <p className="tiny muted">
-            The server released your key once. Leaving this page clears the decrypted file from memory; if you saved a copy, it is yours to
-            protect.
-          </p>
+          <p className="tiny muted">Leaving this page clears the file from memory.</p>
         </aside>
       </div>
       {result.isPdf ? (
         <section className="stack">
           {render.s === 'running' || render.s === 'idle' ? (
             <div className="row small muted">
-              <span className="spinner" aria-hidden="true" /> Rendering in the isolated viewer…
+              <span className="spinner" aria-hidden="true" /> Rendering…
             </div>
           ) : null}
           {render.s === 'error' ? <Banner tone="danger" title={render.msg ?? 'The viewer failed.'} /> : null}
@@ -589,8 +553,8 @@ function ResultView({
         </section>
       ) : null}
       {!result.isPdf && result.meta.type === 'application/pdf' ? (
-        <Banner tone="warn" title="Declared as PDF, but the content is not a PDF" icon={<IconAlert />}>
-          It was not sent to the viewer. Download it only if you expected this file.
+        <Banner tone="warn" title="Marked as PDF, but it is not one" icon={<IconAlert />}>
+          Not previewed. Download only if you expected it.
         </Banner>
       ) : null}
     </div>

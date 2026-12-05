@@ -1,0 +1,11 @@
+# Keep LF everywhere: shell scripts run inside Linux containers, and CRLF breaks them
+# ("/bin/sh^M: bad interpreter") on Windows checkouts with core.autocrlf=true.
+* text=auto eol=lf
+*.sh text eol=lf
+Caddyfile text eol=lf
+Dockerfile text eol=lf
+*.png binary
+*.jpg binary
+*.pdf binary
+*.woff2 binary
+*.ico binary

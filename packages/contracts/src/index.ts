@@ -369,6 +369,9 @@ export interface AuditEvent {
 export interface AuditListResponse {
   events: AuditEvent[];
   head: { seq: number; hash: string } | null;
+  /** Display names for the user ids on this page (actor, userId, recipientId), read from the directory at
+   *  query time. Not part of the hashed log, which keeps ids only. */
+  people: Record<string, { email: string; displayName: string }>;
 }
 
 /** GET /api/audit/verify — seyf-auditor; recomputes the whole chain */

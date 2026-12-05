@@ -126,15 +126,17 @@ export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-
 export function reporter(title) {
   let failures = 0;
   let passes = 0;
+  let skipped = 0;
   console.log(`\n${title}`);
   return {
     ok(msg) { passes++; console.log(`  PASS  ${msg}`); },
     fail(msg) { failures++; console.log(`  FAIL  ${msg}`); },
     check(cond, msg, detail = '') { cond ? this.ok(msg) : this.fail(detail ? `${msg} (${detail})` : msg); return cond; },
+    skip(msg) { skipped++; console.log(`  SKIP  ${msg}`); },
     info(msg) { console.log(`  ....  ${msg}`); },
     section(name) { console.log(`\n- ${name}`); },
     done() {
-      console.log(`\n${passes} passed, ${failures} failed`);
+      console.log(`\n${passes} passed, ${failures} failed${skipped ? `, ${skipped} skipped` : ''}`);
       process.exit(failures ? 1 : 0);
     },
     get failures() { return failures; },
