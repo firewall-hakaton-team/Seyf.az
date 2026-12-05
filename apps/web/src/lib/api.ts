@@ -1,0 +1,207 @@
+/**
+ * Typed client for the frozen API contract (@seyf/contracts). Bearer token from memory, no cookies.
+ * Every response's x-seyf-audit-head is observed so the client can anchor the audit chain.
+ * A 401 anywhere ends the session (keys and plaintext are wiped from memory).
+ */
+import {
+  API_PREFIX,
+  AUDIT_HEAD_HEADER,
+  type ApiError as ApiErrorBody,
+  type AuditHeadResponse,
+  type AuditListResponse,
+  type AuditVerifyResponse,
+  type ClientEventRequest,
+  type CompleteTransferResponse,
+  type CreateTransferRequest,
+  type CreateTransferResponse,
+  type DownloadUrlResponse,
+  type InboxResponse,
+  type MeResponse,
+  type MyKeysResponse,
+  type OpenTransferResponse,
+  type RegisterKeysRequest,
+  type RegisterKeysResponse,
+  type SentResponse,
+  type TransferLanding,
+  type UserKeyResponse,
+  type UserSearchResponse,
+  type WatermarkLookupResponse,
+} from '@seyf/contracts';
+import { accessToken } from './auth';
+import { endSession } from './wipe';
+
+export type ApiErrorCode = ApiErrorBody['error'] | 'NETWORK';
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: ApiErrorCode,
+    message?: string,
+  ) {
+    super(message ?? code);
+    this.name = 'ApiError';
+  }
+}
+
+/* ---------------- audit head observation ---------------- */
+
+type HeadObserver = (seq: number, hash: string) => void;
+let headObserver: HeadObserver | null = null;
+let highest: { seq: number; hash: string } | null = null;
+
+export function setAuditHeadObserver(fn: HeadObserver | null): void {
+  headObserver = fn;
+  if (fn && highest) fn(highest.seq, highest.hash);
+}
+
+export function latestAuditHead(): { seq: number; hash: string } | null {
+  return highest;
+}
+
+function observeHead(res: Response): void {
+  const raw = res.headers.get(AUDIT_HEAD_HEADER);
+  if (!raw) return;
+  const i = raw.indexOf(':');
+  if (i <= 0) return;
+  const seq = Number(raw.slice(0, i));
+  const hash = raw.slice(i + 1);
+  if (!Number.isSafeInteger(seq) || seq < 0 || !/^[A-Za-z0-9+/]{43}=$/.test(hash)) return;
+  if (!highest || seq > highest.seq) {
+    highest = { seq, hash };
+    headObserver?.(seq, hash);
+  }
+}
+
+/* ---------------- core ---------------- */
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const token = accessToken();
+  if (!token) {
+    endSession('unauthorized');
+    throw new ApiError(401, 'UNAUTHENTICATED');
+  }
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_PREFIX}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+    });
+  } catch {
+    throw new ApiError(0, 'NETWORK', 'The server could not be reached.');
+  }
+  observeHead(res);
+
+  if (res.status === 401) {
+    endSession('unauthorized');
+    throw new ApiError(401, 'UNAUTHENTICATED');
+  }
+  if (!res.ok) {
+    let code: ApiErrorCode = 'INTERNAL';
+    let message: string | undefined;
+    try {
+      const j = (await res.json()) as Partial<ApiErrorBody>;
+      if (typeof j.error === 'string') code = j.error;
+      if (typeof j.message === 'string') message = j.message;
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(res.status, code, message);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+const enc = encodeURIComponent;
+
+export const api = {
+  me: () => call<MeResponse>('GET', '/me'),
+
+  registerKeys: (b: RegisterKeysRequest) => call<RegisterKeysResponse>('POST', '/keys', b),
+  myKeys: () => call<MyKeysResponse>('GET', '/keys/me'),
+  searchUsers: (q: string) => call<UserSearchResponse>('GET', `/users?search=${enc(q)}`),
+  userKey: (userId: string) => call<UserKeyResponse>('GET', `/users/${enc(userId)}/key`),
+
+  createTransfer: (b: CreateTransferRequest) => call<CreateTransferResponse>('POST', '/transfers', b),
+  completeTransfer: (id: string) => call<CompleteTransferResponse>('POST', `/transfers/${enc(id)}/complete`),
+  inbox: () => call<InboxResponse>('GET', '/transfers/inbox'),
+  sent: () => call<SentResponse>('GET', '/transfers/sent'),
+  landing: (id: string) => call<TransferLanding>('GET', `/transfers/${enc(id)}`),
+  open: (id: string) => call<OpenTransferResponse>('POST', `/transfers/${enc(id)}/open`),
+  downloadUrl: (id: string) => call<DownloadUrlResponse>('POST', `/transfers/${enc(id)}/download-url`),
+  revoke: (id: string, userId: string) => call<void>('DELETE', `/transfers/${enc(id)}/recipients/${enc(userId)}`),
+  reportEvent: (id: string, b: ClientEventRequest) => call<void>('POST', `/transfers/${enc(id)}/events`, b),
+
+  auditList: (beforeSeq?: number, limit = 50) =>
+    call<AuditListResponse>('GET', `/audit?limit=${limit}${beforeSeq !== undefined ? `&beforeSeq=${beforeSeq}` : ''}`),
+  auditVerify: () => call<AuditVerifyResponse>('GET', '/audit/verify'),
+  auditHead: (seq: number) => call<AuditHeadResponse>('GET', `/audit/head?seq=${seq}`),
+  watermark: (code: string) => call<WatermarkLookupResponse>('GET', `/watermark/${enc(code)}`),
+};
+
+/* ---------------- object store (presigned URLs; no Authorization header, ever) ---------------- */
+
+/** PUT the ciphertext with exactly the headers the API returned. XHR for upload progress. */
+export function uploadObject(
+  url: string,
+  headers: Record<string, string>,
+  body: Uint8Array,
+  onProgress: (fraction: number) => void,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', url);
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() === 'content-length') continue; // implied by the body; forbidden header
+      xhr.setRequestHeader(k, v);
+    }
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(e.loaded / e.total);
+    };
+    xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new ApiError(xhr.status, 'INTERNAL', `upload failed (${xhr.status})`)));
+    xhr.onerror = () => reject(new ApiError(0, 'NETWORK', 'upload failed'));
+    xhr.send(new Blob([body as Uint8Array<ArrayBuffer>]));
+  });
+}
+
+/** GET the ciphertext from a presigned URL, reporting progress. Bounded by maxBytes. */
+export async function downloadObject(url: string, maxBytes: number, onProgress: (fraction: number) => void): Promise<Uint8Array> {
+  let res: Response;
+  try {
+    res = await fetch(url, { method: 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' });
+  } catch {
+    throw new ApiError(0, 'NETWORK', 'download failed');
+  }
+  if (!res.ok || !res.body) throw new ApiError(res.status, res.status === 403 ? 'GONE' : 'INTERNAL', `download failed (${res.status})`);
+  const total = Number(res.headers.get('content-length') ?? 0);
+  if (total > maxBytes) throw new ApiError(res.status, 'VALIDATION', 'object larger than declared');
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.length;
+    if (received > maxBytes) {
+      await reader.cancel();
+      throw new ApiError(res.status, 'VALIDATION', 'object larger than declared');
+    }
+    chunks.push(value);
+    if (total > 0) onProgress(received / total);
+  }
+  const out = new Uint8Array(received);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.length;
+  }
+  onProgress(1);
+  return out;
+}

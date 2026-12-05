@@ -1,0 +1,227 @@
+import { chromium } from 'playwright';
+import fs from 'node:fs';
+
+const APP = 'http://127.0.0.1:5173', NOWASM = 'http://127.0.0.1:5176', HOOK = 'http://127.0.0.1:5178';
+const SHOTS = process.env.SEYF_SHOTS ?? new URL('./shots/', import.meta.url).pathname; fs.mkdirSync(SHOTS, { recursive: true });
+const LEYLA = { sub: '6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60', email: 'leyla@seyf.local', name: 'Leyla Məmmədova', roles: ['seyf-auditor'], accessToken: 'harness:6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60' };
+const RAUF = { sub: '7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071', email: 'rauf@seyf.local', name: 'Rauf Əliyev', roles: [], accessToken: 'harness:7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071' };
+
+const results = []; const consoleLog = [];
+const ok = (name, cond, extra = '') => { results.push({ name, pass: !!cond, extra }); console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? '  — ' + extra : ''}`); };
+const shot = (page, n) => page.screenshot({ path: `${SHOTS}${n}.png`, fullPage: true });
+
+function makePdf(lines) {
+  const esc = (l) => l.replace(/[()\\]/g, '\\$&');
+  const content = 'BT /F1 16 Tf 72 720 Td ' + lines.map((l, i) => `${i ? '0 -26 Td ' : ''}(${esc(l)}) Tj `).join('') + 'ET';
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R] /Count 1 >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', `<< /Length ${content.length} >>\nstream\n${content}\nendstream`];
+  let out = '%PDF-1.4\n'; const offs = [];
+  objs.forEach((o, i) => { offs.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const x = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
+  return Buffer.from(out, 'latin1');
+}
+
+async function ctxFor(browser, user, tag) {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 940 }, acceptDownloads: true });
+  await ctx.addInitScript((u) => { if (location.port === '5173' || location.port === '5176') { try { sessionStorage.setItem('seyf-harness-user', JSON.stringify(u)); } catch {} } }, user);
+  const page = await ctx.newPage();
+  page.on('console', (m) => consoleLog.push({ tag, type: m.type(), text: m.text(), url: m.location()?.url ?? '' }));
+  page.on('pageerror', (e) => consoleLog.push({ tag, type: 'pageerror', text: String(e) }));
+  return { ctx, page };
+}
+
+async function onboard(page, name) {
+  await page.goto(APP + '/');
+  await page.getByRole('button', { name: 'Create keys' }).click();
+  const groups = await page.locator('.code-group b').allTextContents();
+  await shot(page, `${name}-01-recovery-code`);
+  await page.getByRole('checkbox').check();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  const labels = await page.locator('.retype .field-label').allTextContents();
+  for (let i = 0; i < 3; i++) await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1].toLowerCase());
+  await page.getByRole('button', { name: 'Register my keys' }).click();
+  await page.getByText('Your keys are ready').waitFor();
+  await shot(page, `${name}-02-keys-ready`);
+  await page.getByRole('button', { name: 'Open Seyf' }).click();
+  await page.getByText('Files sent to you').waitFor();
+  return groups.join('-');
+}
+
+async function sendFile(page, { name, mime, buffer, label, override, shotName }) {
+  await page.goto(APP + '/send');
+  await page.locator('input[type=file]').setInputFiles({ name, mimeType: mime, buffer });
+  const verdict = page.locator('.verdict .strong').filter({ hasText: /^(Sensitive data found|No sensitive data found|Not scanned)$/ });
+  await verdict.waitFor({ timeout: 30000 });
+  const vtext = await verdict.innerText();
+  const rules = await page.locator('.rule-list code').allTextContents();
+  await page.getByLabel('Search recipients').fill('rauf');
+  await page.locator('.result', { hasText: 'rauf@seyf.local' }).click();
+  await page.locator('.recipient-card').first().waitFor();
+  const trust = await page.locator('.recipient-card .badge').first().innerText();
+  if (label) await page.locator(`.choice:has(input[value="${label}"])`).click();
+  if (override) await page.locator(`.choice:has(input[value="${override}"])`).click();
+  if (shotName) await shot(page, shotName);
+  await page.getByRole('button', { name: 'Encrypt and send' }).click();
+  await page.getByText(/Encrypted for 1 recipient/).waitFor({ timeout: 30000 });
+  const id = (await page.locator('code').filter({ hasText: /^[0-9a-f-]{36}$/ }).first().innerText()).trim();
+  return { id, vtext, rules, trust };
+}
+
+const browser = await chromium.launch();
+try {
+  /* 0. Negative control: same app, CSP without 'wasm-unsafe-eval' → libsodium must fail to start */
+  {
+    const { ctx, page } = await ctxFor(browser, LEYLA, 'nowasm');
+    await page.goto(NOWASM + '/');
+    await page.getByText(/Seyf could not start|Starting encryption engine/).first().waitFor();
+    await page.waitForTimeout(2500);
+    const body = await page.locator('body').innerText();
+    const wasmErr = consoleLog.filter((c) => c.tag === 'nowasm' && /WebAssembly|wasm-unsafe-eval|Content Security Policy/i.test(c.text));
+    ok('negative control: without wasm-unsafe-eval libsodium cannot initialise', !/Create your encryption keys/.test(body) && wasmErr.length > 0, wasmErr[0]?.text.slice(0, 140));
+    await shot(page, '00-negative-control-no-wasm');
+    await ctx.close();
+  }
+
+  const L = await ctxFor(browser, LEYLA, 'leyla');
+  const R = await ctxFor(browser, RAUF, 'rauf');
+
+  /* 1. App shell + libsodium under the real CSP; onboarding */
+  await L.page.goto(APP + '/');
+  await L.page.getByText('Create your encryption keys').waitFor();
+  await shot(L.page, 'leyla-00-onboarding-intro');
+  ok('app shell renders and libsodium initialises under the app CSP', true);
+  await onboard(L.page, 'leyla');
+  await onboard(R.page, 'rauf');
+  ok('onboarding: keys generated, backup wrapped, registered, pinned (both users)', true);
+
+  /* 2. Policy scan of a text file in the sandboxed frame */
+  const txt = Buffer.from('Müştəri məlumatları\nFİN: 5ZK8L2M\nHesab: AZ21 NABZ 0000 0000 1370 1000 1944\n', 'utf8');
+  const s1 = await sendFile(L.page, { name: 'müştəri.txt', mime: 'text/plain', buffer: txt, override: 'business-need-approved', shotName: 'leyla-03-send-flagged' });
+  ok('viewer scan: text with IBAN + FIN → flagged with AZ_FIN, AZ_IBAN', s1.vtext === 'Sensitive data found' && s1.rules.join(',') === 'AZ_FIN,AZ_IBAN', `${s1.vtext} [${s1.rules}]`);
+  ok('first contact shown as not verified', /First contact/.test(s1.trust), s1.trust);
+  await shot(L.page, 'leyla-04-sent-card');
+  ok('send: encrypt → create → PUT → complete', /^[0-9a-f-]{36}$/.test(s1.id), s1.id);
+
+  /* 3. PDF, confidential (watermarked) */
+  const pdf = makePdf(['Quarterly treasury report', 'CONFIDENTIAL', 'Settlement account: AZ21 NABZ 0000 0000 1370 1000 1944', 'Prepared for the board, Q4 2026']);
+  const s2 = await sendFile(L.page, { name: 'treasury-q4.pdf', mime: 'application/pdf', buffer: pdf, label: 'confidential', shotName: 'leyla-05-send-pdf-confidential' });
+  ok('viewer scan: PDF text layer read by pdf.js in the sandbox → flagged', s2.vtext === 'Sensitive data found', `[${s2.rules}]`);
+
+  /* 4. A binary file → not-scanned */
+  const bin = Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4, 5]);
+  const s3 = await sendFile(L.page, { name: 'archive.zip', mime: 'application/zip', buffer: bin });
+  ok('viewer scan: zip → not-scanned (never clean)', s3.vtext === 'Not scanned', s3.vtext);
+
+  /* 5. Rauf: inbox, open text, download */
+  await R.page.goto(APP + '/');
+  await R.page.getByText('Ready to open (3)').waitFor();
+  await shot(R.page, 'rauf-01-inbox');
+  await R.page.goto(`${APP}/t/${s1.id}`);
+  await R.page.getByRole('button', { name: 'Open securely' }).waitFor();
+  await shot(R.page, 'rauf-02-landing');
+  await R.page.getByRole('button', { name: 'Open securely' }).click();
+  await R.page.getByText('Verified and decrypted in this browser').waitFor({ timeout: 30000 });
+  await shot(R.page, 'rauf-03-opened-text');
+  const [dl] = await Promise.all([R.page.waitForEvent('download'), R.page.getByRole('button', { name: /^Download/ }).click()]);
+  const got = fs.readFileSync(await dl.path());
+  ok('open: nine checks pass, download equals the original bytes', got.equals(txt), `${dl.suggestedFilename()} ${got.length} B`);
+
+  /* 6. Rauf opens the PDF → rendered with watermark in the opaque-origin frame */
+  await R.page.goto(`${APP}/t/${s2.id}`);
+  await R.page.getByRole('button', { name: 'Open securely' }).click();
+  await R.page.getByText(/1 page · watermarked/).waitFor({ timeout: 30000 });
+  const vf = R.page.frames().find((f) => f.url().startsWith('http://127.0.0.1:5174'));
+  const info = await vf.evaluate(() => {
+    const c = document.querySelector('canvas');
+    const ctx = c.getContext('2d');
+    const px = ctx.getImageData(4, c.height - 4, 1, 1).data; // footer band
+    const mid = ctx.getImageData(0, 0, c.width, c.height).data;
+    let nonWhite = 0; for (let i = 0; i < mid.length; i += 4 * 97) if (mid[i] < 240) nonWhite++;
+    return { origin: self.origin, canvases: document.querySelectorAll('canvas').length, footer: [px[0], px[1], px[2]], nonWhite, textLayer: !!document.querySelector('.textLayer, .annotationLayer'), w: c.width };
+  });
+  ok('viewer: opaque origin, 1 canvas, footer band drawn, no text/annotation layer', info.origin === 'null' && info.canvases === 1 && info.footer[0] < 60 && !info.textLayer && info.nonWhite > 50, JSON.stringify(info));
+  await R.page.locator('iframe.viewer-frame').scrollIntoViewIfNeeded();
+  await shot(R.page, 'rauf-04-pdf-watermarked');
+  await R.page.locator('iframe.viewer-frame').screenshot({ path: `${SHOTS}rauf-05-viewer-frame.png` });
+  // Sanity: a violation inside the sandboxed frame must show up in our console capture.
+  await vf.evaluate(() => fetch('http://127.0.0.1:5175/csp-probe').catch(() => 0));
+  await R.page.waitForTimeout(300);
+  const probe = consoleLog.filter((c) => /csp-probe/.test(c.text));
+  ok('sanity: CSP violations inside the viewer frame are captured (connect-src none)', probe.length > 0, probe[0]?.text.slice(0, 120));
+  ok('watermarked PDF: no download button', (await R.page.getByRole('button', { name: /^Download/ }).count()) === 0);
+
+  /* 7. Tampered object → step 6 fails, DECRYPT_FAILED reported */
+  const s4 = await sendFile(L.page, { name: 'notes.md', mime: 'text/markdown', buffer: Buffer.from('# Görüş qeydləri\nSabah 10:00.\n') });
+  await fetch(`${HOOK}/tamper/${s4.id}`);
+  await R.page.goto(`${APP}/t/${s4.id}`);
+  await R.page.getByRole('button', { name: 'Open securely' }).click();
+  await R.page.getByText(/Verification failed at step 6/).waitFor({ timeout: 30000 });
+  await shot(R.page, 'rauf-06-tampered-step6');
+  const log = JSON.parse(await (await fetch(`${HOOK}/log`)).text());
+  ok('tampered ciphertext → step 6 fails, no plaintext, event reported', log.some((l) => l === `POST /transfers/${s4.id}/events`));
+
+  /* 8. Key substitution: server swaps Rauf's key → Leyla is blocked */
+  await fetch(`${HOOK}/swap-key/${RAUF.sub}`);
+  await L.page.goto(APP + '/send');
+  await L.page.getByLabel('Search recipients').fill('rauf');
+  await L.page.locator('.result', { hasText: 'rauf@seyf.local' }).click();
+  await L.page.getByText(/key has changed/).waitFor();
+  await shot(L.page, 'leyla-06-key-changed-dialog');
+  await L.page.keyboard.press('Escape');
+  ok('changed recipient key → blocked, send disabled', await L.page.getByRole('button', { name: 'Encrypt and send' }).isDisabled());
+  // Rauf's own device notices the swapped key on next sign-in
+  await R.page.goto(APP + '/');
+  await R.page.getByText(/Your keys do not match/).waitFor();
+  await shot(R.page, 'rauf-07-own-key-mismatch');
+  ok('own-key pin: server-swapped own key → blocking screen', true);
+
+  /* 9. Sent, revoke dialog, contacts, audit */
+  await L.page.goto(APP + '/sent');
+  await L.page.getByText('Files you sent').waitFor();
+  await shot(L.page, 'leyla-07-sent');
+  await L.page.getByRole('button', { name: 'Revoke' }).first().click();
+  await L.page.getByText(/Revoking stops/).waitFor();
+  await shot(L.page, 'leyla-08-revoke-dialog');
+  await L.page.getByRole('button', { name: 'Revoke access' }).click();
+  await L.page.getByText('Revoked').first().waitFor();
+  ok('revoke via in-app dialog', true);
+  await L.page.goto(APP + '/contacts');
+  await L.page.getByText('Your fingerprint').waitFor();
+  await shot(L.page, 'leyla-09-contacts');
+  await L.page.goto(APP + '/audit');
+  await L.page.getByRole('button', { name: 'Verify chain' }).click();
+  await L.page.getByText(/Chain verified/).waitFor();
+  const codes = JSON.parse(await (await fetch(`${HOOK}/wm`)).text());
+  await L.page.getByLabel('Watermark code').fill(codes[0]);
+  await L.page.getByRole('button', { name: 'Look up' }).click();
+  await L.page.getByText('rauf@seyf.local').first().waitFor();
+  await shot(L.page, 'leyla-10-audit');
+  ok('audit: verify chain + watermark lookup', true);
+
+  /* 10. Audit anchor: reload matches, then the server rewrites history → loud banner */
+  await L.page.goto(APP + '/');
+  await L.page.getByText(/Audit anchor #\d+ matches/).waitFor();
+  ok('audit anchor remembered and matched on reload', true);
+  await fetch(`${HOOK}/rewrite-audit`);
+  await L.page.goto(APP + '/');
+  await L.page.getByText(/audit history changed/).first().waitFor();
+  await shot(L.page, 'leyla-11-audit-history-changed');
+  ok('rewritten audit history → loud banner', true);
+
+  /* 11. Light theme */
+  await L.page.getByRole('button', { name: 'Switch to light theme' }).click();
+  await L.page.goto(APP + '/sent');
+  await L.page.getByText('Files you sent').waitFor();
+  await shot(L.page, 'leyla-12-light-sent');
+} catch (e) {
+  ok('script error', false, String(e).slice(0, 400));
+} finally {
+  await browser.close();
+}
+
+const csp = consoleLog.filter((c) => c.tag !== 'nowasm' && !/csp-probe/.test(c.text) && /Content Security Policy|Refused to|Trusted Type|TrustedHTML|TrustedScript/i.test(c.text));
+const errors = consoleLog.filter((c) => c.tag !== 'nowasm' && !/csp-probe/.test(c.text) && (c.type === 'error' || c.type === 'pageerror'));
+fs.writeFileSync((process.env.SEYF_SHOTS ?? new URL('./shots/', import.meta.url).pathname) + 'console.json', JSON.stringify(consoleLog, null, 2));
+console.log(`\nconsole messages: ${consoleLog.length}, CSP-related (excluding negative control): ${csp.length}, errors: ${errors.length}`);
+for (const c of [...csp, ...errors].slice(0, 20)) console.log(' ', c.tag, c.type, c.text.slice(0, 220));
+console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed`);

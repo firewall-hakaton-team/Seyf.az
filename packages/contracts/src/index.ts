@@ -1,0 +1,377 @@
+/**
+ * @seyf/contracts — the frozen API contract shared by apps/api, apps/web and tools.
+ *
+ * Rules:
+ * - Every binary field in JSON is standard base64 WITH padding (RFC 4648 §4), never base64url.
+ * - Every id is a lowercase UUIDv4 string. User ids are Keycloak `sub` values.
+ * - Timestamps are ISO-8601 UTC strings with a trailing "Z".
+ * - All routes are under API_PREFIX. Authentication is `Authorization: Bearer <access token>`;
+ *   the API sets no cookies.
+ * - Changes to this file go through the lead.
+ */
+
+export const API_PREFIX = '/api';
+
+/* ------------------------------------------------------------------ */
+/* Sizes fixed by docs/crypto-spec.md (server validates exact lengths) */
+/* ------------------------------------------------------------------ */
+
+export const SIZES = {
+  /** "seyf/v1/keyrecord\n"(18) + user_id(16) + ed_pk(32) + x_pk(32) + created_at u64(8) */
+  KEY_RECORD: 106,
+  SIGNATURE: 64,
+  /** nonce(24) + xchacha20poly1305(64 bytes + 16 tag) */
+  BACKUP: 104,
+  /** crypto_box_seal over 65 bytes: 32 ephemeral pk + 65 + 16 MAC */
+  SEALED_KEY: 113,
+  /** manifest JSON bytes upper bound */
+  MANIFEST_MAX: 16_384,
+  /** metadata blob upper bound: nonce(24) + JSON + tag(16) */
+  META_CT_MAX: 4_096,
+  /** MVP single-PUT upload cap (ciphertext bytes) */
+  OBJECT_MAX: 110 * 1024 * 1024,
+  MAX_RECIPIENTS: 50,
+  CHUNK_SIZE: 65_536,
+} as const;
+
+/* ---------------- Sensitivity labels (re-checked by the API) ---------------- */
+
+export const LABELS = ['public', 'internal', 'confidential', 'strictly-confidential'] as const;
+export type Label = (typeof LABELS)[number];
+
+export interface LabelRule {
+  /** Longest allowed lifetime from creation, in hours */
+  maxExpiryHours: number;
+  /** Highest allowed max_opens per recipient */
+  maxOpensMax: number;
+  /** Viewer must draw the watermark */
+  watermark: boolean;
+  /** A 'flagged' policy verdict is allowed at this label without an override */
+  acceptsFlagged: boolean;
+}
+
+export const LABEL_RULES: Record<Label, LabelRule> = {
+  public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false },
+  internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false },
+  confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true },
+  'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true },
+};
+
+/* ---------------- Policy verdict (computed in the browser, never trusted for security) ---------------- */
+
+export const VERDICTS = ['clean', 'flagged', 'not-scanned'] as const;
+export type Verdict = (typeof VERDICTS)[number];
+
+/** Rule ids only. The matched text never leaves the sender's browser. */
+export const POLICY_RULES = [
+  'AZ_FIN',
+  'AZ_VOEN',
+  'AZ_IBAN',
+  'PAYMENT_CARD',
+  'AZ_PHONE',
+  'SECRECY_MARKING',
+] as const;
+export type PolicyRule = (typeof POLICY_RULES)[number];
+
+/** Fixed reasons for sending a flagged file below 'confidential'. */
+export const OVERRIDE_REASONS = ['business-need-approved', 'false-positive', 'recipient-authorised'] as const;
+export type OverrideReason = (typeof OVERRIDE_REASONS)[number];
+
+/* ---------------- Roles (realm roles, read only from the verified token) ---------------- */
+
+export const ROLES = { AUDITOR: 'seyf-auditor', ADMIN: 'seyf-admin' } as const;
+
+/* ---------------- Uniform errors ---------------- */
+
+export interface ApiError {
+  /** Stable machine code. Never includes stack traces, SQL or request bodies. */
+  error:
+    | 'UNAUTHENTICATED' // 401
+    | 'FORBIDDEN' // 403 (role missing)
+    | 'NOT_FOUND' // 404 (also used for "exists but not yours")
+    | 'GONE' // 410 — the ONE uniform answer for every failed open
+    | 'CONFLICT' // 409 (e.g. keys already registered)
+    | 'VALIDATION' // 400
+    | 'UNPROCESSABLE' // 422 (e.g. recipient has no keys)
+    | 'TOO_MANY_REQUESTS' // 429
+    | 'METHOD_NOT_ALLOWED' // 405
+    | 'INTERNAL'; // 500
+  message?: string;
+}
+
+/** Response header carrying the audit chain head on every authenticated response: "<seq>:<base64 hash>" */
+export const AUDIT_HEAD_HEADER = 'x-seyf-audit-head';
+
+/* ============================== Endpoints ============================== */
+
+/** GET /api/healthz — public */
+export interface HealthResponse {
+  ok: true;
+}
+
+/** GET /api/me — the caller as the API sees them (upserted from the token on every call) */
+export interface MeResponse {
+  userId: string;
+  email: string;
+  displayName: string;
+  roles: string[];
+  hasKeys: boolean;
+}
+
+/** POST /api/keys — create-only; 409 if the caller already has keys. user id comes from the token. */
+export interface RegisterKeysRequest {
+  keyRecord: string; // b64, SIZES.KEY_RECORD bytes, its user_id must equal the token sub
+  krSig: string; // b64, 64
+  backup: string; // b64, 104
+}
+export interface RegisterKeysResponse {
+  userId: string;
+}
+
+/** GET /api/keys/me — own record and backup (404 if none) */
+export interface MyKeysResponse {
+  keyRecord: string;
+  krSig: string;
+  backup: string;
+}
+
+/** A user's public key record as served by the directory. Clients MUST verify krSig and pin. */
+export interface PublicKeyRecord {
+  userId: string;
+  email: string;
+  displayName: string;
+  keyRecord: string; // b64
+  krSig: string; // b64
+}
+
+/** GET /api/users?search=<≥3 chars> — enrolled users only, max 20 results, no total count */
+export type UserSearchResponse = PublicKeyRecord[];
+
+/** GET /api/users/:userId/key — one user's record (404 if none). Used to fetch a sender's key. */
+export type UserKeyResponse = PublicKeyRecord;
+
+/** POST /api/admin/keys/:userId/reset — seyf-admin only; deletes the key record, nulls that user's sealed keys */
+export interface ResetKeysResponse {
+  userId: string;
+}
+
+/* ---------------- Transfers ---------------- */
+
+export interface CreateTransferRequest {
+  transferId: string; // UUIDv4 generated by the sender's client; must equal manifest.transfer_id
+  manifest: string; // b64 of the exact manifest bytes (≤ SIZES.MANIFEST_MAX)
+  manifestSig: string; // b64, 64
+  metaCt: string; // b64, ≤ SIZES.META_CT_MAX
+  ctLen: number; // ciphertext object length in bytes, ≤ SIZES.OBJECT_MAX; must equal manifest.ct_len
+  label: Label; // must equal manifest.label
+  expiresAt: string; // must equal manifest.expires_at and respect the label
+  maxOpens: number; // must equal manifest.max_opens and respect the label
+  verdict: Verdict;
+  verdictRules: PolicyRule[]; // rule ids only
+  override?: { reason: OverrideReason }; // required when verdict = 'flagged' and the label does not accept flagged
+  recipients: { userId: string; sealedKey: string /* b64, 113 */ }[]; // ids must equal manifest.recipients ids, same order
+}
+export interface CreateTransferResponse {
+  transferId: string;
+  upload: {
+    url: string; // presigned PUT, ~300 s
+    method: 'PUT';
+    headers: Record<string, string>; // send exactly these: content-type, if-none-match (content-length is implied by the body)
+  };
+}
+
+/** POST /api/transfers/:id/complete — owner; checks object size == ctLen, records the ETag */
+export interface CompleteTransferResponse {
+  transferId: string;
+  completedAt: string;
+}
+
+export interface InboxItem {
+  transferId: string;
+  senderId: string;
+  senderEmail: string;
+  senderDisplayName: string;
+  label: Label;
+  createdAt: string;
+  expiresAt: string;
+  maxOpens: number;
+  opensUsed: number;
+  revoked: boolean;
+  /** true when the API would currently release the key (completed, not expired, not revoked, opens left) */
+  openable: boolean;
+}
+/** GET /api/transfers/inbox */
+export type InboxResponse = InboxItem[];
+
+export interface SentRecipient {
+  userId: string;
+  email: string;
+  displayName: string;
+  maxOpens: number;
+  opensUsed: number;
+  lastOpenAt: string | null;
+  revokedAt: string | null;
+}
+export interface SentItem {
+  transferId: string;
+  label: Label;
+  createdAt: string;
+  expiresAt: string;
+  completed: boolean;
+  verdict: Verdict;
+  recipients: SentRecipient[];
+}
+/** GET /api/transfers/sent */
+export type SentResponse = SentItem[];
+
+/** GET /api/transfers/:id — landing data, no side effects. Owner or named recipient; anyone else 404. */
+export interface TransferLanding {
+  transferId: string;
+  role: 'owner' | 'recipient';
+  senderId: string;
+  senderEmail: string;
+  senderDisplayName: string;
+  label: Label;
+  createdAt: string;
+  expiresAt: string;
+  completed: boolean;
+  /** recipient view: own counters only; owner view: undefined */
+  self?: { maxOpens: number; opensUsed: number; revoked: boolean; openable: boolean };
+  /** owner view only */
+  recipients?: SentRecipient[];
+}
+
+/**
+ * POST /api/transfers/:id/open — the ONLY route that releases a key. Atomic, per recipient.
+ * Any failure (not a recipient, revoked, expired, exhausted, incomplete, unknown id) → 410 { error: 'GONE' }.
+ * GET/HEAD on this path → 405.
+ */
+export interface OpenTransferResponse {
+  transferId: string;
+  manifest: string; // b64, verbatim bytes as stored
+  manifestSig: string; // b64
+  metaCt: string; // b64
+  sealedKey: string; // b64, 113 — the caller's own row only
+  downloadUrl: string; // presigned GET, 60–120 s
+  /** Server-issued watermark code for this open (≥ 8 chars, Crockford base32) */
+  watermarkCode: string;
+  /** Echo of what the label requires; the viewer draws the mark when true */
+  watermarkRequired: boolean;
+}
+
+/** POST /api/transfers/:id/download-url — fresh URL within 10 minutes of the caller's own last open; no key release, no counter change. Else 410. */
+export interface DownloadUrlResponse {
+  downloadUrl: string;
+}
+
+/** DELETE /api/transfers/:id/recipients/:userId — owner; recipient row must belong to this transfer (else 404) → 204 */
+
+/** POST /api/transfers/:id/events — named recipient; client-reported failure → 204 */
+export const CLIENT_EVENT_REASONS = [
+  'BAD_SIGNATURE',
+  'BAD_VERSION',
+  'WRONG_TRANSFER',
+  'NOT_A_RECIPIENT',
+  'KEY_MISMATCH',
+  'EXPIRED',
+  'BAD_OBJECT',
+  'BAD_SEALED_KEY',
+  'BAD_COMMITMENT',
+  'BAD_CIPHERTEXT',
+  'SENDER_KEY_CHANGED',
+] as const;
+export type ClientEventReason = (typeof CLIENT_EVENT_REASONS)[number];
+export interface ClientEventRequest {
+  type: 'DECRYPT_FAILED';
+  reason: ClientEventReason;
+}
+
+/* ---------------- Audit ---------------- */
+
+export const AUDIT_ACTIONS = [
+  'KEY_REGISTERED',
+  'KEY_CHANGED',
+  'KEY_RESET',
+  'RECOVERY_USED',
+  'TRANSFER_CREATED',
+  'TRANSFER_COMPLETED',
+  'POLICY_OVERRIDE',
+  'UNVERIFIED_RECIPIENT_OVERRIDE',
+  'OPEN_GRANTED',
+  'OPEN_DENIED',
+  'DOWNLOAD_URL_ISSUED',
+  'RECIPIENT_REVOKED',
+  'TRANSFER_DELETED',
+  'DECRYPT_FAILED',
+  'AUDIT_VERIFIED',
+  'WATERMARK_LOOKUP',
+] as const;
+export type AuditAction = (typeof AUDIT_ACTIONS)[number];
+
+export interface AuditEvent {
+  seq: number;
+  ts: string;
+  actor: string | null;
+  action: AuditAction;
+  /** ids and enums only — never names, file names, tokens, URLs or matched text */
+  detail: Record<string, string | number | boolean | null>;
+  prevHash: string; // b64, 32
+  hash: string; // b64, 32
+}
+
+/** GET /api/audit?beforeSeq=&limit=(≤200) — seyf-auditor */
+export interface AuditListResponse {
+  events: AuditEvent[];
+  head: { seq: number; hash: string } | null;
+}
+
+/** GET /api/audit/verify — seyf-auditor; recomputes the whole chain */
+export interface AuditVerifyResponse {
+  ok: boolean;
+  checked: number;
+  head: { seq: number; hash: string } | null;
+  /** first sequence number whose stored hash or link does not verify */
+  brokenAt?: number;
+  reason?: 'HASH_MISMATCH' | 'LINK_MISMATCH' | 'SEQ_GAP';
+}
+
+/** GET /api/audit/head?seq=N — any signed-in user; the stored hash at seq N (404 if none) */
+export interface AuditHeadResponse {
+  seq: number;
+  hash: string;
+}
+
+/** GET /api/watermark/:code — seyf-auditor; rate-limited and logged */
+export interface WatermarkLookupResponse {
+  code: string;
+  transferId: string;
+  recipientId: string;
+  recipientEmail: string;
+  issuedAt: string;
+}
+
+/* ---------------- Viewer frame protocol (app origin ⇄ view origin, over a MessageChannel) ---------------- */
+
+/** First message from the app to the frame (targetOrigin '*', because the frame origin is opaque): carries only the port. */
+export const VIEWER_HANDSHAKE = 'seyf-viewer-port';
+
+export type ViewerRequest =
+  | {
+      kind: 'render';
+      /** decrypted PDF bytes, sent as a transferable */
+      data: ArrayBuffer;
+      watermark: { enabled: boolean; text: string; code: string };
+    }
+  | {
+      kind: 'scan';
+      /** plaintext file bytes for the policy check, sent as a transferable */
+      data: ArrayBuffer;
+      fileName: string;
+      mimeType: string;
+    };
+
+export type ViewerResponse =
+  | { kind: 'ready' }
+  | { kind: 'rendered'; pages: number }
+  | { kind: 'scanned'; verdict: Verdict; rules: PolicyRule[]; counts: Partial<Record<PolicyRule, number>> }
+  | { kind: 'error'; message: string };

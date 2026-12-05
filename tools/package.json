@@ -1,0 +1,17 @@
+{
+  "name": "@seyf/tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "e2e": "node e2e/run.mjs",
+    "blindness": "node blindness/run.mjs",
+    "security-check": "node security-check/run.mjs"
+  },
+  "dependencies": {
+    "@seyf/contracts": "0.1.0",
+    "@seyf/crypto": "0.1.0",
+    "pg": "8.23.1",
+    "playwright": "1.65.2"
+  }
+}

@@ -1,0 +1,15 @@
+# Attack scripts (operator side)
+
+These replace any demo-mode or tamper endpoint, which must never exist in the
+API. They run on the host with the operator's credentials from `.env`.
+
+Get a token for a demo user with the real PKCE flow (no direct grant):
+
+    TOKEN=$(node tools/smoke/oidc-login.mjs kamran --print-token)
+
+| Script | Attack | Expected result |
+|---|---|---|
+| `node tools/attack/flip-byte.mjs <transferId> [offset]` | Operator flips one ciphertext byte in the store | Recipient's browser refuses to decrypt, reports `DECRYPT_FAILED` |
+| `tools/attack/edit-audit-row.sh <seq>` | DB admin disables the trigger and edits one audit row | `GET /api/audit/verify` reports the break at that `seq` |
+| `TOKEN=… tools/attack/replay-open.sh <transferId>` | Recipient replays the one-time open; `GET`/`HEAD` on it | 2nd and later `POST` 410, `GET`/`HEAD` 405 |
+| `TOKEN=… node tools/attack/cross-user-open.mjs <transferId>` | Third user reads/opens someone else's transfer | 404/410 exactly as for a missing id; counters unchanged |

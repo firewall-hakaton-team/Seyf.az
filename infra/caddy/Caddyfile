@@ -1,0 +1,197 @@
+# Seyf edge: four origins, TLS from Caddy's local CA, nothing else published.
+# Base: the tested Caddyfile from docs/plan.md section 3. Additions are marked.
+#
+# Never add `header_up Host ...` to the store block: Host is part of the SigV4
+# signature of every presigned URL, and rewriting it (even to {host}, which
+# drops the port) breaks every upload and download with SignatureDoesNotMatch.
+{
+	admin off
+	# The container cannot write the host trust store; trust the root with
+	# infra/scripts/trust-local-ca.sh instead.
+	skip_install_trust
+	servers {
+		protocols h1 h2
+	}
+}
+
+(sec_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Cross-Origin-Resource-Policy "same-origin"
+		-Server
+		-Via
+	}
+}
+
+# Access log without query strings (presigned signatures, OIDC codes) and
+# without credentials or referrers.
+(safe_log) {
+	log {
+		output stdout
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp "\?.*" "?[redacted]"
+				request>headers>Authorization delete
+				request>headers>Cookie delete
+				request>headers>Referer delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+}
+
+# Addition: Caddy's own error responses (for example 502 while the API is
+# down) bypass the site's header directives; give them the same hardening.
+(errors) {
+	handle_errors {
+		header {
+			Strict-Transport-Security "max-age=31536000; includeSubDomains"
+			X-Content-Type-Options "nosniff"
+			X-Frame-Options "DENY"
+			Referrer-Policy "no-referrer"
+			Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+			Cache-Control "no-store"
+			-Server
+			-Via
+		}
+		respond "{err.status_code} {err.status_text}" {err.status_code}
+	}
+}
+
+# ---------------------------------------------------------------- app origin
+seyf.localhost {
+	tls internal
+	import errors
+	import sec_headers
+	import safe_log
+	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://s3.seyf.localhost https://auth.seyf.localhost; frame-src https://view.seyf.localhost; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+
+	# Addition: explicit types for module scripts and WebAssembly
+	@mjs path *.mjs
+	header @mjs Content-Type "text/javascript; charset=utf-8"
+	@wasm path *.wasm
+	header @wasm Content-Type "application/wasm"
+
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+
+	handle /api/* {
+		# Addition: deferred, so an upstream Cache-Control can never win
+		header {
+			Cache-Control "no-store"
+			defer
+		}
+		reverse_proxy api:3000
+	}
+	handle {
+		root * /srv/app
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# -------------------------------------------------------------- store origin
+s3.seyf.localhost {
+	tls internal
+	import errors
+	import safe_log
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		# Addition: frame and referrer policy for the header check
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+		-Via
+	}
+	request_body {
+		max_size 110MB
+	}
+	reverse_proxy store:9000 {
+		# do NOT rewrite Host; it is part of the SigV4 signature
+		header_up -X-Forwarded-Host
+		# Forced safe types on every object response (finding F2)
+		header_down Content-Type "application/octet-stream"
+		header_down Content-Disposition "attachment"
+		header_down X-Content-Type-Options "nosniff"
+		header_down Content-Security-Policy "sandbox; default-src 'none'"
+		header_down -Server
+		header_down -Via
+	}
+}
+
+# ------------------------------------------------------------ identity origin
+# Only the seyf realm and static resources are routed. /admin, /realms/master,
+# /metrics and /health answer 404 here; health is on the management port,
+# reachable only on the internal network.
+auth.seyf.localhost {
+	tls internal
+	import errors
+	import safe_log
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		# Keycloak sets its own frame and referrer policy on its pages; these
+		# are defaults for responses that carry none (JSON, 404).
+		?X-Frame-Options "DENY"
+		?Referrer-Policy "no-referrer"
+		?Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		-Server
+		-Via
+	}
+	@public path /realms/seyf/* /resources/*
+	handle @public {
+		reverse_proxy keycloak:8080 {
+			header_down -Server
+			header_down -Via
+		}
+	}
+	handle {
+		respond 404
+	}
+}
+
+# -------------------------------------------------------------- viewer origin
+# The CSP sandbox makes the document's origin opaque even as a top-level tab,
+# so its module scripts and worker are cross-origin (CORS) fetches: static
+# assets carry Access-Control-Allow-Origin: * and a cross-origin CORP.
+# The viewer holds no credentials and serves only public build output.
+view.seyf.localhost {
+	tls internal
+	import errors
+	import safe_log
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Resource-Policy "cross-origin"
+		Access-Control-Allow-Origin "*"
+		Content-Security-Policy "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors https://seyf.localhost"
+		-Server
+		-Via
+	}
+	@mjs path *.mjs
+	header @mjs Content-Type "text/javascript; charset=utf-8"
+	@wasm path *.wasm
+	header @wasm Content-Type "application/wasm"
+	@assets path /assets/*
+	header @assets Cache-Control "public, max-age=31536000, immutable"
+
+	root * /srv/viewer
+	file_server
+}
+
+# ------------------------------------------------- container health (local)
+# Bound to loopback inside the container; not published, not routed.
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	respond /healthz 200
+	respond 404
+}

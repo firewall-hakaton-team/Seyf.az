@@ -41,7 +41,7 @@ The server never holds `K` or any usable private key. It still sees metadata: wh
 | Component | Technology |
 |---|---|
 | Web app | React + Vite (strict CSP) |
-| Encryption | libsodium (in a Web Worker) |
+| Encryption | libsodium, in the browser |
 | API | NestJS + PostgreSQL |
 | Identity | Keycloak (OIDC + PKCE) |
 | Object store | RustFS (S3-compatible) |
@@ -49,13 +49,49 @@ The server never holds `K` or any usable private key. It still sees metadata: wh
 | Delivery | Docker Compose, one command |
 
 ## Quick start
-> 🚧 Being built during the hackathon. Instructions land here with the first working version.
 
-```bash
-git clone https://github.com/firewall-hakaton-team/Seyf.az.git
-cd Seyf.az
-docker compose up
+Requirements: Docker Desktop (Compose v2.24+), Node 24+, ports 443 and 80 free on 127.0.0.1.
+`*.localhost` names resolve to loopback in Chrome, curl and Node, so no `/etc/hosts` edits are needed.
+
+```sh
+npm ci --ignore-scripts          # once, for the tools in tools/
+infra/scripts/up.sh              # .env (if missing) -> build -> start -> wait healthy -> seed users -> URLs
+infra/scripts/trust-local-ca.sh  # prints the one sudo command that trusts Caddy's local CA (run it yourself)
 ```
+
+| Origin | What |
+|---|---|
+| https://seyf.localhost | the app; `/api/*` goes to the API |
+| https://auth.seyf.localhost | Keycloak, realm `seyf` only (`/admin` and `/realms/master` are 404) |
+| https://s3.seyf.localhost | object store, presigned URLs only; every response is forced to `octet-stream`, `attachment`, `nosniff`, `CSP: sandbox` |
+| https://view.seyf.localhost | sandboxed document viewer, framed by the app only |
+
+Demo users: `leyla`, `rauf`, `kamran`, `audit` (role `seyf-auditor`), `admin` (role `seyf-admin`), all `@seyf.local`, password `DEMO_USER_PASSWORD` from `.env`.
+
+### What runs
+
+`compose.yaml` (project `seyf`): `postgres`, `keycloak` (production `start --optimized`, realm imported from `infra/keycloak/realm-seyf.json`), `store` (RustFS), `api-migrate` (one-shot, `node dist/migrate.js` as `seyf_owner`), `api` (runtime role `seyf_api`), `caddy` (builds `apps/web` and `apps/viewer`, serves the four origins).
+Only Caddy is published, on `127.0.0.1:443/80`; everything else is on the `internal` network (`internal: true`).
+Every container is non-root, `read_only`, `cap_drop: [ALL]`, `no-new-privileges`; images are pinned by digest.
+Secrets come only from `.env` (`infra/scripts/gen-env.sh`, mode 600); Compose refuses to start without it.
+The API creates the bucket `seyf-objects` and its CORS rule (app origin only) at boot; there is no init container.
+
+### Operator commands
+
+```sh
+infra/scripts/seed-users.sh                     # (re)create demo users, idempotent
+node tools/security-check/run.mjs               # route walk, headers, store, Keycloak exposure, DB roles, .env; non-zero on failure
+node tools/security-check/run.mjs --static      # only the checks that need no running stack
+node tools/blindness/run.mjs <canary>           # canary must not appear in objects, store volume, pg_dump or logs
+node tools/blindness/run.mjs <canary> --negative-control   # proves the search finds a planted canary
+node tools/smoke/oidc-login.mjs leyla           # real PKCE login through the proxy; checks iss/aud/azp/roles
+node tools/smoke/store-presign.mjs              # presigned PUT/GET through Caddy, write-once, forced headers
+TOKEN=$(node tools/smoke/oidc-login.mjs kamran --print-token)   # a token for tools/attack (see tools/attack/README.md)
+docker compose down                             # stop, keep data
+docker compose down -v                          # stop and DELETE all data (then gen-env.sh --force for new secrets)
+```
+
+There are no demo-mode or tamper endpoints: attacks (byte flip in the store, audit row edit, open replay, cross-user open) run from `tools/attack/` with operator credentials.
 
 ## Security
 - Authentication on every non-public endpoint (global guard, deny by default)
@@ -68,7 +104,13 @@ docker compose up
 Known limits are stated in the threat model, not hidden.
 
 ## Docs
-- [Build plan](docs/plan.md)
+| Document | What it is |
+|---|---|
+| [`docs/plan.md`](docs/plan.md) | Build plan |
+| [`docs/crypto-spec.md`](docs/crypto-spec.md) | Protocol `seyf-v1`: byte formats, the nine-step recipient check, audit hash |
+| [`docs/BUILD-CONVENTIONS.md`](docs/BUILD-CONVENTIONS.md) | Origins, environment variables, Keycloak realm, database roles |
+| [`packages/contracts/src/index.ts`](packages/contracts/src/index.ts) | API contract: routes, bodies, sizes, labels, error codes |
+| [`AGENTS.md`](AGENTS.md) | Security invariants every change must keep |
 
 ## Team
 | Name | Role |

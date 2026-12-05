@@ -1,0 +1,32 @@
+import { createContext, useContext } from 'react';
+import type { MeResponse } from '@seyf/contracts';
+import type { IdentityKeys } from '@seyf/crypto';
+import type { Session } from './auth';
+import type { UserDb } from './db';
+
+export type AnchorState =
+  | { status: 'checking' }
+  | { status: 'first' }
+  | { status: 'ok'; seq: number }
+  | { status: 'changed'; seq: number; detail: string }
+  | { status: 'error' };
+
+export interface AppCtx {
+  session: Session;
+  me: MeResponse;
+  db: UserDb;
+  keys: IdentityKeys;
+  ownFp: string;
+  isAuditor: boolean;
+  anchor: AnchorState;
+  theme: 'dark' | 'light';
+  toggleTheme: () => void;
+}
+
+export const Ctx = createContext<AppCtx | null>(null);
+
+export function useApp(): AppCtx {
+  const c = useContext(Ctx);
+  if (!c) throw new Error('useApp outside the app shell');
+  return c;
+}

@@ -1,0 +1,150 @@
+// Local test rig: app origin (static + mock API), viewer origin (static), mock object store,
+// plus a negative-control app origin whose CSP lacks 'wasm-unsafe-eval'.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+
+const [webDir, viewerDir] = process.argv.slice(2).map((d) => path.resolve(d));
+const APP = 'http://127.0.0.1:5173', VIEW = 'http://127.0.0.1:5174', S3 = 'http://127.0.0.1:5175', AUTH = 'http://127.0.0.1:5177';
+const appCsp = (wasm = true) => `default-src 'none'; script-src 'self'${wasm ? " 'wasm-unsafe-eval'" : ''}; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' ${S3} ${AUTH}; frame-src ${VIEW}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'`;
+const viewCsp = `sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'none'; form-action 'none'; frame-ancestors ${APP}`;
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.json': 'application/json' };
+
+function serveStatic(dir, req, res, headers, spa) {
+  const u = new URL(req.url, 'http://x');
+  let p = path.normalize(path.join(dir, decodeURIComponent(u.pathname)));
+  if (!p.startsWith(dir)) { res.writeHead(403); return res.end(); }
+  if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) p = spa || u.pathname === '/' ? path.join(dir, 'index.html') : null;
+  if (!p) { res.writeHead(404, headers); return res.end('not found'); }
+  res.writeHead(200, { ...headers, 'Content-Type': MIME[path.extname(p)] ?? 'application/octet-stream', 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
+  fs.createReadStream(p).pipe(res);
+}
+
+/* ---------------- mock API ---------------- */
+const USERS = {
+  '6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60': { email: 'leyla@seyf.local', displayName: 'Leyla Məmmədova', roles: ['seyf-auditor'] },
+  '7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071': { email: 'rauf@seyf.local', displayName: 'Rauf Əliyev', roles: [] },
+  '8b3e4d5c-6f70-4b81-8c92-bd4e5f607182': { email: 'kamran@seyf.local', displayName: 'Kamran Hüseynov', roles: [] },
+};
+const keys = new Map(); const transfers = new Map(); const objects = new Map(); const audit = []; const wm = new Map();
+const LABEL_RULES = { public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false }, internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false }, confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true }, 'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true } };
+export const log = [];
+let force401 = false; let oidcUser = '6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60'; const codes = new Map(); export const authHits = [];
+
+function append(actor, action, detail) {
+  const prev = audit.length ? audit[audit.length - 1].hashRaw : Buffer.alloc(32);
+  const ev = { seq: audit.length + 1, ts: new Date().toISOString(), actor, action, detail };
+  const hashRaw = crypto.createHash('sha256').update('seyf-audit-v1\n').update(prev).update(JSON.stringify(ev)).digest();
+  audit.push({ ...ev, prevHash: prev.toString('base64'), hash: hashRaw.toString('base64'), hashRaw });
+}
+append(null, 'AUDIT_VERIFIED', { boot: true });
+
+const pub = (id) => { const u = USERS[id]; const k = keys.get(id); return { userId: id, email: u.email, displayName: u.displayName, keyRecord: k.keyRecord, krSig: k.krSig }; };
+function body(req) { return new Promise((r) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => { try { r(c.length ? JSON.parse(Buffer.concat(c).toString()) : undefined); } catch { r(undefined); } }); }); }
+
+async function api(req, res) {
+  const head = audit[audit.length - 1];
+  const send = (status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'x-seyf-audit-head': `${head.seq}:${head.hash}` }); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
+  const tok = (req.headers.authorization ?? '').replace(/^Bearer /, '');
+  let me = tok.startsWith('harness:') ? tok.slice(8) : null;
+  if (!me && tok.split('.').length === 3) { try { me = JSON.parse(Buffer.from(tok.split('.')[1], 'base64url').toString()).sub; } catch {} }
+  if (force401) { force401 = false; return send(401, { error: 'UNAUTHENTICATED' }); }
+  if (!me || !USERS[me]) return send(401, { error: 'UNAUTHENTICATED' });
+  const u = new URL(req.url, 'http://x'); const p = u.pathname.replace(/^\/api/, ''); const m = req.method;
+  log.push(`${m} ${p}`);
+  let r;
+  if (m === 'GET' && p === '/me') return send(200, { userId: me, ...USERS[me], hasKeys: keys.has(me) });
+  if (m === 'POST' && p === '/keys') { if (keys.has(me)) return send(409, { error: 'CONFLICT' }); keys.set(me, await body(req)); append(me, 'KEY_REGISTERED', { userId: me }); return send(201, { userId: me }); }
+  if (m === 'GET' && p === '/keys/me') return keys.has(me) ? send(200, keys.get(me)) : send(404, { error: 'NOT_FOUND' });
+  if (m === 'GET' && p === '/users') { const q = (u.searchParams.get('search') ?? '').toLowerCase(); if (q.length < 3) return send(400, { error: 'VALIDATION' }); return send(200, [...keys.keys()].filter((id) => USERS[id].email.includes(q) || USERS[id].displayName.toLowerCase().includes(q)).map(pub)); }
+  if (m === 'GET' && (r = /^\/users\/([^/]+)\/key$/.exec(p))) return keys.has(r[1]) ? send(200, pub(r[1])) : send(404, { error: 'NOT_FOUND' });
+  if (m === 'POST' && p === '/transfers') {
+    const b = await body(req); const man = JSON.parse(Buffer.from(b.manifest, 'base64').toString());
+    if (man.transfer_id !== b.transferId || man.sender.id !== me || man.ct_len !== b.ctLen || man.label !== b.label) return send(400, { error: 'VALIDATION', message: 'manifest mismatch' });
+    if (b.verdict === 'flagged' && !LABEL_RULES[b.label].acceptsFlagged && !b.override) return send(400, { error: 'VALIDATION', message: 'override required' });
+    transfers.set(b.transferId, { ...b, owner: me, createdAt: man.created_at, completed: false, recipients: b.recipients.map((x) => ({ ...x, maxOpens: b.maxOpens, opensUsed: 0, lastOpenAt: null, revokedAt: null })) });
+    append(me, 'TRANSFER_CREATED', { transferId: b.transferId, label: b.label, verdict: b.verdict });
+    if (b.override) append(me, 'POLICY_OVERRIDE', { transferId: b.transferId, reason: b.override.reason });
+    return send(201, { transferId: b.transferId, upload: { url: `${S3}/seyf-objects/${b.transferId}?X-Amz-Signature=fake`, method: 'PUT', headers: { 'content-type': 'application/octet-stream', 'if-none-match': '*' } } });
+  }
+  if (m === 'POST' && (r = /^\/transfers\/([^/]+)\/complete$/.exec(p))) { const t = transfers.get(r[1]); if (!t || t.owner !== me) return send(404, { error: 'NOT_FOUND' }); const o = objects.get(r[1]); if (!o || o.length !== t.ctLen) return send(409, { error: 'CONFLICT' }); t.completed = true; append(me, 'TRANSFER_COMPLETED', { transferId: r[1] }); return send(200, { transferId: r[1], completedAt: new Date().toISOString() }); }
+  const view = (id, t) => { const s = USERS[t.owner]; return { transferId: id, senderId: t.owner, senderEmail: s.email, senderDisplayName: s.displayName, label: t.label, createdAt: t.createdAt, expiresAt: t.expiresAt }; };
+  const openable = (t, rr) => t.completed && !rr.revokedAt && new Date(t.expiresAt) > new Date() && rr.opensUsed < rr.maxOpens;
+  if (m === 'GET' && p === '/transfers/inbox') return send(200, [...transfers].flatMap(([id, t]) => t.recipients.filter((x) => x.userId === me).map((rr) => ({ ...view(id, t), maxOpens: rr.maxOpens, opensUsed: rr.opensUsed, revoked: !!rr.revokedAt, openable: openable(t, rr) }))));
+  if (m === 'GET' && p === '/transfers/sent') return send(200, [...transfers].filter(([, t]) => t.owner === me).map(([id, t]) => ({ transferId: id, label: t.label, createdAt: t.createdAt, expiresAt: t.expiresAt, completed: t.completed, verdict: t.verdict, recipients: t.recipients.map((x) => ({ userId: x.userId, email: USERS[x.userId].email, displayName: USERS[x.userId].displayName, maxOpens: x.maxOpens, opensUsed: x.opensUsed, lastOpenAt: x.lastOpenAt, revokedAt: x.revokedAt })) })));
+  if ((r = /^\/transfers\/([^/]+)(\/.*)?$/.exec(p))) {
+    const id = r[1]; const sub = r[2] ?? ''; const t = transfers.get(id); const rr = t?.recipients.find((x) => x.userId === me);
+    if (!t || (t.owner !== me && !rr)) return send(sub === '/open' || sub === '/download-url' ? 410 : 404, { error: sub === '/open' || sub === '/download-url' ? 'GONE' : 'NOT_FOUND' });
+    if (m === 'GET' && sub === '') return send(200, { ...view(id, t), role: t.owner === me ? 'owner' : 'recipient', completed: t.completed, ...(rr ? { self: { maxOpens: rr.maxOpens, opensUsed: rr.opensUsed, revoked: !!rr.revokedAt, openable: openable(t, rr) } } : { recipients: [] }) });
+    if (m === 'POST' && sub === '/open') {
+      if (!rr || !openable(t, rr)) { append(me, 'OPEN_DENIED', { transferId: id }); return send(410, { error: 'GONE' }); }
+      rr.opensUsed++; rr.lastOpenAt = new Date().toISOString();
+      const code = Array.from(crypto.randomBytes(10), (b) => '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[b & 31]).join('');
+      wm.set(code, { code, transferId: id, recipientId: me, recipientEmail: USERS[me].email, issuedAt: rr.lastOpenAt });
+      append(me, 'OPEN_GRANTED', { transferId: id });
+      return send(200, { transferId: id, manifest: t.manifest, manifestSig: t.manifestSig, metaCt: t.metaCt, sealedKey: rr.sealedKey, downloadUrl: `${S3}/seyf-objects/${id}?X-Amz-Signature=get`, watermarkCode: code, watermarkRequired: LABEL_RULES[t.label].watermark });
+    }
+    if (m === 'POST' && sub === '/download-url') return send(200, { downloadUrl: `${S3}/seyf-objects/${id}?X-Amz-Signature=get2` });
+    if (m === 'POST' && sub === '/events') { const b = await body(req); append(me, 'DECRYPT_FAILED', { transferId: id, reason: b?.reason ?? null }); return send(204); }
+    if (m === 'DELETE' && (r = /^\/recipients\/([^/]+)$/.exec(sub))) { const x = t.recipients.find((y) => y.userId === r[1]); if (t.owner !== me || !x) return send(404, { error: 'NOT_FOUND' }); x.revokedAt = new Date().toISOString(); append(me, 'RECIPIENT_REVOKED', { transferId: id, userId: r[1] }); return send(204); }
+  }
+  if (m === 'GET' && p === '/audit') { const before = Number(u.searchParams.get('beforeSeq') ?? Infinity); const lim = Number(u.searchParams.get('limit') ?? 50); const ev = audit.filter((e) => e.seq < before).reverse().slice(0, lim).map(({ hashRaw, ...e }) => e); return send(200, { events: ev, head: { seq: head.seq, hash: head.hash } }); }
+  if (m === 'GET' && p === '/audit/verify') return send(200, { ok: true, checked: audit.length, head: { seq: head.seq, hash: head.hash } });
+  if (m === 'GET' && p === '/audit/head') { const e = audit[Number(u.searchParams.get('seq')) - 1]; return e ? send(200, { seq: e.seq, hash: e.hash }) : send(404, { error: 'NOT_FOUND' }); }
+  if (m === 'GET' && (r = /^\/watermark\/([^/]+)$/.exec(p))) { append(me, 'WATERMARK_LOOKUP', { code: r[1] }); return wm.has(r[1]) ? send(200, wm.get(r[1])) : send(404, { error: 'NOT_FOUND' }); }
+  return send(404, { error: 'NOT_FOUND' });
+}
+
+function appServer(wasm) {
+  return (req, res) => {
+    if (req.url.startsWith('/api/')) return void api(req, res).catch((e) => { res.writeHead(500); res.end(String(e)); });
+    serveStatic(webDir, req, res, { 'Content-Security-Policy': appCsp(wasm), 'Referrer-Policy': 'no-referrer', 'Cross-Origin-Opener-Policy': 'same-origin' }, true);
+  };
+}
+http.createServer(appServer(true)).listen(5173, '127.0.0.1');
+http.createServer(appServer(false)).listen(5176, '127.0.0.1');
+http.createServer((req, res) => serveStatic(viewerDir, req, res, { 'Content-Security-Policy': viewCsp, 'Access-Control-Allow-Origin': '*', 'Referrer-Policy': 'no-referrer' }, false)).listen(5174, '127.0.0.1');
+http.createServer((req, res) => {
+  const cors = { 'Access-Control-Allow-Origin': APP, 'Access-Control-Allow-Methods': 'GET, PUT, HEAD', 'Access-Control-Allow-Headers': 'content-type, if-none-match', 'Access-Control-Expose-Headers': 'ETag', 'Vary': 'Origin' };
+  const id = new URL(req.url, 'http://x').pathname.split('/').pop();
+  if (req.method === 'OPTIONS') { res.writeHead(204, cors); return res.end(); }
+  if (req.method === 'PUT') { if (objects.has(id) && req.headers['if-none-match'] === '*') { res.writeHead(412, cors); return res.end(); } const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => { objects.set(id, Buffer.concat(c)); log.push(`S3 PUT ${id} ${req.headers['content-type']} ${Buffer.concat(c).length}`); res.writeHead(200, { ...cors, ETag: '"x"' }); res.end(); }); return; }
+  if (req.method === 'GET' && objects.has(id)) { const o = objects.get(id); res.writeHead(200, { ...cors, 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment', 'Content-Length': o.length }); return res.end(o); }
+  res.writeHead(404, cors); res.end();
+}).listen(5175, '127.0.0.1');
+// mock OIDC provider (Keycloak stand-in) on the "auth" origin
+const ISS = `${AUTH}/realms/seyf`;
+const b64u = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+const jwt = (payload) => `${b64u({ alg: 'RS256', typ: 'JWT', kid: 'mock' })}.${b64u(payload)}.${Buffer.from('not-a-real-signature').toString('base64url')}`;
+http.createServer((req, res) => {
+  const u = new URL(req.url, AUTH); const cors = { 'Access-Control-Allow-Origin': APP, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' };
+  if (req.method === 'OPTIONS') { res.writeHead(204, { ...cors, 'Access-Control-Allow-Headers': 'content-type, authorization', 'Access-Control-Allow-Methods': 'GET, POST' }); return res.end(); }
+  if (u.pathname === '/realms/seyf/.well-known/openid-configuration') { res.writeHead(200, cors); return res.end(JSON.stringify({ issuer: ISS, authorization_endpoint: `${ISS}/protocol/openid-connect/auth`, token_endpoint: `${ISS}/protocol/openid-connect/token`, end_session_endpoint: `${ISS}/protocol/openid-connect/logout`, jwks_uri: `${ISS}/protocol/openid-connect/certs`, response_types_supported: ['code'], code_challenge_methods_supported: ['S256'] })); }
+  if (u.pathname.endsWith('/openid-connect/auth')) {
+    authHits.push({ pkce: u.searchParams.get('code_challenge_method'), response_type: u.searchParams.get('response_type'), scope: u.searchParams.get('scope'), client_id: u.searchParams.get('client_id'), redirect_uri: u.searchParams.get('redirect_uri') });
+    const code = crypto.randomBytes(16).toString('hex'); codes.set(code, { sub: oidcUser, challenge: u.searchParams.get('code_challenge'), nonce: u.searchParams.get('nonce') });
+    res.writeHead(302, { Location: `${u.searchParams.get('redirect_uri')}?state=${encodeURIComponent(u.searchParams.get('state'))}&session_state=s&code=${code}` }); return res.end();
+  }
+  if (u.pathname.endsWith('/openid-connect/token') && req.method === 'POST') {
+    const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => {
+      const f = new URLSearchParams(Buffer.concat(c).toString()); const rec = codes.get(f.get('code')); codes.delete(f.get('code'));
+      const ok = rec && crypto.createHash('sha256').update(f.get('code_verifier') ?? '').digest('base64url') === rec.challenge;
+      if (!ok) { res.writeHead(400, cors); return res.end(JSON.stringify({ error: 'invalid_grant' })); }
+      const now = Math.floor(Date.now() / 1000); const U = USERS[rec.sub];
+      const at = jwt({ iss: ISS, sub: rec.sub, aud: ['seyf-api'], azp: 'seyf-web', exp: now + 300, iat: now, realm_access: { roles: U.roles } });
+      const idt = jwt({ iss: ISS, sub: rec.sub, aud: 'seyf-web', azp: 'seyf-web', exp: now + 300, iat: now, email: U.email, name: U.displayName, ...(rec.nonce ? { nonce: rec.nonce } : {}) });
+      res.writeHead(200, cors); res.end(JSON.stringify({ access_token: at, id_token: idt, token_type: 'Bearer', expires_in: 300, refresh_token: 'rt-' + crypto.randomBytes(8).toString('hex'), scope: 'openid profile email' }));
+    }); return;
+  }
+  if (u.pathname.endsWith('/openid-connect/logout')) { res.writeHead(302, { Location: u.searchParams.get('post_logout_redirect_uri') ?? APP }); return res.end(); }
+  res.writeHead(404, cors); res.end('{}');
+}).listen(5177, '127.0.0.1');
+// test hooks
+http.createServer(async (req, res) => { if (req.url === '/log') { res.end(JSON.stringify(log)); } else if (req.url.startsWith('/tamper/')) { const id = req.url.split('/')[2]; const o = objects.get(id); if (o) { o[o.length - 5] ^= 1; } res.end('ok'); } else if (req.url.startsWith('/rewrite-audit')) { for (const e of audit) e.hash = crypto.createHash('sha256').update('forged' + e.seq).digest('base64'); res.end('ok'); }
+  else if (req.url.startsWith('/set-user/')) { oidcUser = req.url.split('/')[2]; res.end('ok'); }
+  else if (req.url === '/force-401') { force401 = true; res.end('ok'); }
+  else if (req.url === '/auth-hits') { res.end(JSON.stringify(authHits)); }
+  else if (req.url === '/wm') { res.end(JSON.stringify([...wm.keys()])); }
+  else if (req.url.startsWith('/swap-key/')) { const id = req.url.split('/')[2]; const c = await import('@seyf/crypto'); await c.ready(); const g = c.generateIdentity(id); const k = keys.get(id); keys.set(id, { ...k, keyRecord: c.toB64(g.keyRecord), krSig: c.toB64(g.krSig) }); res.end('swapped'); } else res.end('?'); }).listen(5178, '127.0.0.1');
+console.log('rig up');

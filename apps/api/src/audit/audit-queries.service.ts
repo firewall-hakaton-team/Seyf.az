@@ -1,0 +1,91 @@
+import { Injectable } from '@nestjs/common';
+import type {
+  AuditHeadResponse,
+  AuditListResponse,
+  AuditVerifyResponse,
+  WatermarkLookupResponse,
+} from '@seyf/contracts';
+import type { Principal } from '../identity/principal.js';
+import { Db } from '../platform/db.js';
+import { notFound, validation } from '../platform/errors.js';
+import { requireAuditor, requireUser } from '../policy/policy.js';
+import { WATERMARK_CODE } from '../transfers/watermark.js';
+import { AUDIT_LOCK_KEY, AuditService } from './audit.service.js';
+
+const headOut = (h: { seq: number; hash: Buffer } | null) => (h ? { seq: h.seq, hash: h.hash.toString('base64') } : null);
+
+@Injectable()
+export class AuditQueriesService {
+  constructor(
+    private readonly db: Db,
+    private readonly audit: AuditService,
+  ) {}
+
+  async list(p: Principal, beforeSeq: number | undefined, limit: number | undefined): Promise<AuditListResponse> {
+    requireAuditor(p);
+    const events = await this.audit.list(beforeSeq, limit ?? 50);
+    return { events, head: headOut(await this.audit.head()) };
+  }
+
+  /** Recomputes the whole chain under the audit lock, then records AUDIT_VERIFIED in the same transaction. */
+  async verify(p: Principal): Promise<AuditVerifyResponse> {
+    requireAuditor(p);
+    return this.db.tx(async (c) => {
+      await c.query('SELECT pg_advisory_xact_lock($1)', [AUDIT_LOCK_KEY]);
+      const v = await this.audit.verifyChain(c);
+      const head = await this.audit.head(c);
+      const out: AuditVerifyResponse = { ok: v.broken === null, checked: v.checked, head: headOut(head) };
+      if (v.broken) {
+        out.brokenAt = v.broken.seq;
+        out.reason = v.broken.reason;
+      }
+      await this.audit.append(c, {
+        actor: p.userId,
+        action: 'AUDIT_VERIFIED',
+        detail: {
+          ok: out.ok,
+          checked: out.checked,
+          headSeq: head?.seq ?? 0,
+          brokenAt: out.brokenAt ?? null,
+          reason: out.reason ?? null,
+        },
+      });
+      return out;
+    });
+  }
+
+  async hashAt(p: Principal, seq: number): Promise<AuditHeadResponse> {
+    requireUser(p);
+    const h = await this.audit.hashAt(seq);
+    if (!h) throw notFound();
+    return { seq: h.seq, hash: h.hash.toString('base64') };
+  }
+
+  async watermark(p: Principal, rawCode: string): Promise<WatermarkLookupResponse> {
+    requireAuditor(p);
+    const code = rawCode.toUpperCase();
+    if (!WATERMARK_CODE.test(code)) throw validation('malformed watermark code');
+    const found = await this.db.tx(async (c) => {
+      const r = await c.query<{ code: string; transfer_id: string; recipient_id: string; email: string; issued_at: Date }>(
+        `SELECT w.code, w.transfer_id, w.recipient_id, u.email, w.issued_at
+           FROM watermark_code w JOIN app_user u ON u.id = w.recipient_id WHERE w.code = $1`,
+        [code],
+      );
+      const row = r.rows[0] ?? null;
+      await this.audit.append(c, {
+        actor: p.userId,
+        action: 'WATERMARK_LOOKUP',
+        detail: { code, found: row !== null, transferId: row?.transfer_id ?? null },
+      });
+      return row;
+    });
+    if (!found) throw notFound();
+    return {
+      code: found.code,
+      transferId: found.transfer_id,
+      recipientId: found.recipient_id,
+      recipientEmail: found.email,
+      issuedAt: found.issued_at.toISOString(),
+    };
+  }
+}

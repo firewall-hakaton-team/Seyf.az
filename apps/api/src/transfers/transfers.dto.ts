@@ -1,0 +1,73 @@
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsString,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import {
+  CLIENT_EVENT_REASONS,
+  LABELS,
+  OVERRIDE_REASONS,
+  POLICY_RULES,
+  SIZES,
+  VERDICTS,
+  type ClientEventReason,
+  type ClientEventRequest,
+  type CreateTransferRequest,
+  type Label,
+  type OverrideReason,
+  type PolicyRule,
+  type Verdict,
+} from '@seyf/contracts';
+import { UUID_V4 } from '../platform/b64.js';
+
+export const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
+
+/** base64 length bound for n bytes */
+const b64Max = (n: number) => 4 * Math.ceil(n / 3);
+
+export class OverrideDto {
+  @IsIn(OVERRIDE_REASONS) reason!: OverrideReason;
+}
+
+export class RecipientDto {
+  @IsString() @Matches(UUID_V4) userId!: string;
+  @IsString() @MaxLength(b64Max(SIZES.SEALED_KEY)) sealedKey!: string;
+}
+
+export class CreateTransferDto implements CreateTransferRequest {
+  @IsString() @Matches(UUID_V4) transferId!: string;
+  @IsString() @MaxLength(b64Max(SIZES.MANIFEST_MAX)) manifest!: string;
+  @IsString() @MaxLength(b64Max(SIZES.SIGNATURE)) manifestSig!: string;
+  @IsString() @MaxLength(b64Max(SIZES.META_CT_MAX)) metaCt!: string;
+  @IsInt() @Min(0) @Max(SIZES.OBJECT_MAX) ctLen!: number;
+  @IsIn(LABELS) label!: Label;
+  @IsString() @Matches(ISO_UTC) expiresAt!: string;
+  @IsInt() @Min(1) @Max(1000) maxOpens!: number;
+  @IsIn(VERDICTS) verdict!: Verdict;
+  @IsArray() @ArrayMaxSize(POLICY_RULES.length) @IsIn(POLICY_RULES, { each: true }) verdictRules!: PolicyRule[];
+
+  @IsOptional() @IsObject() @ValidateNested() @Type(() => OverrideDto) override?: OverrideDto;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(SIZES.MAX_RECIPIENTS)
+  @ValidateNested({ each: true })
+  @Type(() => RecipientDto)
+  recipients!: RecipientDto[];
+}
+
+export class ClientEventDto implements ClientEventRequest {
+  @IsIn(['DECRYPT_FAILED']) type!: 'DECRYPT_FAILED';
+  @IsIn(CLIENT_EVENT_REASONS) reason!: ClientEventReason;
+}

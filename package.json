@@ -1,0 +1,22 @@
+{
+  "name": "seyf",
+  "private": true,
+  "description": "Seyf: on-prem, browser-encrypted corporate file exchange (FireWall 2026, task C2)",
+  "license": "UNLICENSED",
+  "workspaces": [
+    "packages/contracts",
+    "packages/crypto",
+    "apps/api",
+    "apps/web",
+    "apps/viewer",
+    "tools"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}

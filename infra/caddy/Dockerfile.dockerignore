@@ -1,0 +1,18 @@
+# Build context is the repository root; send only what the web build needs.
+*
+!package.json
+!package-lock.json
+!tsconfig.base.json
+!packages/contracts/
+!packages/crypto/
+!apps/web/
+!apps/viewer/
+!apps/api/package.json
+!tools/package.json
+!infra/caddy/Caddyfile
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/*.map
+**/*.log

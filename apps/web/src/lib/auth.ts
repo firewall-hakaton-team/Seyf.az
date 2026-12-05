@@ -1,0 +1,119 @@
+/**
+ * OIDC (Keycloak, public client, code flow + PKCE S256) with tokens kept in memory only.
+ * A reload loses the token and goes straight back through the IdP (SSO makes that instant).
+ * There is no silent-renew iframe (the CSP has no frame-src for the IdP); renewal uses the refresh
+ * token, and any renewal failure ends the session.
+ */
+import { InMemoryWebStorage, UserManager, WebStorageStateStore, type User } from 'oidc-client-ts';
+import { ENV } from './env';
+import { endSession } from './wipe';
+
+export interface Session {
+  sub: string;
+  email: string;
+  name: string;
+  roles: string[];
+  accessToken: string;
+}
+
+let manager: UserManager | null = null;
+let current: Session | null = null;
+
+function mgr(): UserManager {
+  if (manager) return manager;
+  manager = new UserManager({
+    authority: ENV.OIDC_AUTHORITY,
+    client_id: ENV.OIDC_CLIENT_ID,
+    redirect_uri: `${ENV.APP_ORIGIN}/callback`,
+    post_logout_redirect_uri: `${ENV.APP_ORIGIN}/`,
+    response_type: 'code',
+    scope: 'openid profile email',
+    // Tokens: memory only.
+    userStore: new WebStorageStateStore({ store: new InMemoryWebStorage() }),
+    // Only the short-lived PKCE/state record has to survive the redirect to the IdP and back.
+    stateStore: new WebStorageStateStore({ store: window.sessionStorage }),
+    automaticSilentRenew: false,
+    monitorSession: false,
+    loadUserInfo: false,
+  });
+  manager.events.addAccessTokenExpiring(() => {
+    void renew();
+  });
+  manager.events.addAccessTokenExpired(() => endSession('expired'));
+  manager.events.addSilentRenewError(() => endSession('renew-failed'));
+  return manager;
+}
+
+async function renew(): Promise<void> {
+  try {
+    const user = await mgr().signinSilent();
+    if (!user) throw new Error('no user');
+    current = toSession(user);
+  } catch {
+    endSession('renew-failed');
+  }
+}
+
+function decodeJwtPayload(token: string): Record<string, unknown> {
+  const part = token.split('.')[1];
+  if (!part) return {};
+  try {
+    const b64 = part.replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(b64.padEnd(b64.length + ((4 - (b64.length % 4)) % 4), '='));
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+function toSession(user: User): Session {
+  // Roles are read from the access token's realm_access.roles for UI gating only; the API enforces them.
+  const claims = decodeJwtPayload(user.access_token);
+  const realm = claims.realm_access as { roles?: unknown } | undefined;
+  const roles = Array.isArray(realm?.roles) ? realm.roles.filter((r): r is string => typeof r === 'string') : [];
+  const p = user.profile;
+  return {
+    sub: p.sub,
+    email: typeof p.email === 'string' ? p.email : '',
+    name: typeof p.name === 'string' ? p.name : typeof p.preferred_username === 'string' ? p.preferred_username : '',
+    roles,
+    accessToken: user.access_token,
+  };
+}
+
+/** Only same-app absolute paths are accepted as a post-login destination. */
+export function safeReturnPath(p: unknown): string {
+  if (typeof p !== 'string' || !p.startsWith('/') || p.startsWith('//') || p.startsWith('/\\') || p.startsWith('/callback')) return '/';
+  return p;
+}
+
+export function session(): Session | null {
+  return current;
+}
+
+export function accessToken(): string | null {
+  return current?.accessToken ?? null;
+}
+
+export async function signIn(returnTo: string): Promise<void> {
+  await mgr().signinRedirect({ state: { returnTo: safeReturnPath(returnTo) } });
+}
+
+export async function completeSignIn(): Promise<string> {
+  const user = await mgr().signinRedirectCallback();
+  current = toSession(user);
+  return safeReturnPath((user.state as { returnTo?: unknown } | undefined)?.returnTo);
+}
+
+export async function signOut(): Promise<void> {
+  current = null;
+  endSession('signed-out');
+  await mgr().signoutRedirect();
+}
+
+/** Test-harness builds only (vite --mode harness); dead code in production. */
+export function harnessAdoptSession(s: Session): void {
+  if (!__SEYF_HARNESS__) return;
+  current = s;
+}

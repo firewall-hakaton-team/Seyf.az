@@ -1,0 +1,9 @@
+# Per-Dockerfile ignore file (context = repository root).
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+.git
+infra/data
+**/*.log
+**/*.har

@@ -1,0 +1,93 @@
+/**
+ * Configuration, read once and validated at boot. The API refuses to start when a required
+ * variable is missing or the object-store credentials are the RustFS defaults.
+ */
+export interface AppConfig {
+  port: number;
+  nodeEnv: string;
+  databaseUrl: string;
+  oidc: { issuer: string; jwksUrl: string; audience: string; azp: string };
+  s3: {
+    internalEndpoint: string;
+    publicEndpoint: string;
+    bucket: string;
+    accessKey: string;
+    secretKey: string;
+  };
+  appOrigin: string;
+  watermarkKey: Buffer;
+  /** Sweep interval in ms; 0 disables the timer (tests call the sweep directly). */
+  sweepIntervalMs: number;
+}
+
+export const APP_CONFIG = Symbol('APP_CONFIG');
+
+export class ConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigError';
+  }
+}
+
+const DEFAULT_STORE_SECRET = 'rustfsadmin';
+
+function req(env: NodeJS.ProcessEnv, name: string): string {
+  const v = env[name];
+  if (v === undefined || v.trim() === '') throw new ConfigError(`missing required environment variable ${name}`);
+  return v.trim();
+}
+
+function url(env: NodeJS.ProcessEnv, name: string, protocols: string[]): string {
+  const v = req(env, name);
+  let u: URL;
+  try {
+    u = new URL(v);
+  } catch {
+    throw new ConfigError(`${name} is not a valid URL`);
+  }
+  if (!protocols.includes(u.protocol)) throw new ConfigError(`${name} must use ${protocols.join(' or ')}`);
+  return v;
+}
+
+export function decodeWatermarkKey(v: string): Buffer {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(v) || v.length % 4 !== 0) {
+    throw new ConfigError('WATERMARK_KEY must be standard base64');
+  }
+  const key = Buffer.from(v, 'base64');
+  if (key.length < 32) throw new ConfigError('WATERMARK_KEY must decode to at least 32 bytes');
+  return key;
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
+  const portRaw = env.PORT?.trim() || '3000';
+  const port = Number(portRaw);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new ConfigError('PORT is invalid');
+
+  const accessKey = req(env, 'S3_ACCESS_KEY');
+  const secretKey = req(env, 'S3_SECRET_KEY');
+  if (accessKey === DEFAULT_STORE_SECRET || secretKey === DEFAULT_STORE_SECRET) {
+    throw new ConfigError('S3 credentials are the RustFS defaults; refusing to boot');
+  }
+
+  return {
+    port,
+    nodeEnv: env.NODE_ENV?.trim() || 'production',
+    databaseUrl: url(env, 'DATABASE_URL', ['postgres:', 'postgresql:']),
+    oidc: {
+      issuer: req(env, 'OIDC_ISSUER'),
+      jwksUrl: url(env, 'OIDC_JWKS_URL', ['http:', 'https:']),
+      audience: req(env, 'OIDC_AUDIENCE'),
+      azp: req(env, 'OIDC_AZP'),
+    },
+    s3: {
+      internalEndpoint: url(env, 'S3_INTERNAL_ENDPOINT', ['http:', 'https:']),
+      publicEndpoint: url(env, 'S3_PUBLIC_ENDPOINT', ['http:', 'https:']),
+      bucket: req(env, 'S3_BUCKET'),
+      accessKey,
+      secretKey,
+    },
+    appOrigin: url(env, 'APP_ORIGIN', ['http:', 'https:']),
+    watermarkKey: decodeWatermarkKey(req(env, 'WATERMARK_KEY')),
+    sweepIntervalMs: 60_000,
+  };
+}
