@@ -1,7 +1,9 @@
 import { useEffect, useId, useState } from 'react';
 import { useApp } from '../lib/context';
 import { compareFingerprint } from '../lib/fpcompare';
+import { fpQrPayload, parseFpQr } from '../lib/fpqr';
 import { setVerified } from '../lib/trust';
+import { QrCode, QrScanner } from './FpQr';
 import { IconShieldCheck } from './Icons';
 import { Banner, Button, Dialog, Fingerprint } from './ui';
 
@@ -17,10 +19,17 @@ export interface VerifyTarget {
  * Guided fingerprint comparison. Each side reads their own fingerprint to the other; here the user
  * types what they hear and every group is checked against the pinned key. "Mark verified" is
  * enabled only on a full match. Nothing leaves the browser.
+ *
+ * In person, either side can instead show their fingerprint as a QR code and the other scans it with the
+ * camera (#30). A scan fills the same groups, so the same comparison decides; a QR of another account is a
+ * mismatch.
  */
 export function VerifyDialog({ target, onClose, onVerified }: { target: VerifyTarget | null; onClose: () => void; onVerified?: (userId: string) => void }) {
-  const { db, ownFp } = useApp();
+  const { db, ownFp, me } = useApp();
   const [typed, setTyped] = useState('');
+  const [showQr, setShowQr] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const inputId = useId();
@@ -29,10 +38,31 @@ export function VerifyDialog({ target, onClose, onVerified }: { target: VerifyTa
     setTyped('');
     setError(null);
     setBusy(false);
+    setShowQr(false);
+    setScanning(false);
+    setScanError(null);
   }, [target?.userId]);
+
+  const onScan = (text: string) => {
+    setScanning(false);
+    const q = parseFpQr(text);
+    if (!q.ok) {
+      setScanError('That QR code is not a Seyf fingerprint. Ask them to open Verify on their side and show theirs.');
+      return;
+    }
+    if (target && q.userId !== target.userId) {
+      setTyped('');
+      setScanError(`That QR code belongs to another account, not ${target.displayName || target.email}. Do not mark them verified.`);
+      return;
+    }
+    setScanError(null);
+    setError(null);
+    setTyped(q.fp);
+  };
 
   const name = target ? target.displayName || target.email : '';
   const cmp = target ? compareFingerprint(target.fpText, typed) : null;
+  const wrongAccount = scanError !== null && scanError.startsWith('That QR code belongs');
 
   const confirm = async () => {
     if (!target || cmp?.result !== 'match') return;
@@ -56,7 +86,7 @@ export function VerifyDialog({ target, onClose, onVerified }: { target: VerifyTa
       open={target !== null}
       onClose={onClose}
       icon={<IconShieldCheck />}
-      tone={cmp?.result === 'mismatch' ? 'danger' : 'accent'}
+      tone={cmp?.result === 'mismatch' || wrongAccount ? 'danger' : 'accent'}
       title={`Verify ${name}`}
       footer={
         <>
@@ -77,6 +107,17 @@ export function VerifyDialog({ target, onClose, onVerified }: { target: VerifyTa
         <div className="panel stack">
           <div className="strong small">1. Read yours to them</div>
           <Fingerprint value={ownFp} size="lg" label="Your fingerprint" />
+          {showQr ? (
+            <div className="qr-box stack">
+              <QrCode text={fpQrPayload(me.userId, ownFp)} label="Your fingerprint as a QR code" />
+              <span className="small muted">Public data only: your account id and key fingerprint.</span>
+            </div>
+          ) : null}
+          <div>
+            <Button size="sm" variant="ghost" onClick={() => setShowQr((v) => !v)}>
+              {showQr ? 'Hide the QR code' : 'Show as QR code'}
+            </Button>
+          </div>
         </div>
         <div className="panel stack">
           <label className="strong small" htmlFor={inputId}>
@@ -94,8 +135,24 @@ export function VerifyDialog({ target, onClose, onVerified }: { target: VerifyTa
             onChange={(e) => {
               setTyped(e.target.value);
               setError(null);
+              setScanError(null);
             }}
           />
+          {scanning ? (
+            <QrScanner onResult={onScan} onCancel={() => setScanning(false)} />
+          ) : (
+            <div>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setScanError(null);
+                  setScanning(true);
+                }}
+              >
+                Scan their QR code
+              </Button>
+            </div>
+          )}
           {cmp ? (
             <span className="fp lg verify-groups" role="status" aria-live="polite">
               {cmp.groups.map((g, i) => (
@@ -115,6 +172,7 @@ export function VerifyDialog({ target, onClose, onVerified }: { target: VerifyTa
           key.
         </Banner>
       ) : null}
+      {scanError ? <Banner tone={wrongAccount ? 'danger' : 'warn'} title={scanError} /> : null}
       {error ? <Banner tone="danger" title={error} /> : null}
     </Dialog>
   );
