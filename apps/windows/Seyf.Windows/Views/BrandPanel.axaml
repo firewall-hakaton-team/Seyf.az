@@ -1,0 +1,38 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:Seyf.Windows.Views"
+             x:Class="Seyf.Windows.Views.BrandPanel">
+  <Border>
+    <Border.Background>
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Color="#0F766E" Offset="0" />
+        <GradientStop Color="#134E4A" Offset="1" />
+      </LinearGradientBrush>
+    </Border.Background>
+    <Grid RowDefinitions="Auto,*,Auto" Margin="44,40">
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <v:Icon Data="{StaticResource I.Shield}" Foreground="White" Width="30" Height="30" Thickness="1.9" />
+        <TextBlock Text="Seyf" FontSize="24" FontWeight="Bold" Foreground="White" VerticalAlignment="Center" />
+      </StackPanel>
+      <StackPanel Grid.Row="1" VerticalAlignment="Center" Spacing="26">
+        <TextBlock Text="Your files, encrypted on this PC before they go anywhere."
+                   FontSize="30" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" LineHeight="40" />
+        <StackPanel Spacing="16">
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <v:Icon Data="{StaticResource I.Lock}" Foreground="#99F6E4" Width="20" Height="20" />
+            <TextBlock Text="End-to-end encrypted. The server only ever stores ciphertext." Foreground="#E6FFFA" TextWrapping="Wrap" MaxWidth="360" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <v:Icon Data="{StaticResource I.Drive}" Foreground="#99F6E4" Width="20" Height="20" />
+            <TextBlock Text="Browse here, or use My files as a drive in File Explorer." Foreground="#E6FFFA" TextWrapping="Wrap" MaxWidth="360" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="12">
+            <v:Icon Data="{StaticResource I.Key}" Foreground="#99F6E4" Width="20" Height="20" />
+            <TextBlock Text="Your keys stay on your devices, protected by Windows." Foreground="#E6FFFA" TextWrapping="Wrap" MaxWidth="360" />
+          </StackPanel>
+        </StackPanel>
+      </StackPanel>
+      <TextBlock Grid.Row="2" Text="Seyf for Windows" Foreground="#99F6E4" FontSize="12" />
+    </Grid>
+  </Border>
+</UserControl>

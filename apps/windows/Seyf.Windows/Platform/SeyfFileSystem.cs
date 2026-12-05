@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
+using System.Runtime.Versioning;
 using System.Security.Principal;
 using Fsp;
 using Seyf.Core.Crypto;
@@ -9,12 +10,13 @@ using Seyf.Core.Volume;
 using FileInfo = Fsp.Interop.FileInfo;
 using VolumeInfo = Fsp.Interop.VolumeInfo;
 
-namespace Seyf.Windows;
+namespace Seyf.Windows.Platform;
 
 /// <summary>
 /// WinFsp adapter: maps each file-system callback to <see cref="SeyfVolume"/>. WinFsp calls these on its own dispatcher
 /// threads (never Explorer's UI thread); network and crypto run there. No path, name or content is ever logged.
 /// </summary>
+[SupportedOSPlatform("windows")]
 internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<string> report) : FileSystemBase
 {
     private const uint FileDirectoryFile = 0x00000001;

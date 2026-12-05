@@ -1,0 +1,45 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:Seyf.Windows.ViewModels"
+        xmlns:v="using:Seyf.Windows.Views"
+        x:Class="Seyf.Windows.Views.MainWindow"
+        x:DataType="vm:ShellViewModel"
+        Title="{Binding Title}"
+        Width="1180" Height="760" MinWidth="880" MinHeight="580"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource Canvas}">
+  <Grid>
+    <ContentControl Content="{Binding Page}" />
+
+    <!-- Notice -->
+    <Border IsVisible="{Binding Notice, Converter={x:Static ObjectConverters.IsNotNull}}"
+            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,28"
+            CornerRadius="10" Padding="16,10" MaxWidth="640"
+            Background="{StaticResource Ink}" BoxShadow="0 6 24 0 #330F172A">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <v:Icon Data="{StaticResource I.Warning}" Foreground="#FCA5A5" Margin="0,0,10,0" IsVisible="{Binding NoticeIsError}" />
+        <v:Icon Data="{StaticResource I.Check}" Foreground="#5EEAD4" Margin="0,0,10,0" IsVisible="{Binding !NoticeIsError}" />
+        <TextBlock Grid.Column="1" Text="{Binding Notice}" Foreground="White" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <Button Grid.Column="2" Classes="ghost" Margin="12,0,0,0" Padding="4" Command="{Binding DismissNoticeCommand}">
+          <v:Icon Data="{StaticResource I.Close}" Foreground="#CBD5E1" Width="14" Height="14" />
+        </Button>
+      </Grid>
+    </Border>
+
+    <!-- Dialog -->
+    <Grid IsVisible="{Binding Dialog, Converter={x:Static ObjectConverters.IsNotNull}}" Background="#660F172A">
+      <Border Classes="card" Width="460" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24"
+              BoxShadow="0 12 40 0 #400F172A" DataContext="{Binding Dialog}" x:DataType="vm:DialogViewModel">
+        <StackPanel Spacing="14">
+          <TextBlock Classes="h2" Text="{Binding Title}" TextWrapping="Wrap" />
+          <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Classes="muted" IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <TextBox x:Name="DialogInput" Text="{Binding Input}" IsVisible="{Binding HasInput}" />
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
+            <Button Content="{Binding CancelText}" Command="{Binding CancelCommand}" IsCancel="True" />
+            <Button Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" IsDefault="True" Classes="primary" Classes.danger="{Binding IsDanger}" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+  </Grid>
+</Window>

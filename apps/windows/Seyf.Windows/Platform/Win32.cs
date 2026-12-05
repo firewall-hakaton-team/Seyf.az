@@ -2,11 +2,13 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
+using System.Runtime.Versioning;
 using Seyf.Core.Auth;
 
-namespace Seyf.Windows;
+namespace Seyf.Windows.Platform;
 
 /// <summary>DPAPI, CurrentUser scope, with an application-specific entropy so other apps' DPAPI calls cannot reuse the blob by accident.</summary>
+[SupportedOSPlatform("windows")]
 internal sealed class DpapiProtector : IProtector
 {
     private static readonly byte[] Entropy = Encoding.ASCII.GetBytes("seyf-windows-keys-v1");
@@ -15,6 +17,7 @@ internal sealed class DpapiProtector : IProtector
 }
 
 /// <summary>Windows Credential Manager (generic credentials, persisted for the local machine only, never roamed).</summary>
+[SupportedOSPlatform("windows")]
 internal sealed class CredentialStore : ISecretStore
 {
     private const uint CredTypeGeneric = 1, PersistLocalMachine = 2;
@@ -97,6 +100,7 @@ internal sealed class CredentialStore : ISecretStore
 }
 
 /// <summary>Keeps this process out of Windows Error Reporting so a crash never ships a heap (with keys or plaintext) anywhere.</summary>
+[SupportedOSPlatform("windows")]
 internal static class CrashDumps
 {
     [DllImport("wer.dll", CharSet = CharSet.Unicode)]

@@ -1,0 +1,30 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Seyf.Windows.ViewModels"
+             xmlns:v="using:Seyf.Windows.Views"
+             x:Class="Seyf.Windows.Views.LockedView"
+             x:DataType="vm:LockedViewModel">
+  <Grid Background="{StaticResource Canvas}">
+    <Border Classes="card" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="36" BoxShadow="0 10 40 0 #140F172A">
+      <StackPanel Spacing="18" HorizontalAlignment="Stretch">
+        <Border Width="76" Height="76" CornerRadius="38" Background="{StaticResource AccentSoft}" HorizontalAlignment="Center">
+          <v:Icon Data="{StaticResource I.Lock}" Foreground="{StaticResource Accent}" Width="36" Height="36" />
+        </Border>
+        <StackPanel Spacing="4" HorizontalAlignment="Center">
+          <TextBlock Classes="h1" Text="Seyf is locked" HorizontalAlignment="Center" />
+          <TextBlock Classes="muted" HorizontalAlignment="Center" Text="{Binding Email}" />
+        </StackPanel>
+        <TextBlock Classes="muted small" TextWrapping="Wrap" TextAlignment="Center"
+                   Text="Your keys are protected by Windows on this PC. Unlock to browse your files and show them in File Explorer." />
+        <Button Classes="primary big" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding UnlockCommand}" IsEnabled="{Binding !IsBusy}">
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <v:Icon Data="{StaticResource I.Unlock}" Foreground="White" />
+            <TextBlock Text="{Binding IsBusy, Converter={x:Static v:Conv.BusyText}, ConverterParameter='Unlock'}" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+        <TextBlock Classes="error" TextAlignment="Center" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+        <Button Classes="link" HorizontalAlignment="Center" Command="{Binding SignOutCommand}">Not you? Sign out</Button>
+      </StackPanel>
+    </Border>
+  </Grid>
+</UserControl>

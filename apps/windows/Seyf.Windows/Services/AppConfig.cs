@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Seyf.Windows;
+namespace Seyf.Windows.Services;
 
 /// <summary>
 /// %LOCALAPPDATA%\Seyf\config.json. Written with these defaults on first run (the local compose stack). Holds no secrets.
@@ -17,11 +17,21 @@ internal sealed record AppConfig
     public string Drive { get; init; } = "S:";
     public int IdleLockMinutes { get; init; } = 15;
     public int CacheMiB { get; init; } = 64;
+    /// <summary>Show the drive in File Explorer as soon as Seyf is unlocked.</summary>
+    public bool MountOnUnlock { get; init; } = true;
 
     public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Seyf");
     public static string KeysPath => Path.Combine(Dir, "keys.bin");
     private static string ConfigPath => Path.Combine(Dir, "config.json");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+
+    public void Save()
+    {
+        Directory.CreateDirectory(Dir);
+        var tmp = ConfigPath + ".new";
+        File.WriteAllText(tmp, JsonSerializer.Serialize(this, Json));
+        File.Move(tmp, ConfigPath, overwrite: true);
+    }
 
     public static AppConfig Load()
     {

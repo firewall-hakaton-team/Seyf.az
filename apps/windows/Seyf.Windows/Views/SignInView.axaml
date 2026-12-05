@@ -1,0 +1,67 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Seyf.Windows.ViewModels"
+             xmlns:v="using:Seyf.Windows.Views"
+             x:Class="Seyf.Windows.Views.SignInView"
+             x:DataType="vm:SignInViewModel">
+  <Grid ColumnDefinitions="5*,6*">
+    <v:BrandPanel />
+    <Grid Grid.Column="1" Background="{StaticResource Surface}">
+      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="400" Spacing="18">
+        <Border IsVisible="{Binding IsDemo}" Background="{StaticResource WarnSoft}" CornerRadius="8" Padding="12,8">
+          <TextBlock Classes="small" Foreground="{StaticResource Warn}" TextWrapping="Wrap"
+                     Text="Demo mode: an offline server inside this app with sample files. Nothing is sent anywhere." />
+        </Border>
+
+        <!-- Ready -->
+        <StackPanel Spacing="18" IsVisible="{Binding !IsWaiting}">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="h1" Text="Sign in to Seyf" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Seyf opens your browser to sign in with your organisation account. You never type your password into this app." />
+          </StackPanel>
+          <Button Classes="primary big" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding SignInCommand}">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <v:Icon Data="{StaticResource I.Globe}" Foreground="White" />
+              <TextBlock Text="Sign in with your browser" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Border Background="{StaticResource Canvas}" CornerRadius="8" Padding="12,10">
+            <Grid ColumnDefinitions="Auto,*">
+              <v:Icon Data="{StaticResource I.Shield}" Foreground="{StaticResource Muted}" Width="16" Height="16" Margin="0,0,10,0" />
+              <TextBlock Grid.Column="1" Classes="small muted" TextWrapping="Wrap">
+                <Run Text="Server:" /> <Run Text="{Binding ServerName}" FontWeight="SemiBold" />
+              </TextBlock>
+            </Grid>
+          </Border>
+        </StackPanel>
+
+        <!-- Waiting for the browser -->
+        <StackPanel Spacing="18" IsVisible="{Binding IsWaiting}">
+          <ProgressBar IsIndeterminate="True" Height="4" />
+          <StackPanel Spacing="6">
+            <TextBlock Classes="h1" Text="Continue in your browser" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Finish signing in in the browser tab that just opened. When it says you're signed in, come back here: Seyf continues by itself." />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Button Command="{Binding OpenAgainCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <v:Icon Data="{StaticResource I.External}" Width="16" Height="16" />
+                <TextBlock Text="Open the page again" />
+              </StackPanel>
+            </Button>
+            <Button Classes="ghost" Content="Cancel" Command="{Binding CancelCommand}" />
+          </StackPanel>
+        </StackPanel>
+
+        <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+
+        <TextBlock Classes="small muted" TextWrapping="Wrap" Margin="0,10,0,0">
+          New to Seyf? Sign in once in the web app to create your keys, then come back.
+        </TextBlock>
+        <Button Classes="link" HorizontalAlignment="Left" Command="{Binding OpenWebAppCommand}">Open Seyf in the browser</Button>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</UserControl>

@@ -1,0 +1,100 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Seyf.Windows.ViewModels"
+             xmlns:v="using:Seyf.Windows.Views"
+             x:Class="Seyf.Windows.Views.SetupView"
+             x:DataType="vm:SetupViewModel">
+  <Grid ColumnDefinitions="5*,6*">
+    <v:BrandPanel />
+    <Grid Grid.Column="1" Background="{StaticResource Surface}">
+      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="440" Spacing="18">
+        <!-- Steps -->
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Border Background="{StaticResource AccentSoft}" CornerRadius="12" Padding="10,4">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <v:Icon Data="{StaticResource I.Check}" Foreground="{StaticResource Accent}" Width="14" Height="14" />
+              <TextBlock Classes="small" Foreground="{StaticResource Accent}" Text="Signed in" />
+            </StackPanel>
+          </Border>
+          <Border Background="{StaticResource Accent}" CornerRadius="12" Padding="10,4">
+            <TextBlock Classes="small" Foreground="White" FontWeight="SemiBold" Text="2  Unlock your keys" />
+          </Border>
+          <Border Background="{StaticResource Canvas}" CornerRadius="12" Padding="10,4">
+            <TextBlock Classes="small muted" Text="3  Done" />
+          </Border>
+        </StackPanel>
+
+        <!-- Enter a recovery code or key file -->
+        <StackPanel Spacing="16" IsVisible="{Binding !IsConfirming}">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="h1" Text="Set up this PC" />
+            <TextBlock Classes="muted" TextWrapping="Wrap">
+              <Run Text="Signed in as" /> <Run Text="{Binding Email}" FontWeight="SemiBold" /><Run Text=". Bring your keys to this PC once, with your recovery code or a key file exported from the web app." />
+            </TextBlock>
+          </StackPanel>
+
+          <TabControl SelectedIndex="{Binding Tab}" Padding="0,10,0,0">
+            <TabItem Header="Recovery code" FontSize="15">
+              <StackPanel Spacing="10">
+                <TextBox Text="{Binding RecoveryCode}" Watermark="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX" PasswordChar="•" RevealPassword="False"
+                         FontFamily="Consolas,Menlo,DejaVu Sans Mono,monospace" />
+                <TextBlock Classes="small muted" TextWrapping="Wrap" Text="The 26-character code you saved when you created your Seyf keys. Dashes are optional." />
+                <Button Classes="link" IsVisible="{Binding IsDemo}" Command="{Binding UseDemoCodeCommand}">Fill in the demo recovery code</Button>
+              </StackPanel>
+            </TabItem>
+            <TabItem Header="Key file" FontSize="15">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto">
+                  <Border Background="{StaticResource Canvas}" CornerRadius="8" Padding="12,9">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <v:Icon Data="{StaticResource I.Key}" Foreground="{StaticResource Muted}" Width="16" Height="16" />
+                      <TextBlock Text="{Binding KeyFileName, TargetNullValue='No file chosen'}" Classes="muted" />
+                    </StackPanel>
+                  </Border>
+                  <Button Grid.Column="1" Margin="8,0,0,0" Content="Choose…" Command="{Binding ChooseKeyFileCommand}" />
+                </Grid>
+                <TextBox Text="{Binding Passphrase}" PasswordChar="•" Watermark="Key file passphrase" />
+                <TextBlock Classes="small muted" TextWrapping="Wrap" Text="In the web app: Contacts → Export for Windows." />
+                <Button Classes="link" IsVisible="{Binding IsDemo}" Command="{Binding UseDemoKeyFileCommand}">Use the demo key file</Button>
+              </StackPanel>
+            </TabItem>
+          </TabControl>
+
+          <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <Grid ColumnDefinitions="*,Auto">
+            <Button Classes="ghost" Content="Sign out" Command="{Binding SignOutCommand}" HorizontalAlignment="Left" />
+            <Button Grid.Column="1" Classes="primary big" Command="{Binding ContinueCommand}" IsEnabled="{Binding !IsBusy}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="{Binding IsBusy, Converter={x:Static v:Conv.BusyText}, ConverterParameter='Continue'}" VerticalAlignment="Center" />
+                <v:Icon Data="{StaticResource I.Chevron}" Foreground="White" Width="16" Height="16" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </StackPanel>
+
+        <!-- Compare the fingerprint -->
+        <StackPanel Spacing="16" IsVisible="{Binding IsConfirming}">
+          <StackPanel Spacing="6">
+            <TextBlock Classes="h1" Text="Check your fingerprint" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="Open Seyf in your browser, go to Contacts → Your fingerprint, and compare. This makes sure nobody swapped your keys on the way." />
+          </StackPanel>
+          <Border Background="{StaticResource AccentSoft}" CornerRadius="12" Padding="20">
+            <TextBlock Text="{Binding Fingerprint}" FontFamily="Consolas,Menlo,DejaVu Sans Mono,monospace" FontSize="22" FontWeight="SemiBold"
+                       Foreground="{StaticResource Accent}" TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center" LetterSpacing="1" />
+          </Border>
+          <Button Classes="link" HorizontalAlignment="Left" Command="{Binding OpenWebAppCommand}">Open Seyf in the browser</Button>
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <Button Grid.Column="1" Margin="0,0,8,0" Content="They don't match" Command="{Binding RejectMatchCommand}" />
+            <Button Grid.Column="2" Classes="primary big" Command="{Binding ConfirmMatchCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <v:Icon Data="{StaticResource I.Check}" Foreground="White" Width="16" Height="16" />
+                <TextBlock Text="They match" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </StackPanel>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</UserControl>
