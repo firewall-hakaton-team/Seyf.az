@@ -1,0 +1,16 @@
+# Demo-host overlay: the API talks to MalSpectre running on this machine (docs/malspectre.md).
+#   docker compose -f compose.yaml -f infra/malspectre/compose.malspectre.yaml up -d
+# Every other network of the API is internal (no way out), so it gets one ordinary bridge network
+# here, its only route to the host. That bridge also allows outbound internet: use this overlay on
+# the demo host only, never on the server.
+services:
+  api:
+    environment:
+      MALSPECTRE_URL: ${MALSPECTRE_URL:-http://host.docker.internal:8000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      malspectre: {}
+
+networks:
+  malspectre: {}
