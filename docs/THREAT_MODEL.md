@@ -48,6 +48,7 @@ Browser (trusted for plaintext) ──TLS──► Caddy ──► API ──►
 | **T1** | Modify ciphertext, truncate or swap objects | Ciphertext hash and length in the signed manifest; secretstream with final-tag check; key commitment | crypto-spec §4, §8; crypto tests for truncation and appended bytes |
 | T2 | Swap one recipient's sealed key for another's | Transfer id and recipient id sealed inside the key box and checked on open | crypto-spec §6; open tests |
 | T3 | Edit or delete audit history | Hash chain (SHA-256 over JCS); `UPDATE/DELETE/TRUNCATE` refused by trigger and by role grants; head anchored in clients | `apps/api/migrations/001_init.sql`; `audit.test.ts`; `tools/attack/edit-audit-row.sh` |
+| T3b | Rebuild the whole audit chain so it verifies again | Head anchored outside the database every 10 minutes, write-once (separate bucket, plus a mail to the compliance mailbox); the auditor page compares the chain with every anchor | `audit-anchor.service.ts`; `audit-anchor.test.ts`; `tools/attack/rebuild-audit-chain.mjs` |
 | T4 | Overwrite an uploaded object | Presigned PUT is write-once (`If-None-Match: *`) and size-bound; size checked at `/complete`; re-issued upload URL refused once stored | `object-store.ts`; `upload-url.test.ts` |
 | **R1** | Deny having opened or sent a file | Every open, denial, revoke, delete and override written to the audit chain in the same transaction as the change | `audit.service.ts`; tests assert one audit row per action |
 | R2 | Deny leaking an opened document | Per-open watermark code tied to recipient and open number; auditor lookup | `watermark.ts`; viewer watermark |
@@ -70,7 +71,7 @@ Browser (trusted for plaintext) ──TLS──► Caddy ──► API ──►
 2. **Metadata is visible to the server:** sender, recipients, time, size, label, open counts. Needed for enforcement and audit.
 3. **A recipient can copy what they are allowed to open.** Watermark and audit make a leak traceable; they do not prevent it.
 4. **The policy check runs on the sender's device** and can be bypassed by a malicious sender. It prevents accidents; the verdict and any override are audited.
-5. **Audit limits:** the operator controls the clock; omitted events cannot be detected; deleting the tail is detected only by heads held outside the database (client anchors). On one Compose host the DB admin and API admin are the same person.
+5. **Audit limits:** the operator controls the clock; omitted events cannot be detected; deleting the tail or rebuilding the chain is detected only by heads held outside the database (client anchors and external anchors). On one Compose host the DB admin and API admin are the same person, and the demo anchor bucket sits in the same store. In production, point `S3_ANCHOR_BUCKET` at a bucket with object lock (compliance mode) under credentials the database operator does not hold, keep `AUDIT_ANCHOR_MAIL_TO` on a mailbox outside the operator's control, or add an RFC 3161 timestamp authority.
 6. **Restoring a database backup** brings consumed one-time opens back.
 7. **Lost recovery code and lost device** means the user's files cannot be recovered. By design; an admin can only reset keys, not read files.
 8. **Key verification is first-contact trust** unless users compare fingerprints out of band.

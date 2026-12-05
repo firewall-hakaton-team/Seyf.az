@@ -11,5 +11,6 @@ Get a token for a demo user with the real PKCE flow (no direct grant):
 |---|---|---|
 | `node tools/attack/flip-byte.mjs <transferId> [offset]` | Operator flips one ciphertext byte in the store | Recipient's browser refuses to decrypt, reports `DECRYPT_FAILED` |
 | `tools/attack/edit-audit-row.sh <seq>` | DB admin disables the trigger and edits one audit row | `GET /api/audit/verify` reports the break at that `seq` |
+| `node tools/attack/rebuild-audit-chain.mjs <seq>` | DB admin edits one row and recomputes every hash, so the chain verifies again | `verify` passes, but every earlier external anchor shows **Rewritten** on the auditor page |
 | `TOKEN=… tools/attack/replay-open.sh <transferId>` | Recipient replays the one-time open; `GET`/`HEAD` on it | 2nd and later `POST` 410, `GET`/`HEAD` 405 |
 | `TOKEN=… node tools/attack/cross-user-open.mjs <transferId>` | Third user reads/opens someone else's transfer | 404/410 exactly as for a missing id; counters unchanged |

@@ -35,6 +35,9 @@ x-api-env: &api-env
   # Content-free "you have a new file" mail (apps/api/src/transfers/notifications.ts).
   # Local demo: the Mailpit catcher below. Production: the organisation's SMTP relay.
   SMTP_URL: smtp://mail:1025
+  # External audit anchors (#28): every 10 minutes the chain head goes to the write-once bucket
+  # seyf-anchors and, in the demo, to this mailbox in the mail catcher.
+  AUDIT_ANCHOR_MAIL_TO: compliance@seyf.local
   MAIL_FROM: Seyf <no-reply@${SEYF_DOMAIN:-seyf.localhost}>
 
 x-api-build: &api-build

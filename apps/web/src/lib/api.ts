@@ -12,6 +12,7 @@ import {
   type ApiError as ApiErrorBody,
   type AuditHeadResponse,
   type AuditListResponse,
+  type AuditAnchorsResponse,
   type AuditVerifyResponse,
   type ClientEventRequest,
   type CompleteTransferResponse,
@@ -177,6 +178,8 @@ export const api = {
   auditList: (beforeSeq?: number, limit = 50) =>
     call<AuditListResponse>('GET', `/audit?limit=${limit}${beforeSeq !== undefined ? `&beforeSeq=${beforeSeq}` : ''}`),
   auditVerify: () => call<AuditVerifyResponse>('GET', '/audit/verify'),
+  auditAnchors: () => call<AuditAnchorsResponse>('GET', '/audit/anchors'),
+  auditAnchorNow: () => call<AuditAnchorsResponse>('POST', '/audit/anchors'),
   auditHead: (seq: number) => call<AuditHeadResponse>('GET', `/audit/head?seq=${seq}`),
   watermark: (code: string) => call<WatermarkLookupResponse>('GET', `/watermark/${enc(code)}`),
 

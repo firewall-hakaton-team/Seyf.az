@@ -27,7 +27,7 @@ const USERS = {
   '7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071': { email: 'rauf@seyf.local', displayName: 'Rauf Əliyev', roles: [] },
   '8b3e4d5c-6f70-4b81-8c92-bd4e5f607182': { email: 'kamran@seyf.local', displayName: 'Kamran Hüseynov', roles: [] },
 };
-const keys = new Map(); const transfers = new Map(); const objects = new Map(); const audit = []; const wm = new Map();
+const anchors = []; const keys = new Map(); const transfers = new Map(); const objects = new Map(); const audit = []; const wm = new Map();
 const LABEL_RULES = { public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false, acceptsNotScanned: false }, internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false, acceptsNotScanned: false }, confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true, acceptsNotScanned: true }, 'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true, acceptsNotScanned: true } };
 export const log = [];
 let force401 = false; let oidcUser = '6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60'; const codes = new Map(); export const authHits = [];
@@ -91,6 +91,11 @@ async function api(req, res) {
     if (m === 'DELETE' && (r = /^\/recipients\/([^/]+)$/.exec(sub))) { const x = t.recipients.find((y) => y.userId === r[1]); if (t.owner !== me || !x) return send(404, { error: 'NOT_FOUND' }); x.revokedAt = new Date().toISOString(); append(me, 'RECIPIENT_REVOKED', { transferId: id, userId: r[1] }); return send(204); }
   }
   if (m === 'GET' && p === '/audit') { const before = Number(u.searchParams.get('beforeSeq') ?? Infinity); const lim = Number(u.searchParams.get('limit') ?? 50); const ev = audit.filter((e) => e.seq < before).reverse().slice(0, lim).map(({ hashRaw, ...e }) => e); const people = {}; for (const e of ev) for (const id of [e.actor, e.detail?.userId, e.detail?.recipientId]) if (id && USERS[id]) people[id] = { email: USERS[id].email, displayName: USERS[id].displayName }; return send(200, { events: ev, head: { seq: head.seq, hash: head.hash }, people }); }
+  if (p === '/audit/anchors' && (m === 'GET' || m === 'POST')) {
+    if (m === 'POST' && !anchors.some((x) => x.seq === head.seq)) anchors.push({ seq: head.seq, hash: head.hash, at: new Date().toISOString() });
+    const out = anchors.map((x) => { const e = audit[x.seq - 1]; return { ...x, status: !e ? 'missing' : e.hash === x.hash ? 'match' : 'mismatch' }; }).sort((x, y) => y.seq - x.seq);
+    return send(m === 'POST' ? 201 : 200, { anchors: out, intervalSeconds: 600 });
+  }
   if (m === 'GET' && p === '/audit/verify') return send(200, { ok: true, checked: audit.length, head: { seq: head.seq, hash: head.hash } });
   if (m === 'GET' && p === '/audit/head') { const e = audit[Number(u.searchParams.get('seq')) - 1]; return e ? send(200, { seq: e.seq, hash: e.hash }) : send(404, { error: 'NOT_FOUND' }); }
   if (m === 'GET' && (r = /^\/watermark\/([^/]+)$/.exec(p))) { append(me, 'WATERMARK_LOOKUP', { code: r[1] }); return wm.has(r[1]) ? send(200, wm.get(r[1])) : send(404, { error: 'NOT_FOUND' }); }

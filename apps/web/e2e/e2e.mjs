@@ -201,6 +201,9 @@ try {
   await L.page.getByText('rauf@seyf.local').first().waitFor();
   await shot(L.page, 'leyla-10-audit');
   ok('audit: verify chain + watermark lookup', true);
+  await L.page.getByRole('button', { name: 'Anchor now' }).click();
+  await L.page.locator('td.anchor-ok', { hasText: 'Matches' }).first().waitFor();
+  ok('external anchor written and matching', true);
 
   /* 10. Audit anchor: reload matches, then the server rewrites history → loud banner */
   await L.page.goto(APP + '/');
@@ -211,6 +214,11 @@ try {
   await L.page.getByText(/audit history changed/).first().waitFor();
   await shot(L.page, 'leyla-11-audit-history-changed');
   ok('rewritten audit history → loud banner', true);
+  await L.page.goto(APP + '/audit');
+  await L.page.getByText('The log does not match an earlier anchor').waitFor();
+  await L.page.locator('td.anchor-bad', { hasText: 'Rewritten' }).first().waitFor();
+  await shot(L.page, 'leyla-11b-anchor-rewritten');
+  ok('rebuilt history no longer matches the external anchor', true);
 
   /* 11. Light theme */
   await L.page.getByRole('button', { name: 'Light theme' }).click();

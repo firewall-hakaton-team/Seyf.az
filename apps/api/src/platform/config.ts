@@ -22,6 +22,8 @@ export interface AppConfig {
   userQuotaBytes: number;
   /** Content-free notification mail; null when SMTP_URL is unset (notifications off). */
   smtp: { url: string; from: string } | null;
+  /** External audit anchors: write-once bucket, interval (0 = manual only), optional mailbox. */
+  anchor: { bucket: string; intervalMs: number; mailTo: string | null };
 }
 
 export const DEFAULT_MAIL_FROM = 'Seyf <no-reply@seyf.localhost>';
@@ -116,5 +118,16 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     sweepIntervalMs: 60_000,
     userQuotaBytes: positiveInt(env, 'USER_QUOTA_BYTES', DEFAULT_USER_QUOTA_BYTES),
     smtp: smtpConfig(env),
+    anchor: anchorConfig(env),
   };
+}
+
+function anchorConfig(env: NodeJS.ProcessEnv): AppConfig['anchor'] {
+  const raw = env.AUDIT_ANCHOR_INTERVAL_S?.trim() || '600';
+  if (!/^(0|[1-9][0-9]{0,6})$/.test(raw)) throw new ConfigError('AUDIT_ANCHOR_INTERVAL_S must be 0 or a positive integer');
+  const bucket = env.S3_ANCHOR_BUCKET?.trim() || 'seyf-anchors';
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new ConfigError('S3_ANCHOR_BUCKET is not a valid bucket name');
+  const mailTo = env.AUDIT_ANCHOR_MAIL_TO?.trim() || null;
+  if (mailTo && !/^[^\s@<>]+@[^\s@<>]+$/.test(mailTo)) throw new ConfigError('AUDIT_ANCHOR_MAIL_TO must be one e-mail address');
+  return { bucket, intervalMs: Number(raw) * 1000, mailTo };
 }

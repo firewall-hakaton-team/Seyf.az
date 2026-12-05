@@ -13,6 +13,7 @@ import { APP_CONFIG, type AppConfig } from '../src/platform/config';
 import { SafeLogger } from '../src/platform/logger';
 import { InMemoryMailer, Mailer } from '../src/platform/mailer';
 import { InMemoryObjectStore, ObjectStore } from '../src/platform/object-store';
+import { AnchorStore, InMemoryAnchorStore } from '../src/platform/anchor-store';
 
 /** Issues opaque test tokens for given claims; accepts nothing else. */
 export class FakeTokenVerifier extends TokenVerifier {
@@ -34,6 +35,7 @@ export interface TestCtx {
   http: ReturnType<INestApplication['getHttpServer']>;
   verifier: FakeTokenVerifier;
   store: InMemoryObjectStore;
+  anchors: InMemoryAnchorStore;
   mailer: InMemoryMailer;
   owner: pg.Pool;
   api: pg.Pool;
@@ -60,6 +62,7 @@ export function testConfig(): AppConfig {
     sweepIntervalMs: 0,
     userQuotaBytes: 2 * 1024 * 1024 * 1024,
     smtp: null,
+    anchor: { bucket: 'seyf-anchors', intervalMs: 0, mailTo: 'compliance@seyf.test' },
   };
 }
 
@@ -67,6 +70,7 @@ export async function createTestApp(): Promise<TestCtx> {
   await sodium.ready;
   const verifier = new FakeTokenVerifier();
   const store = new InMemoryObjectStore();
+  const anchors = new InMemoryAnchorStore();
   const mailer = new InMemoryMailer();
   const logs: string[] = [];
   const config = testConfig();
@@ -77,6 +81,8 @@ export async function createTestApp(): Promise<TestCtx> {
     .useValue(verifier)
     .overrideProvider(ObjectStore)
     .useValue(store)
+    .overrideProvider(AnchorStore)
+    .useValue(anchors)
     .overrideProvider(Mailer)
     .useValue(mailer)
     .compile();
@@ -93,6 +99,7 @@ export async function createTestApp(): Promise<TestCtx> {
     http: app.getHttpServer(),
     verifier,
     store,
+    anchors,
     mailer,
     owner,
     api,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import type { AuditEvent, AuditListResponse, AuditVerifyResponse, Label, OverrideReason, Verdict, WatermarkLookupResponse } from '@seyf/contracts';
+import type { AuditAnchorsResponse, AuditEvent, AuditListResponse, AuditVerifyResponse, Label, OverrideReason, Verdict, WatermarkLookupResponse } from '@seyf/contracts';
 import { IconRefresh } from '../components/Icons';
 import { Banner, Button, Loading, PageHead } from '../components/ui';
 import { api, ApiError } from '../lib/api';
@@ -85,6 +85,8 @@ export function AuditPage() {
   const [more, setMore] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [verify, setVerify] = useState<AuditVerifyResponse | null>(null);
+  const [anchors, setAnchors] = useState<AuditAnchorsResponse | null>(null);
+  const [anchoring, setAnchoring] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [code, setCode] = useState('');
   const [wm, setWm] = useState<WatermarkLookupResponse | 'none' | null>(null);
@@ -106,6 +108,28 @@ export function AuditPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const loadAnchors = useCallback(async () => {
+    try {
+      setAnchors(await api.auditAnchors());
+    } catch {
+      setAnchors(null);
+    }
+  }, []);
+  useEffect(() => {
+    void loadAnchors();
+  }, [loadAnchors]);
+
+  const anchorNow = async () => {
+    setAnchoring(true);
+    try {
+      setAnchors(await api.auditAnchorNow());
+    } catch (e) {
+      setError(e instanceof ApiError ? `Anchoring failed (${e.code}).` : 'Anchoring failed.');
+    } finally {
+      setAnchoring(false);
+    }
+  };
 
   const runVerify = async () => {
     setVerifying(true);
@@ -218,6 +242,55 @@ export function AuditPage() {
           ) : null}
         </section>
       </div>
+
+      <section className="card mt-24">
+        <div className="card-head">
+          <h3>External anchors</h3>
+          <Button size="sm" onClick={() => void anchorNow()} busy={anchoring}>
+            Anchor now
+          </Button>
+        </div>
+        <div className="card-body stack">
+          <p className="muted small">
+            Write-once copies of the chain head, kept outside the database
+            {anchors?.intervalSeconds ? `, every ${Math.round(anchors.intervalSeconds / 60)} minutes` : ''}. A rebuilt log stops matching them,
+            even when the chain itself verifies.
+          </p>
+          {anchors?.anchors.some((a) => a.status !== 'match') ? (
+            <Banner tone="danger" title="The log does not match an earlier anchor">
+              History was rewritten after it was anchored. Treat the audit log as untrusted and tell your security team.
+            </Banner>
+          ) : null}
+          {anchors && anchors.anchors.length > 0 ? (
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Anchored</th>
+                  <th>Entry</th>
+                  <th>Hash</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {anchors.anchors.slice(0, 8).map((a) => (
+                  <tr key={`${a.seq}-${a.hash}`}>
+                    <td className="nowrap muted">{formatDateTime(a.at)}</td>
+                    <td className="num">#{a.seq}</td>
+                    <td className="num muted" title={a.hash}>
+                      {a.hash.slice(0, 12)}…
+                    </td>
+                    <td className={a.status === 'match' ? 'anchor-ok' : 'anchor-bad'}>
+                      {a.status === 'match' ? 'Matches' : a.status === 'mismatch' ? 'Rewritten' : 'Entry gone'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="muted small">{anchors ? 'No anchors yet.' : 'Anchors could not be loaded.'}</p>
+          )}
+        </div>
+      </section>
 
       <section className="card mt-24">
         <div className="card-head">

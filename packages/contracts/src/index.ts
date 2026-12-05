@@ -386,6 +386,26 @@ export interface AuditVerifyResponse {
   reason?: 'HASH_MISMATCH' | 'LINK_MISMATCH' | 'SEQ_GAP';
 }
 
+/**
+ * External anchors of the audit chain head: write-once copies outside the database (a separate
+ * bucket, optionally a mail to the compliance mailbox). A chain rebuilt after an anchor no longer
+ * matches it. GET /api/audit/anchors lists them with their status; POST anchors the current head.
+ * Both seyf-auditor.
+ */
+export interface AuditAnchor {
+  seq: number;
+  hash: string; // b64, 32
+  at: string; // ISO-8601, when the anchor was written
+  /** match: the stored hash at seq is the anchored one; mismatch: it differs (history rewritten);
+   *  missing: the chain no longer reaches seq (truncated) */
+  status: 'match' | 'mismatch' | 'missing';
+}
+export interface AuditAnchorsResponse {
+  anchors: AuditAnchor[];
+  /** seconds between automatic anchors; 0 when only manual anchoring is on */
+  intervalSeconds: number;
+}
+
 /** GET /api/audit/head?seq=N — any signed-in user; the stored hash at seq N (404 if none) */
 export interface AuditHeadResponse {
   seq: number;
