@@ -1,0 +1,32 @@
+# Checks for pull requests: the same tests the deploy runs, with no secrets and no deploy.
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build -w @seyf/contracts -w @seyf/crypto
+      - name: Typecheck
+        run: |
+          npx tsc -p apps/api/tsconfig.json --noEmit
+          npx tsc -p apps/web/tsconfig.json --noEmit
+          npx tsc -p apps/viewer/tsconfig.json --noEmit
+      - run: npm test -w @seyf/crypto -w @seyf/web -w @seyf/viewer
+      - run: npm test -w @seyf/api
