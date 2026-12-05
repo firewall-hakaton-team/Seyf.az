@@ -326,14 +326,16 @@ try {
   await shot(R.page, 'rauf-receipt-sent');
   ok('rauf: nine checks pass, the browser signs and sends the receipt', true);
   await L.page.goto(APP + '/sent');
-  await L.page.getByText('Receipt verified').first().waitFor({ timeout: 30000 });
+  // This transfer's card only (the Server's eye inside it holds the full id); earlier runs leave other receipts on the page.
+  const receiptCard = () => L.page.locator('section.card', { hasText: receiptId });
+  await receiptCard().getByText('Receipt verified').first().waitFor({ timeout: 30000 });
   await shot(L.page, 'leyla-receipt-verified');
-  ok('leyla: Sent shows the receipt as verified (checked in her browser)', (await L.page.getByText('Receipt invalid').count()) === 0);
-  execFileSync(path.join(ROOT, 'tools/attack/edit-receipt-row.sh'), [receiptId], { stdio: 'inherit' });
+  ok('leyla: Sent shows the receipt as verified (checked in her browser)', (await receiptCard().getByText('Receipt invalid').count()) === 0);
+  execFileSync('bash', [path.join(ROOT, 'tools/attack/edit-receipt-row.sh'), receiptId], { stdio: 'inherit' });
   await L.page.reload();
-  await L.page.getByText('Receipt invalid').first().waitFor({ timeout: 30000 });
+  await receiptCard().getByText('Receipt invalid').first().waitFor({ timeout: 30000 });
   await shot(L.page, 'leyla-receipt-invalid');
-  ok('after edit-receipt-row.sh the same receipt shows as invalid', (await L.page.getByText('Receipt verified').count()) === 0);
+  ok('after edit-receipt-row.sh the same receipt shows as invalid', (await receiptCard().getByText('Receipt verified').count()) === 0);
 
   /* 5g. Dual control: a strictly-confidential transfer waits for a second person with the approver role */
   const N = await loginAndEnrol(browser, 'nigar');
