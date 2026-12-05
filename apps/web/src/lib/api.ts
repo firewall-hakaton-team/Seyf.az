@@ -62,6 +62,7 @@ import {
   type UserKeyResponse,
   type UserSearchResponse,
   type WatermarkLookupResponse,
+  type ArmCanaryRequest,
 } from '@seyf/contracts';
 import { accessToken } from './auth';
 import { endSession } from './wipe';
@@ -199,8 +200,8 @@ export const api = {
   revokeGuest: (id: string, linkId: string) => call<void>('DELETE', `/transfers/${enc(id)}/guests/${enc(linkId)}`),
   reportEvent: (id: string, b: ClientEventRequest) => call<void>('POST', `/transfers/${enc(id)}/events`, b),
   submitReceipt: (id: string, b: SubmitReceiptRequest) => call<void>('POST', `/transfers/${enc(id)}/receipt`, b),
-  // #68 leak canary: the server stores only the hash; ArmCanaryRequest moves to contracts with the API PR.
-  armCanary: (id: string, b: { tokenHash: string }) => call<void>('POST', `/transfers/${enc(id)}/canary`, b),
+  // #68 leak canary: the server stores only the hash.
+  armCanary: (id: string, b: ArmCanaryRequest) => call<void>('POST', `/transfers/${enc(id)}/canary`, b),
   receipts: (id: string) => call<TransferReceiptsResponse>('GET', `/transfers/${enc(id)}/receipts`),
 
   approvals: () => call<ApprovalsResponse>('GET', '/approvals'),
