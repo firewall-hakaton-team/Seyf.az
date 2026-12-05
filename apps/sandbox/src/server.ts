@@ -1,5 +1,7 @@
 /**
  * Seyf sandbox (bundled static triage). Internal network only: seyf-api is the one caller.
+ * On a Windows host with DETONATE=wsb, runnable files are also detonated in Windows Sandbox
+ * (./detonate.ts) and the dynamic findings join the static ones.
  * Files live in memory only and are dropped as soon as their verdict is computed. Results (no bytes)
  * are kept for RESULT_TTL_MS so the API can poll them. Nothing about a file is logged.
  *
@@ -9,6 +11,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { detonate, DYNAMIC_MALICIOUS, isRunnable, wsbEnabled, type DynamicFinding } from './detonate.ts';
 import { triage, type Finding, type Verdict } from './triage.ts';
 
 export const MAX_BYTES = 50 * 1024 * 1024;
@@ -16,7 +19,21 @@ const RESULT_TTL_MS = 60 * 60 * 1000;
 const MAX_RESULTS = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-type Job = { status: 'pending'; at: number } | { status: 'done'; at: number; verdict: Verdict; findings: Finding[]; sha256: string };
+type AnyFinding = Finding | DynamicFinding | 'DYN_NOT_RUN';
+type Job = { status: 'pending'; at: number } | { status: 'done'; at: number; verdict: Verdict; findings: AnyFinding[]; sha256: string };
+
+const RUN_SECONDS = Number(process.env.DETONATE_RUN_SECONDS ?? 30);
+const BOOT_SECONDS = Number(process.env.DETONATE_BOOT_SECONDS ?? 120);
+
+/** Static verdict, then dynamic evidence: persistence makes it malicious; anything it did beyond running makes it suspicious. */
+export function combine(staticR: { verdict: Verdict; findings: Finding[] }, dyn: DynamicFinding[] | null): { verdict: Verdict; findings: AnyFinding[] } {
+  if (dyn === null) return { verdict: staticR.verdict, findings: [...staticR.findings, 'DYN_NOT_RUN'] };
+  const findings: AnyFinding[] = [...staticR.findings, ...dyn];
+  const eicar = staticR.findings.includes('EICAR');
+  const persists = dyn.some((d) => DYNAMIC_MALICIOUS.has(d));
+  const verdict: Verdict = eicar || persists ? 'malicious' : findings.some((f) => f !== 'DYN_EXECUTED') ? 'suspicious' : 'clean';
+  return { verdict, findings };
+}
 
 export function createSandbox(): Server {
   const jobs = new Map<string, Job>();
@@ -74,13 +91,16 @@ async function submit(req: IncomingMessage, res: ServerResponse, jobs: Map<strin
   jobs.set(id, { status: 'pending', at: Date.now() });
   json(res, 201, { id });
   // Triage after answering; the bytes go out of scope with this closure.
-  setImmediate(() => {
+  setImmediate(async () => {
     const bytes = Buffer.concat(chunks, size);
     chunks.length = 0;
     const sha256 = createHash('sha256').update(bytes).digest('hex');
-    let r: { verdict: Verdict; findings: Finding[] };
+    let r: { verdict: Verdict; findings: AnyFinding[] };
     try {
-      r = triage(bytes, filename);
+      const st = triage(bytes, filename);
+      r = wsbEnabled() && isRunnable(bytes, filename) && !st.findings.includes('EICAR')
+        ? combine(st, await detonate(bytes, filename, { runSeconds: RUN_SECONDS, bootSeconds: BOOT_SECONDS }))
+        : st;
     } catch {
       r = { verdict: 'suspicious', findings: [] };
     }
@@ -109,7 +129,8 @@ if (import.meta.main) {
   const port = Number(process.env.PORT ?? 8080);
   const server = createSandbox();
   server.requestTimeout = 120_000;
-  server.listen(port, () => process.stdout.write(`sandbox listening on ${port}\n`));
+  const host = process.env.HOST ?? '0.0.0.0';
+  server.listen(port, host, () => process.stdout.write(`sandbox listening on ${host}:${port}${wsbEnabled() ? ' (Windows Sandbox detonation on)' : ''}\n`));
   const stop = () => server.close(() => process.exit(0));
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);

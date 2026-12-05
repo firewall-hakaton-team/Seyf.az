@@ -40,7 +40,7 @@ x-api-env: &api-env
   # seyf-anchors and, in the demo, to this mailbox in the mail catcher.
   AUDIT_ANCHOR_MAIL_TO: compliance@seyf.local
   # Recipient-consented detonation (#67): the organisation's sandbox, reachable from the API only.
-  SANDBOX_URL: http://seyf-sandbox:8080
+  SANDBOX_URL: ${SANDBOX_URL:-http://seyf-sandbox:8080}
   MAIL_FROM: Seyf <no-reply@${SEYF_DOMAIN:-seyf.localhost}>
 
 x-api-build: &api-build
