@@ -8,6 +8,7 @@ import http from 'node:http';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ROOT, ORIGINS, BUCKET, readEnv, compose, psql, request, s3Client, reporter } from '../lib/common.mjs';
+import { publicRouteChecks } from './public-routes.mjs';
 
 const staticOnly = process.argv.includes('--static');
 const r = reporter('Seyf security self-check' + (staticOnly ? ' (static)' : ''));
@@ -264,5 +265,8 @@ await guard('db', async () => {
   const su = psql("SELECT string_agg(rolname, ',') FROM pg_roles WHERE rolname IN ('seyf_api','seyf_owner','keycloak') AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls);");
   r.check(su.out === '', 'application roles have no superuser/createrole/createdb/bypassrls', su.out);
 });
+
+/* ------------------------------------------------------- public routes */
+await publicRouteChecks(r, guard);
 
 r.done();
