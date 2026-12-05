@@ -23,6 +23,8 @@ import {
   type RegisterKeysResponse,
   type SentResponse,
   type TransferLanding,
+  type UploadTarget,
+  type UploadUrlResponse,
   type UserKeyResponse,
   type UserSearchResponse,
   type WatermarkLookupResponse,
@@ -131,6 +133,7 @@ export const api = {
 
   createTransfer: (b: CreateTransferRequest) => call<CreateTransferResponse>('POST', '/transfers', b),
   completeTransfer: (id: string) => call<CompleteTransferResponse>('POST', `/transfers/${enc(id)}/complete`),
+  uploadUrl: (id: string) => call<UploadUrlResponse>('POST', `/transfers/${enc(id)}/upload-url`),
   inbox: () => call<InboxResponse>('GET', '/transfers/inbox'),
   sent: () => call<SentResponse>('GET', '/transfers/sent'),
   landing: (id: string) => call<TransferLanding>('GET', `/transfers/${enc(id)}`),
@@ -169,6 +172,42 @@ export function uploadObject(
     xhr.onerror = () => reject(new ApiError(0, 'NETWORK', 'upload failed'));
     xhr.send(new Blob([body as Uint8Array<ArrayBuffer>]));
   });
+}
+
+export const UPLOAD_ATTEMPTS = 4;
+
+/**
+ * Upload with retries. After a failure the client asks the API for a fresh write-once URL; a 409
+ * there means the object did land (only the response was lost), so the upload is done. Progress
+ * restarts from zero on each attempt. Completion is still only what the API confirms at /complete.
+ */
+export async function uploadWithRetry(
+  transferId: string,
+  first: UploadTarget,
+  body: Uint8Array,
+  onProgress: (fraction: number) => void,
+  deps: { put?: typeof uploadObject; fresh?: (id: string) => Promise<UploadUrlResponse>; wait?: (ms: number) => Promise<void> } = {},
+): Promise<void> {
+  const put = deps.put ?? uploadObject;
+  const fresh = deps.fresh ?? api.uploadUrl;
+  const wait = deps.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let target = first;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      onProgress(0);
+      await put(target.url, target.headers, body, onProgress);
+      return;
+    } catch (e) {
+      if (attempt >= UPLOAD_ATTEMPTS) throw e;
+      await wait(1000 * 2 ** (attempt - 1));
+      try {
+        target = (await fresh(transferId)).upload;
+      } catch (f) {
+        if (f instanceof ApiError && f.status === 409) return; // already stored
+        throw f;
+      }
+    }
+  }
 }
 
 /** GET the ciphertext from a presigned URL, reporting progress. Bounded by maxBytes. */

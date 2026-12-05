@@ -8,6 +8,7 @@ import type {
   OpenTransferResponse,
   SentResponse,
   TransferLanding,
+  UploadUrlResponse,
 } from '@seyf/contracts';
 import { CurrentPrincipal, type Principal } from '../identity/principal.js';
 import { methodNotAllowed } from '../platform/errors.js';
@@ -45,6 +46,13 @@ export class TransfersController {
   @HttpCode(200)
   complete(@CurrentPrincipal() p: Principal, @Param('id', UuidV4Pipe) id: string): Promise<CompleteTransferResponse> {
     return this.transfers.complete(p, id);
+  }
+
+  @Post(':id/upload-url')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  uploadUrl(@CurrentPrincipal() p: Principal, @Param('id', UuidV4Pipe) id: string): Promise<UploadUrlResponse> {
+    return this.transfers.uploadUrl(p, id);
   }
 
   /** The ONLY route that releases a key. */

@@ -29,7 +29,7 @@ import {
 import { TrustBadge } from '../components/Trust';
 import { ViewerFrame } from '../components/ViewerFrame';
 import { Badge, Banner, Button, CopyButton, Dialog, Fingerprint, LabelChip, PageHead, initials } from '../components/ui';
-import { api, ApiError, uploadObject } from '../lib/api';
+import { api, ApiError, uploadWithRetry } from '../lib/api';
 import { toArrayBuffer } from '../lib/bytes';
 import { useApp } from '../lib/context';
 import { ENV } from '../lib/env';
@@ -282,7 +282,7 @@ export function SendPage() {
 
       current = 'upload';
       setStage('upload');
-      await uploadObject(created.upload.url, created.upload.headers, out.object, setUploadPct);
+      await uploadWithRetry(transferId, created.upload, out.object, setUploadPct);
 
       current = 'complete';
       setStage('complete');

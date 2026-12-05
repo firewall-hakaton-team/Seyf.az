@@ -171,13 +171,21 @@ export interface CreateTransferRequest {
   override?: { reason: OverrideReason }; // required when verdict = 'flagged' and the label does not accept flagged
   recipients: { userId: string; sealedKey: string /* b64, 113 */ }[]; // ids must equal manifest.recipients ids, same order
 }
+export interface UploadTarget {
+  url: string; // presigned PUT, ~300 s
+  method: 'PUT';
+  headers: Record<string, string>; // send exactly these: content-type, if-none-match (content-length is implied by the body)
+}
+
 export interface CreateTransferResponse {
   transferId: string;
-  upload: {
-    url: string; // presigned PUT, ~300 s
-    method: 'PUT';
-    headers: Record<string, string>; // send exactly these: content-type, if-none-match (content-length is implied by the body)
-  };
+  upload: UploadTarget;
+}
+
+/** POST /api/transfers/:id/upload-url — owner; transfer not completed, not deleted, object not yet stored.
+ *  A fresh PUT target for retrying a failed upload. 404 if not yours; 409 if completed or already stored. */
+export interface UploadUrlResponse {
+  upload: UploadTarget;
 }
 
 /** POST /api/transfers/:id/complete — owner; checks object size == ctLen, records the ETag */
