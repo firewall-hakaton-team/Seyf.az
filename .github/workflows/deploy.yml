@@ -1,5 +1,9 @@
-# Test, build and deploy main to the server. The server side is infra/deploy/receive.sh, the forced
-# command of the deploy key; it starts the new release, waits for health checks and rolls back on failure.
+# Test, build and deploy main to the server.
+#   test   - unit and API tests (in parallel with build)
+#   build  - three images, pushed to GHCR with layer caching (unchanged layers are neither rebuilt nor re-uploaded)
+#   deploy - after both: sends the image digests and the compose files over SSH to infra/deploy/receive.sh,
+#            the forced command of the deploy key. The server pulls only changed layers with this run's
+#            short-lived token, starts the release, waits for health checks and rolls back on failure.
 name: deploy
 
 on:
@@ -15,6 +19,9 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  REGISTRY: ghcr.io/firewall-hakaton-team
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -29,25 +36,73 @@ jobs:
       - run: npm test -w @seyf/crypto -w @seyf/web -w @seyf/viewer
       - run: npm test -w @seyf/api
 
-  deploy:
-    needs: test
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api: ${{ steps.api.outputs.digest }}
+      caddy: ${{ steps.caddy.outputs.digest }}
+      keycloak: ${{ steps.keycloak.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
-      - name: Build images
-        env:
-          SEYF_DOMAIN: ${{ vars.SEYF_DOMAIN }}
-        run: |
-          test -n "$SEYF_DOMAIN"
-          docker build -f apps/api/Dockerfile -t seyf/api:local .
-          docker build -f infra/caddy/Dockerfile --build-arg SEYF_DOMAIN="$SEYF_DOMAIN" -t seyf/caddy:local .
-          docker build -t seyf/keycloak:26.8.2-local infra/keycloak
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: api
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: true
+          tags: ${{ env.REGISTRY }}/seyf-api:${{ github.sha }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+      - id: caddy
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/caddy/Dockerfile
+          build-args: SEYF_DOMAIN=${{ vars.SEYF_DOMAIN }}
+          push: true
+          tags: ${{ env.REGISTRY }}/seyf-caddy:${{ github.sha }}
+          cache-from: type=gha,scope=caddy
+          cache-to: type=gha,scope=caddy,mode=max
+      - id: keycloak
+        uses: docker/build-push-action@v6
+        with:
+          context: infra/keycloak
+          push: true
+          tags: ${{ env.REGISTRY }}/seyf-keycloak:${{ github.sha }}
+          cache-from: type=gha,scope=keycloak
+          cache-to: type=gha,scope=keycloak,mode=max
+
+  deploy:
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v4
       - name: Bundle
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir bundle
-          docker save -o bundle/images.tar seyf/api:local seyf/caddy:local seyf/keycloak:26.8.2-local
           git archive --format=tar -o bundle/files.tar HEAD compose.yaml infra
-          tar -czf bundle.tgz -C bundle images.tar files.tar
+          {
+            echo "REGISTRY_USER=${{ github.actor }}"
+            echo "REGISTRY_TOKEN=$TOKEN"
+            echo "IMAGE_API=${{ env.REGISTRY }}/seyf-api@${{ needs.build.outputs.api }}"
+            echo "IMAGE_CADDY=${{ env.REGISTRY }}/seyf-caddy@${{ needs.build.outputs.caddy }}"
+            echo "IMAGE_KEYCLOAK=${{ env.REGISTRY }}/seyf-keycloak@${{ needs.build.outputs.keycloak }}"
+          } > bundle/images.env
+          tar -czf bundle.tgz -C bundle images.env files.tar
           ls -lh bundle.tgz
       - name: Ship
         env:

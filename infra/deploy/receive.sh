@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Runs on the server as the forced command of the CI deploy key (authorized_keys command="...").
-# stdin: a gzipped tar with images.tar (docker save of the three Seyf images) and files.tar
-# (compose files and infra/ from the commit). Loads the images, unpacks a new release, starts it,
-# waits for every service to be healthy, and rolls back to the previous release if it is not.
+# stdin: a gzipped tar with images.env (the three image digests in GHCR plus this CI run's
+# short-lived registry token) and files.tar (compose files and infra/ from the commit). Pulls the
+# images (only changed layers), unpacks a new release, starts it, waits for every service to be
+# healthy, and rolls back to the previous release if it is not.
 # Installed by hand at /opt/seyf/bin/receive.sh (root-owned, so CI cannot change it); reinstall after edits.
 set -euo pipefail
 BASE=/opt/seyf
@@ -15,8 +16,25 @@ trap 'rm -rf "$DIR"' ERR
 tar -xz -C "$DIR"
 IMAGES="seyf/api seyf/caddy seyf/keycloak"
 tagof() { case "$1" in seyf/keycloak) echo 26.8.2-local ;; *) echo local ;; esac; }
-docker load -i "$DIR/images.tar" | sed 's/^/  /'
-rm -f "$DIR/images.tar"
+# Read the manifest without evaluating it.
+val() { grep -E "^$1=" "$DIR/images.env" | head -n1 | cut -d= -f2-; }
+for k in IMAGE_API IMAGE_CADDY IMAGE_KEYCLOAK; do
+  [[ "$(val "$k")" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] || { log "bad image reference for $k"; rm -rf "$DIR"; exit 1; }
+done
+# A throwaway registry login: the token expires when the CI run ends and is deleted here anyway.
+export DOCKER_CONFIG="$(mktemp -d)"
+trap 'rm -rf "$DOCKER_CONFIG"; rm -rf "$DIR"' ERR
+val REGISTRY_TOKEN | docker login ghcr.io -u "$(val REGISTRY_USER)" --password-stdin >/dev/null
+for pair in "seyf/api:IMAGE_API" "seyf/caddy:IMAGE_CADDY" "seyf/keycloak:IMAGE_KEYCLOAK"; do
+  ref="$(val "${pair#*:}")"
+  docker pull -q "$ref" >/dev/null
+  docker tag "$ref" "${pair%%:*}:$(tagof "${pair%%:*}")"
+done
+docker logout ghcr.io >/dev/null 2>&1 || true
+rm -rf "$DOCKER_CONFIG"; unset DOCKER_CONFIG
+trap 'rm -rf "$DIR"' ERR
+rm -f "$DIR/images.env"
+log "images pulled"
 # Keep each release's images under its own tag, so a rollback starts the old code, not the new.
 for i in $IMAGES; do docker tag "$i:$(tagof "$i")" "$i:rel-$REL"; done
 use_release() { for i in $IMAGES; do docker tag "$i:rel-$1" "$i:$(tagof "$i")"; done; }
