@@ -7,7 +7,7 @@ import { useApp } from '../lib/context';
 import type { SentNote } from '../lib/db';
 import { ENV } from '../lib/env';
 import { formatBytes, formatDateTime, shortId } from '../lib/format';
-import { VERDICT_INFO } from '../lib/labels';
+import { REJECT_INFO, VERDICT_INFO } from '../lib/labels';
 import { checkReceipts, type ReceiptCheck } from '../lib/receipts';
 import { navigate } from '../lib/router';
 
@@ -171,7 +171,17 @@ export function SentPage() {
                     </div>
                   </div>
                   <div className="row">
-                    {t.deleted ? <Badge tone="danger">Deleted</Badge> : !t.completed ? <Badge tone="warn">Upload incomplete</Badge> : null}
+                    {t.approval?.state === 'rejected' ? (
+                      <Badge tone="danger">Rejected: {t.approval.reason ? REJECT_INFO[t.approval.reason] : 'no reason'}</Badge>
+                    ) : t.deleted ? (
+                      <Badge tone="danger">Deleted</Badge>
+                    ) : !t.completed ? (
+                      <Badge tone="warn">Upload incomplete</Badge>
+                    ) : t.approval?.state === 'pending' ? (
+                      <Badge tone="warn">Waiting for approval</Badge>
+                    ) : t.approval?.state === 'approved' ? (
+                      <Badge tone="ok">Approved</Badge>
+                    ) : null}
                     <Badge tone={v.tone === 'ok' ? 'ok' : v.tone === 'warn' ? 'warn' : 'neutral'}>{v.title}</Badge>
                     {t.deleted ? null : (
                       <>

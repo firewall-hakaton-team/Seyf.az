@@ -20,6 +20,7 @@ import {
   LABELS,
   OVERRIDE_REASONS,
   POLICY_RULES,
+  REJECT_REASONS,
   SIZES,
   VERDICTS,
   type ClientEventReason,
@@ -29,6 +30,8 @@ import {
   type Label,
   type OverrideReason,
   type PolicyRule,
+  type RejectReason,
+  type RejectTransferRequest,
   type SubmitReceiptRequest,
   type Verdict,
 } from '@seyf/contracts';
@@ -93,6 +96,10 @@ export class CreateTransferDto implements CreateTransferRequest {
 export class SubmitReceiptDto implements SubmitReceiptRequest {
   @IsString() @MaxLength(b64Max(SIZES.RECEIPT)) receipt!: string;
   @IsString() @MaxLength(b64Max(SIZES.SIGNATURE)) sig!: string;
+}
+
+export class RejectTransferDto implements RejectTransferRequest {
+  @IsIn(REJECT_REASONS) reason!: RejectReason;
 }
 
 export class ClientEventDto implements ClientEventRequest {

@@ -3,6 +3,7 @@ import sodium from 'libsodium-wrappers';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  approveTransfer,
   auditCount,
   auth,
   b64,
@@ -46,12 +47,14 @@ describe('signed read receipts', () => {
   let leyla: TestUser;
   let rauf: TestUser;
   let kamran: TestUser;
+  let nigar: TestUser;
 
   beforeAll(async () => {
     ctx = await createTestApp();
     leyla = await newEnrolledUser(ctx, 'leyla');
     rauf = await newEnrolledUser(ctx, 'rauf');
     kamran = await newEnrolledUser(ctx, 'kamran');
+    nigar = await newEnrolledUser(ctx, 'nigar', ['seyf-approver']);
   });
   afterAll(async () => {
     await ctx.close();
@@ -63,6 +66,7 @@ describe('signed read receipts', () => {
 
   async function openedTransfer(o: { requestReceipt?: boolean; label?: 'confidential' | 'strictly-confidential' | 'internal' } = {}) {
     const t = await sendTransfer(ctx, leyla, [rauf], { label: o.label ?? 'confidential', maxOpens: 1, requestReceipt: o.requestReceipt ?? true });
+    if (o.label === 'strictly-confidential') await approveTransfer(ctx, nigar, t.transferId);
     const r = await open(rauf, t.transferId);
     expect(r.status).toBe(200);
     return { ...t, opened: r.body as { manifest: string; receiptRequested: boolean } };

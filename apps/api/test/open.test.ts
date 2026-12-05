@@ -88,7 +88,7 @@ describe('open, download-url and one-time semantics', () => {
 
   it('O1: 20 parallel opens on max_opens = 1 → exactly one 200, nineteen 410, opens_used = 1, one OPEN_GRANTED', async () => {
     const racer = await newEnrolledUser(ctx, 'racer'); // fresh user: the per-user open limit (30/min) is not what decides
-    const { transferId } = await sendTransfer(ctx, leyla, [racer], { label: 'strictly-confidential', maxOpens: 1 });
+    const { transferId } = await sendTransfer(ctx, leyla, [racer], { label: 'confidential', maxOpens: 1 });
     const results = await Promise.all(Array.from({ length: 20 }, () => open(racer, transferId)));
     const codes = results.map((r) => r.status).sort();
     expect(codes.filter((c) => c === 200)).toHaveLength(1);

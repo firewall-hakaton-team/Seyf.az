@@ -2,6 +2,7 @@ import {
   LABEL_RULES,
   type Label,
   type OverrideReason,
+  type RejectReason,
   type PolicyRule,
   type Verdict,
 } from '@seyf/contracts';
@@ -44,6 +45,13 @@ export const OVERRIDE_INFO: Record<OverrideReason, string> = {
   'business-need-approved': 'Business need, approved by my manager',
   'false-positive': 'False positive: the file does not contain this data',
   'recipient-authorised': 'The recipient is authorised to receive this data',
+};
+
+export const REJECT_INFO: Record<RejectReason, string> = {
+  'wrong-recipient': 'Wrong recipient',
+  'wrong-label': 'Wrong label for this file',
+  'not-authorised': 'The sender is not authorised to send this',
+  'needs-more-information': 'Needs more information from the sender',
 };
 
 export const VERDICT_INFO: Record<Verdict, { title: string; tone: 'ok' | 'warn' | 'neutral' }> = {

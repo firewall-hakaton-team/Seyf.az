@@ -63,14 +63,27 @@ export interface LabelRule {
   /** Guest links (external recipients without an account) are allowed at this label */
   allowsGuests: boolean;
   receiptRequired: boolean;
+  requiresApproval: boolean;
 }
 
 export const LABEL_RULES: Record<Label, LabelRule> = {
-  public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false, acceptsNotScanned: false, allowsGuests: true, receiptRequired: false },
-  internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false, acceptsNotScanned: false, allowsGuests: true, receiptRequired: false },
-  confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true, acceptsNotScanned: true, allowsGuests: true, receiptRequired: false },
-  'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true, acceptsNotScanned: true, allowsGuests: false, receiptRequired: true },
+  public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false, acceptsNotScanned: false, allowsGuests: true, receiptRequired: false, requiresApproval: false },
+  internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false, acceptsNotScanned: false, allowsGuests: true, receiptRequired: false, requiresApproval: false },
+  confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true, acceptsNotScanned: true, allowsGuests: true, receiptRequired: false, requiresApproval: false },
+  'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true, acceptsNotScanned: true, allowsGuests: false, receiptRequired: true, requiresApproval: true },
 };
+
+export const APPROVAL_STATES = ['pending', 'approved', 'rejected'] as const;
+export type ApprovalState = (typeof APPROVAL_STATES)[number];
+
+export const REJECT_REASONS = ['wrong-recipient', 'wrong-label', 'not-authorised', 'needs-more-information'] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+
+export interface TransferApproval {
+  state: ApprovalState;
+  decidedAt: string | null;
+  reason: RejectReason | null;
+}
 
 /* ---------------- Policy verdict (computed in the browser, never trusted for security) ---------------- */
 
@@ -94,7 +107,7 @@ export type OverrideReason = (typeof OVERRIDE_REASONS)[number];
 
 /* ---------------- Roles (realm roles, read only from the verified token) ---------------- */
 
-export const ROLES = { AUDITOR: 'seyf-auditor', ADMIN: 'seyf-admin' } as const;
+export const ROLES = { AUDITOR: 'seyf-auditor', ADMIN: 'seyf-admin', APPROVER: 'seyf-approver' } as const;
 
 /* ---------------- Uniform errors ---------------- */
 
@@ -264,6 +277,7 @@ export interface InboxItem {
   maxOpens: number;
   opensUsed: number;
   revoked: boolean;
+  approval: ApprovalState | null;
   /** true when the API would currently release the key (completed, not expired, not revoked, opens left) */
   openable: boolean;
 }
@@ -289,6 +303,7 @@ export interface SentItem {
   deleted: boolean; // ended by the sender, an admin, expiry or the sweep; no key is released any more
   verdict: Verdict;
   receiptRequested: boolean;
+  approval: TransferApproval | null;
   recipients: SentRecipient[];
   guests: SentGuest[];
 }
@@ -319,6 +334,7 @@ export interface TransferLanding {
   createdAt: string;
   expiresAt: string;
   completed: boolean;
+  approval: ApprovalState | null;
   /** recipient view: own counters only; owner view: undefined */
   self?: { maxOpens: number; opensUsed: number; revoked: boolean; openable: boolean; receiptRequested: boolean };
   /** owner view only */
@@ -403,6 +419,28 @@ export interface GuestOpenResponse {
 export const GUEST_DENIAL_REASONS = ['WRONG_CODE', 'LOCKED', 'REVOKED', 'EXPIRED', 'EXHAUSTED', 'NOT_AVAILABLE'] as const;
 export type GuestDenialReason = (typeof GUEST_DENIAL_REASONS)[number];
 
+export interface ApprovalItem {
+  transferId: string;
+  label: Label;
+  senderId: string;
+  senderEmail: string;
+  senderDisplayName: string;
+  createdAt: string;
+  expiresAt: string;
+  ctLen: number;
+  maxOpens: number;
+  verdict: Verdict;
+  verdictRules: PolicyRule[];
+  overrideReason: OverrideReason | null;
+  recipients: { userId: string; email: string; displayName: string }[];
+}
+
+export type ApprovalsResponse = ApprovalItem[];
+
+export interface RejectTransferRequest {
+  reason: RejectReason;
+}
+
 /** POST /api/transfers/:id/download-url — fresh URL within 10 minutes of the caller's own last open; no key release, no counter change. Else 410. */
 export interface DownloadUrlResponse {
   downloadUrl: string;
@@ -453,6 +491,9 @@ export const AUDIT_ACTIONS = [
   'GUEST_OPEN_DENIED',
   'GUEST_REVOKED',
   'RECEIPT_SIGNED',
+  'APPROVAL_REQUESTED',
+  'APPROVED',
+  'REJECTED',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

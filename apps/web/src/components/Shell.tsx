@@ -5,6 +5,7 @@ import { usePath } from '../lib/router';
 import {
   BrandMark,
   IconAlert,
+  IconCheck,
   IconDrive,
   IconInbox,
   IconLedger,
@@ -42,7 +43,7 @@ function AnchorStatus() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { me, ownFp, isAuditor, isAdmin, anchor, theme, toggleTheme } = useApp();
+  const { me, ownFp, isAuditor, isAdmin, isApprover, anchor, theme, toggleTheme } = useApp();
   const path = usePath();
   const name = me.displayName || me.email;
 
@@ -73,6 +74,11 @@ export function Shell({ children }: { children: ReactNode }) {
           <NavItem to="/contacts" icon={<IconUsers />} path={path}>
             Contacts &amp; keys
           </NavItem>
+          {isApprover ? (
+            <NavItem to="/approvals" icon={<IconCheck />} path={path}>
+              Approvals
+            </NavItem>
+          ) : null}
           {isAuditor ? (
             <NavItem to="/audit" icon={<IconLedger />} path={path}>
               Audit log

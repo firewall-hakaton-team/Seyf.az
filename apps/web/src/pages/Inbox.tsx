@@ -7,6 +7,7 @@ import { formatDateTime } from '../lib/format';
 
 export function inboxState(i: InboxItem, now: number): { text: string; tone: Tone } {
   if (i.revoked) return { text: 'Revoked', tone: 'danger' };
+  if (i.approval === 'pending') return { text: 'Waiting for approval', tone: 'warn' };
   if (new Date(i.expiresAt).getTime() <= now) return { text: 'Expired', tone: 'neutral' };
   if (i.opensUsed >= i.maxOpens) return { text: 'Used', tone: 'neutral' };
   if (i.openable) return { text: 'Ready', tone: 'accent' };

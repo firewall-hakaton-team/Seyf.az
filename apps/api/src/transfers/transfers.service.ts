@@ -3,12 +3,14 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   LABEL_RULES,
   SIZES,
+  type ApprovalState,
   type CompleteTransferResponse,
   type CreateTransferResponse,
   type DownloadUrlResponse,
   type InboxResponse,
   type Label,
   type OpenTransferResponse,
+  type RejectReason,
   type SentGuest,
   type SentRecipient,
   type SentResponse,
@@ -61,6 +63,7 @@ UPDATE recipient r
    AND r.user_id   = $2
    AND t.completed_at IS NOT NULL
    AND t.deleted_at   IS NULL
+   AND (t.approval_state IS NULL OR t.approval_state = 'approved')
    AND r.revoked_at   IS NULL
    AND r.sealed_key   IS NOT NULL
    AND t.expires_at   IS NOT NULL
@@ -91,6 +94,9 @@ interface TransferRow {
   completed_at: Date | null;
   deleted_at: Date | null;
   receipt_requested: boolean;
+  approval_state: ApprovalState | null;
+  decided_at: Date | null;
+  reject_reason: RejectReason | null;
   owner_email: string;
   owner_display_name: string;
 }
@@ -158,7 +164,8 @@ function sentRecipient(r: RecipientRow): SentRecipient {
 
 const TRANSFER_SELECT = `
   SELECT t.id, t.owner_id, t.object_key, t.ct_len, t.label, t.verdict, t.created_at, t.expires_at,
-         t.completed_at, t.deleted_at, t.receipt_requested, u.email AS owner_email, u.display_name AS owner_display_name
+         t.completed_at, t.deleted_at, t.receipt_requested, t.approval_state, t.decided_at, t.reject_reason,
+         u.email AS owner_email, u.display_name AS owner_display_name
     FROM transfer t JOIN app_user u ON u.id = t.owner_id`;
 
 const RECIPIENT_SELECT = `
@@ -257,8 +264,8 @@ export class TransfersService {
 
       const ins = await c.query(
         `INSERT INTO transfer (id, owner_id, object_key, manifest, manifest_sig, meta_ct, ct_len, label, verdict,
-                               verdict_rules, override_reason, expires_at, receipt_requested)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11, $12, $13)
+                               verdict_rules, override_reason, expires_at, receipt_requested, approval_state)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11, $12, $13, $14)
          ON CONFLICT (id) DO NOTHING RETURNING id`,
         [
           body.transferId,
@@ -274,6 +281,7 @@ export class TransfersService {
           decision.overrideUsed ? body.override!.reason : null,
           expiresAt,
           body.requestReceipt === true || LABEL_RULES[body.label].receiptRequired,
+          LABEL_RULES[body.label].requiresApproval ? 'pending' : null,
         ],
       );
       if (ins.rowCount !== 1) return { conflict: true as const };
@@ -375,14 +383,19 @@ export class TransfersService {
         action: 'TRANSFER_COMPLETED',
         detail: { transferId, ctLen: t!.ct_len },
       });
+      if (t!.approval_state === 'pending') {
+        await this.audit.append(c, {
+          actor: p.userId,
+          action: 'APPROVAL_REQUESTED',
+          detail: { transferId, label: t!.label },
+        });
+      }
       return row.completed_at;
     });
     if (!completedAt) throw conflict('transfer already completed');
-    // After the commit; best effort and content-free (see notifications.ts). Never fails the request.
-    await this.notifications.transferCompleted(
-      { id: transferId, label: t!.label, expiresAt: t!.expires_at, senderName: t!.owner_display_name, senderEmail: t!.owner_email },
-      p.userId,
-    );
+    const mail = { id: transferId, label: t!.label, expiresAt: t!.expires_at, senderName: t!.owner_display_name, senderEmail: t!.owner_email };
+    if (t!.approval_state === 'pending') await this.notifications.approvalRequested(mail, p.userId);
+    else await this.notifications.transferCompleted(mail, p.userId);
     return { transferId, completedAt: completedAt.toISOString() };
   }
 
@@ -449,6 +462,7 @@ export class TransfersService {
     const r = await c.query<{
       completed_at: Date | null;
       deleted_at: Date | null;
+      approval_state: ApprovalState | null;
       expires_at: Date | null;
       is_recipient: boolean;
       revoked_at: Date | null;
@@ -457,7 +471,7 @@ export class TransfersService {
       has_key: boolean | null;
       now: Date;
     }>(
-      `SELECT t.completed_at, t.deleted_at, t.expires_at, (r.id IS NOT NULL) AS is_recipient, r.revoked_at,
+      `SELECT t.completed_at, t.deleted_at, t.approval_state, t.expires_at, (r.id IS NOT NULL) AS is_recipient, r.revoked_at,
               r.opens_used, r.max_opens, (r.sealed_key IS NOT NULL) AS has_key, clock_timestamp() AS now
          FROM transfer t LEFT JOIN recipient r ON r.transfer_id = t.id AND r.user_id = $2
         WHERE t.id = $1`,
@@ -470,6 +484,7 @@ export class TransfersService {
         is_recipient: false,
         completed_at: null,
         deleted_at: null,
+        approval_state: null,
         expires_at: null,
         revoked_at: null,
         opens_used: null,
@@ -687,6 +702,7 @@ export class TransfersService {
       createdAt: tr.created_at.toISOString(),
       expiresAt: tr.expires_at.toISOString(),
       completed: tr.completed_at !== null,
+      approval: tr.approval_state,
     };
     if (role === 'owner') {
       const guests = (await this.db.query<GuestRow>(`${GUEST_SELECT} WHERE g.transfer_id = $1 ORDER BY g.position`, [transferId])).rows;
@@ -716,8 +732,8 @@ export class TransfersService {
       }
     >(
       `SELECT t.id, t.owner_id, t.object_key, t.ct_len, t.label, t.verdict, t.created_at, t.expires_at,
-              t.completed_at, t.deleted_at, t.receipt_requested, u.email AS owner_email, u.display_name AS owner_display_name,
-              r.max_opens, r.opens_used, r.revoked_at, (r.sealed_key IS NOT NULL) AS has_key
+              t.completed_at, t.deleted_at, t.receipt_requested, t.approval_state, t.decided_at, t.reject_reason,
+              u.email AS owner_email, u.display_name AS owner_display_name, r.max_opens, r.opens_used, r.revoked_at, (r.sealed_key IS NOT NULL) AS has_key
          FROM recipient r
          JOIN transfer t ON t.id = r.transfer_id
          JOIN app_user u ON u.id = t.owner_id
@@ -739,6 +755,7 @@ export class TransfersService {
       maxOpens: row.max_opens,
       opensUsed: row.opens_used,
       revoked: row.revoked_at !== null,
+      approval: row.approval_state,
       openable: isOpenable(row, row, now),
     }));
   }
@@ -779,6 +796,7 @@ export class TransfersService {
         deleted: t.deleted_at !== null,
         verdict: t.verdict,
         receiptRequested: t.receipt_requested,
+        approval: t.approval_state ? { state: t.approval_state, decidedAt: iso(t.decided_at), reason: t.reject_reason } : null,
         recipients: (byTransfer.get(t.id) ?? []).map(sentRecipient),
         guests: (guestsBy.get(t.id) ?? []).map(sentGuest),
       }));

@@ -61,6 +61,12 @@ function describe(e: AuditEvent, who: (id: unknown) => string): { text: ReactNod
       return { text: <>Was refused opening <Tx id={d.transferId} /> ({humanize(str(d.reason))})</>, tone: 'danger' };
     case 'RECEIPT_SIGNED':
       return { text: <>Signed a read receipt for transfer <Tx id={d.transferId} /></> };
+    case 'APPROVAL_REQUESTED':
+      return { text: <>Asked for approval to send transfer <Tx id={d.transferId} /></> };
+    case 'APPROVED':
+      return { text: <>Approved transfer <Tx id={d.transferId} /></> };
+    case 'REJECTED':
+      return { text: <>Rejected transfer <Tx id={d.transferId} /> ({humanize(str(d.reason))})</>, tone: 'danger' };
     case 'DOWNLOAD_URL_ISSUED':
       return { text: <>Fetched transfer <Tx id={d.transferId} /> again after an interrupted download</> };
     case 'RECIPIENT_REVOKED':

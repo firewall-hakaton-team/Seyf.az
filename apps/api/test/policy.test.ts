@@ -9,6 +9,7 @@ import {
   openDenialReason,
   PolicyDenied,
   sameId,
+  type OpenFacts,
 } from '../src/policy/policy';
 
 const A = '11111111-1111-4111-8111-111111111111';
@@ -99,11 +100,12 @@ describe('policy (A8: never nil == nil)', () => {
 
   it('denial reasons', () => {
     const now = new Date();
-    const f = {
+    const f: OpenFacts = {
       transfer_exists: true,
       is_recipient: true,
       completed_at: now,
       deleted_at: null,
+      approval_state: null,
       expires_at: new Date(now.getTime() + 1000),
       revoked_at: null,
       opens_used: 1,
@@ -114,6 +116,8 @@ describe('policy (A8: never nil == nil)', () => {
     expect(openDenialReason(undefined)).toBe('UNKNOWN_TRANSFER');
     expect(openDenialReason({ ...f, is_recipient: false })).toBe('NOT_RECIPIENT');
     expect(openDenialReason({ ...f, completed_at: null })).toBe('INCOMPLETE');
+    expect(openDenialReason({ ...f, approval_state: 'pending' })).toBe('AWAITING_APPROVAL');
+    expect(openDenialReason({ ...f, approval_state: 'rejected', deleted_at: now })).toBe('REJECTED');
     expect(openDenialReason({ ...f, revoked_at: now })).toBe('REVOKED');
     expect(openDenialReason({ ...f, expires_at: now })).toBe('EXPIRED');
     expect(openDenialReason(f)).toBe('EXHAUSTED');

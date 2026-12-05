@@ -275,7 +275,7 @@ describe('transfers', () => {
       expect(rec.body.recipients).toBeUndefined();
       expect(rec.body.self).toEqual({ maxOpens: 2, opensUsed: 0, revoked: false, openable: true, receiptRequested: false });
       expect(Object.keys(rec.body).sort()).toEqual(
-        ['completed', 'createdAt', 'expiresAt', 'label', 'role', 'self', 'senderDisplayName', 'senderEmail', 'senderId', 'transferId'].sort(),
+        ['approval', 'completed', 'createdAt', 'expiresAt', 'label', 'role', 'self', 'senderDisplayName', 'senderEmail', 'senderId', 'transferId'].sort(),
       );
       expect(JSON.stringify(rec.body)).not.toContain(kamran.id);
 
@@ -308,6 +308,7 @@ describe('transfers', () => {
         maxOpens: 1,
         opensUsed: 0,
         revoked: false,
+        approval: null,
         openable: true,
       });
       const raufInbox = await request(ctx.http).get('/api/transfers/inbox').set(auth(rauf));

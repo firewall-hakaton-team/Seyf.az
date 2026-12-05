@@ -15,6 +15,7 @@ import { useTheme } from './lib/theme';
 import { dropKeys, holdKeys, ownFingerprint, unlock } from './lib/vault';
 import { setSessionEndHandler, type EndReason } from './lib/wipe';
 import { AdminPage } from './pages/Admin';
+import { ApprovalsPage } from './pages/Approvals';
 import { AuditPage } from './pages/Audit';
 import { ContactsPage } from './pages/Contacts';
 import { DrivePage } from './pages/Drive';
@@ -214,6 +215,7 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
       ownFp: ownFingerprint(),
       isAuditor: base.session.roles.includes(ROLES.AUDITOR),
       isAdmin: base.session.roles.includes(ROLES.ADMIN),
+      isApprover: base.session.roles.includes(ROLES.APPROVER),
       anchor,
       theme,
       toggleTheme,
@@ -246,6 +248,9 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
       break;
     case 'audit':
       page = ctx.isAuditor ? <AuditPage /> : <NotFound title="Auditors only" text="The audit log is available to users with the auditor role." />;
+      break;
+    case 'approvals':
+      page = ctx.isApprover ? <ApprovalsPage /> : <NotFound title="Approvers only" text="This page is available to users with the approver role." />;
       break;
     case 'admin':
       page = ctx.isAdmin ? <AdminPage /> : <NotFound title="Administrators only" text="This page is available to users with the admin role." />;
