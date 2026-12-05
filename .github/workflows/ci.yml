@@ -28,5 +28,7 @@ jobs:
           npx tsc -p apps/api/tsconfig.json --noEmit
           npx tsc -p apps/web/tsconfig.json --noEmit
           npx tsc -p apps/viewer/tsconfig.json --noEmit
+          npx tsc -p infra/sandbox-mock/tsconfig.json
       - run: npm test -w @seyf/crypto -w @seyf/web -w @seyf/viewer
       - run: npm test -w @seyf/api
+      - run: node --test infra/sandbox-mock/test/*.test.ts

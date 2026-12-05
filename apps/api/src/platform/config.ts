@@ -26,6 +26,8 @@ export interface AppConfig {
   smtp: { url: string; from: string } | null;
   /** External audit anchors: write-once bucket, interval (0 = manual only), optional mailbox. */
   anchor: { bucket: string; intervalMs: number; mailTo: string | null };
+  /** The organisation's sandbox (POST /submit, GET /result/:id); null when SANDBOX_URL is unset (detonation off). */
+  sandboxUrl: string | null;
 }
 
 export const DEFAULT_MAIL_FROM = 'Seyf <no-reply@seyf.localhost>';
@@ -122,6 +124,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     userQuotaBytes: positiveInt(env, 'USER_QUOTA_BYTES', DEFAULT_USER_QUOTA_BYTES),
     smtp: smtpConfig(env),
     anchor: anchorConfig(env),
+    sandboxUrl: env.SANDBOX_URL?.trim() ? url(env, 'SANDBOX_URL', ['http:', 'https:']).replace(/\/+$/, '') : null,
   };
 }
 
