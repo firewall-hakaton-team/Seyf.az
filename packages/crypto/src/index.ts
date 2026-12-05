@@ -33,6 +33,13 @@ import {
   concat,
   crockfordDecode,
   crockfordEncode,
+  GUARDIAN_SHARE_VERSION,
+  LABEL_RECOVERY_REQUEST,
+  RELEASED_SHARE_VERSION,
+  SHARE_PLAIN_LEN,
+  SHARE_SEALED_LEN,
+  shamirCombine,
+  shamirSplit,
   deriveSubkeys,
   fingerprintBytes,
   fromUtf8,
@@ -72,6 +79,8 @@ export type SeyfErrorCode =
   | 'BAD_COMMITMENT'
   | 'BAD_CIPHERTEXT'
   | 'BAD_ACCESS_CODE'
+  | 'BAD_SHARE'
+  | 'NOT_ENOUGH_SHARES'
   | 'BAD_INPUT';
 
 export class SeyfCryptoError extends Error {
@@ -928,6 +937,199 @@ export function openGuestTransfer(input: OpenGuestTransferInput): OpenGuestTrans
     return { ...out, sender: { id: bytesToUuid(senderId), edPk: senderEdPk } };
   } finally {
     s.memzero(K);
+  }
+}
+
+/* ---------------- §12 Guardian recovery (Shamir 3-of-5) ---------------- */
+
+export const GUARDIAN_COUNT = 5;
+export const GUARDIAN_THRESHOLD = 3;
+
+export interface GuardianSetupInput {
+  self: IdentityKeys;
+  /** UUIDv4 from this client; a new setup replaces the old one */
+  setupId: string;
+  /** exactly five distinct colleagues, not the user, keys already checked by the UI (pinned or verified) */
+  guardians: RecipientPublic[];
+}
+
+export interface GuardianSetupOutput {
+  /** §2 backup of the identity keys, wrapped under the guardian code G instead of the recovery code (104 bytes) */
+  guardianBackup: Bytes;
+  /** same order as input.guardians; 114 bytes each */
+  shares: { guardianId: string; sealedShare: Bytes }[];
+}
+
+function sharePlain(version: number, a: Bytes, b: Bytes, c: Bytes, x: number, y: Bytes): Bytes {
+  const pt = new Uint8Array(SHARE_PLAIN_LEN);
+  pt[0] = version;
+  pt.set(a, 1);
+  pt.set(b, 17);
+  pt.set(c, 33);
+  pt[49] = x;
+  pt.set(y, 50);
+  return pt;
+}
+
+/**
+ * §12 setup. A fresh 16-byte guardian code G wraps a second copy of the key backup; G is split 3-of-5 and each
+ * share is sealed to one guardian with the owner, setup and guardian ids inside. G never leaves this function.
+ */
+export function setupGuardians(input: GuardianSetupInput): GuardianSetupOutput {
+  checkIdentity(input.self);
+  const s = na();
+  const g = input.guardians;
+  if (!Array.isArray(g) || g.length !== GUARDIAN_COUNT) fail('BAD_INPUT', `exactly ${GUARDIAN_COUNT} guardians are needed`);
+  const ids = new Set(g.map((x) => x.userId));
+  if (ids.size !== GUARDIAN_COUNT || ids.has(input.self.userId)) fail('BAD_INPUT', 'guardians must be distinct and must not include the user');
+  const setup = uuidToBytes(input.setupId);
+  const owner = uuidToBytes(input.self.userId);
+  const G = s.randombytes_buf(16);
+  try {
+    const guardianBackup = wrapBackup(input.self, G);
+    const parts = shamirSplit(G, GUARDIAN_COUNT, GUARDIAN_THRESHOLD);
+    const shares = g.map((r, i) => {
+      requireBytes(r.xPk, 32, 'guardian.xPk');
+      const part = parts[i]!;
+      const pt = sharePlain(GUARDIAN_SHARE_VERSION, setup, owner, uuidToBytes(r.userId), part.x, part.y);
+      try {
+        return { guardianId: r.userId, sealedShare: s.crypto_box_seal(pt, r.xPk) };
+      } finally {
+        s.memzero(pt);
+        s.memzero(part.y);
+      }
+    });
+    return { guardianBackup, shares };
+  } finally {
+    s.memzero(G);
+  }
+}
+
+/** One-time X25519 key pair for a recovery request, made on the new device. Keep `sk` in memory only. */
+export function recoveryRequestKeys(): { pk: Bytes; sk: Bytes } {
+  const k = na().crypto_box_keypair();
+  return { pk: k.publicKey, sk: k.privateKey };
+}
+
+/**
+ * §12 short code, 8 Crockford characters "XXXX-XXXX". The new device shows it; each guardian computes it from
+ * what the server relays and compares it with the person by phone or in person. A server-made request key gives
+ * a different code.
+ */
+export function recoveryRequestCode(requestId: string, requestPk: Bytes): string {
+  requireBytes(requestPk, 32, 'requestPk');
+  const h = H(concat(utf8(LABEL_RECOVERY_REQUEST), uuidToBytes(requestId), requestPk));
+  return group(crockfordEncode(h.subarray(0, 5)), 4, '-');
+}
+
+export interface ApproveRecoveryInput {
+  /** the guardian's own keys */
+  self: IdentityKeys;
+  ownerId: string;
+  setupId: string;
+  requestId: string;
+  requestPk: Bytes;
+  sealedShare: Bytes;
+}
+
+/** §12 guardian side: open the share, check it belongs to this owner, setup and guardian, re-seal it to the request key. */
+export function approveRecovery(input: ApproveRecoveryInput): Bytes {
+  checkIdentity(input.self);
+  requireBytes(input.requestPk, 32, 'requestPk');
+  const s = na();
+  if (!(input.sealedShare instanceof Uint8Array) || input.sealedShare.length !== SHARE_SEALED_LEN) fail('BAD_SHARE', 'share has the wrong size');
+  let pt: Bytes;
+  try {
+    pt = s.crypto_box_seal_open(input.sealedShare, input.self.xPk, input.self.xSk);
+  } catch {
+    fail('BAD_SHARE', 'this share is not sealed to you');
+  }
+  try {
+    if (
+      pt.length !== SHARE_PLAIN_LEN ||
+      pt[0] !== GUARDIAN_SHARE_VERSION ||
+      !bytesEqual(pt.subarray(1, 17), uuidToBytes(input.setupId)) ||
+      !bytesEqual(pt.subarray(17, 33), uuidToBytes(input.ownerId)) ||
+      !bytesEqual(pt.subarray(33, 49), uuidToBytes(input.self.userId)) ||
+      pt[49] === 0
+    ) {
+      fail('BAD_SHARE', 'the share does not belong to this person or setup');
+    }
+    const out = sharePlain(RELEASED_SHARE_VERSION, uuidToBytes(input.requestId), pt.subarray(1, 17), pt.subarray(17, 33), pt[49]!, pt.subarray(50, 66));
+    try {
+      return s.crypto_box_seal(out, input.requestPk);
+    } finally {
+      s.memzero(out);
+    }
+  } finally {
+    s.memzero(pt);
+  }
+}
+
+export interface RecoverWithGuardiansInput {
+  requestId: string;
+  requestPk: Bytes;
+  requestSk: Bytes;
+  setupId: string;
+  /** the user's own key record, already verified (§1) */
+  record: KeyRecord;
+  guardianBackup: Bytes;
+  releasedShares: Bytes[];
+}
+
+/**
+ * §12 new device: open the re-sealed shares, keep the valid distinct ones, rebuild G from any three and unwrap the
+ * guardian backup (§2 check: both public keys must equal the record). A wrong or forged share only makes one
+ * combination fail; another is tried. Fewer than three valid shares: NOT_ENOUGH_SHARES.
+ */
+export function recoverWithGuardians(input: RecoverWithGuardiansInput): IdentityKeys {
+  const s = na();
+  requireBytes(input.requestPk, 32, 'requestPk');
+  requireBytes(input.requestSk, 32, 'requestSk');
+  const req = uuidToBytes(input.requestId);
+  const setup = uuidToBytes(input.setupId);
+  const owner = uuidToBytes(input.record.userId);
+  const byX = new Map<number, Bytes>();
+  for (const sealed of input.releasedShares) {
+    if (!(sealed instanceof Uint8Array) || sealed.length !== SHARE_SEALED_LEN) continue;
+    let pt: Bytes;
+    try {
+      pt = s.crypto_box_seal_open(sealed, input.requestPk, input.requestSk);
+    } catch {
+      continue;
+    }
+    if (
+      pt.length === SHARE_PLAIN_LEN &&
+      pt[0] === RELEASED_SHARE_VERSION &&
+      bytesEqual(pt.subarray(1, 17), req) &&
+      bytesEqual(pt.subarray(17, 33), setup) &&
+      bytesEqual(pt.subarray(33, 49), owner) &&
+      pt[49]! >= 1 &&
+      pt[49]! <= GUARDIAN_COUNT &&
+      !byX.has(pt[49]!)
+    ) {
+      byX.set(pt[49]!, pt.slice(50, 66));
+    }
+    s.memzero(pt);
+  }
+  const xs = [...byX.keys()];
+  try {
+    if (xs.length < GUARDIAN_THRESHOLD) fail('NOT_ENOUGH_SHARES', `${xs.length} valid share(s); ${GUARDIAN_THRESHOLD} are needed`);
+    for (let a = 0; a < xs.length; a++)
+      for (let b = a + 1; b < xs.length; b++)
+        for (let c = b + 1; c < xs.length; c++) {
+          const G = shamirCombine([xs[a]!, xs[b]!, xs[c]!].map((x) => ({ x, y: byX.get(x)! })));
+          try {
+            return unwrapBackup(input.guardianBackup, G, input.record);
+          } catch (e) {
+            if (!(e instanceof SeyfCryptoError) || e.code !== 'BAD_BACKUP') throw e;
+          } finally {
+            s.memzero(G);
+          }
+        }
+    return fail('BAD_BACKUP', 'the shares do not rebuild the guardian code');
+  } finally {
+    for (const y of byX.values()) s.memzero(y);
   }
 }
 

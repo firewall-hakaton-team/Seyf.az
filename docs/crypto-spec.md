@@ -130,6 +130,34 @@ A transfer with guests and no member recipient lists the sender as its only reci
 **What it protects against, and what it does not.** Someone with the e-mail alone (A) has to guess B online: 40 bits and five tries. Someone with the code alone (B) has nothing: A is 256 bits. The server alone has `V` and `wrapped`, which are useless without A. **The server together with the e-mail (A) can brute-force B offline**, because B is short and the standard libsodium build has no slow password hash. That is the price of a code a person can read out on the phone; the label `strictly-confidential` refuses guest links for this reason.
 
 
+**12. Guardian recovery (Shamir 3-of-5).** Added after the freeze; sections 1–11 are unchanged. Optional; the recovery code of section 2 keeps working.
+
+```
+G          = randombytes_buf(16)                                   guardian code; never stored, never sent
+gbackup    = section 2 backup of (x_sk ‖ ed_seed) wrapped under G instead of the recovery code     104 bytes
+(x_i, y_i) = Shamir split of G over GF(2^8), polynomial x^8+x^4+x^3+x+1, threshold 3, x_i = 1..5, fresh random coefficients per byte
+share_i    = 0x03 ‖ setup_id(16) ‖ owner_id(16) ‖ guardian_id(16) ‖ x_i(1) ‖ y_i(16)          66 bytes
+sealed_i   = crypto_box_seal(share_i, guardian_i.x_pk)                                         114 bytes
+```
+
+**Setup.** The user picks five distinct colleagues (not themself) whose keys the browser has already checked (section 1, pinned or verified). The browser stores `gbackup` and `sealed_1..5` on the server and wipes `G`, the coefficients and the shares. A new setup replaces the old one.
+
+**Request.** On a new device the user signs in and makes a one-time X25519 pair `(r_pk, r_sk)`; `r_sk` stays in memory. The device shows
+
+```
+code = Crockford(H("seyf/v1/recovery-request" ‖ request_id(16) ‖ r_pk)[0..5])   "XXXX-XXXX"
+```
+
+**Approve.** A guardian's browser computes the same code from the `request_id` and `r_pk` the server relays. The guardian compares it with the person by phone or in person and approves only on a match. The browser opens `sealed_i` with its own `x_sk`, requires version `0x03`, the expected `setup_id` and `owner_id`, its own `guardian_id` and `x_i ≠ 0`, and re-seals
+
+```
+released_i = crypto_box_seal(0x04 ‖ request_id(16) ‖ setup_id(16) ‖ owner_id(16) ‖ x_i ‖ y_i, r_pk)    114 bytes
+```
+
+**Restore.** After three approvals the server releases `gbackup` and the `released_i`. The new device opens each with `r_sk` and keeps those with version `0x04`, its own `request_id`, the expected `setup_id` and `owner_id`, and a distinct `x_i` in 1..5. With fewer than three it stops (`NOT_ENOUGH_SHARES`). Otherwise it rebuilds `G` from three of them by Lagrange interpolation at 0 and unwraps `gbackup` with the section 2 check (both public keys must equal the verified key record). A failed unwrap tries the next combination of three, so one wrong share cannot block recovery while three good ones exist. `G` and the shares are wiped.
+
+**What it protects against, and what it does not.** The server holds `gbackup` and five sealed shares and can open none of them. Two guardians together learn nothing about `G` (Shamir, information-theoretic). If the server invents a request with its own `r_pk`, the code a guardian computes differs from the one the person reads out, so a guardian who compares the code does not release a share to it. **Three guardians who collude can rebuild `G`** and, with the server's copy of `gbackup`, the user's keys; the user picks guardians knowing this. **A guardian who approves without comparing the code** helps a server-made request. The UI says so on every approval screen.
+
 ## Audit chain
 
 
@@ -159,5 +187,5 @@ The anchor is what makes the demo claim true. The API returns the current head `
 | API operator | All of the above, and omit events at the source | Nothing for omission; anchors for rewrites |
 | Anyone | Show different auditors different histories | Auditors comparing heads |
 
-Four further limits are stated in the threat model. The chain proves order, not time: the operator controls the clock. "Decrypted", "viewed" and the policy verdict are reported by a client the user controls and are labelled `client-reported`. On one Compose host the database admin and the API host admin are the same person. A restored backup brings consumed opens back. We choose **ids only in the chain**, with source addresses in the ordinary rotated access log, so checklist item 5 stays true and an immutable log holds no personal data it cannot delete. The "send with a logged justification" action uses a fixed list of reasons plus an optional note capped at 200 characters and run through the same detectors, because users will paste the very FIN that triggered the rule. The event list is closed: `KEY_REGISTERED`, `KEY_CHANGED`, `KEY_RESET`, `RECOVERY_USED`, `TRANSFER_CREATED`, `POLICY_OVERRIDE`, `UNVERIFIED_RECIPIENT_OVERRIDE`, `OPEN_GRANTED`, `OPEN_DENIED` (reason enum), `RECIPIENT_REVOKED`, `TRANSFER_DELETED`, `DECRYPT_FAILED`, `AUDIT_VERIFIED`, and for guest links (section 10) `GUEST_OPEN_GRANTED`, `GUEST_OPEN_DENIED`, `GUEST_REVOKED`; a guest has no user id, so these carry `actor = null` and the link id in the detail.
+Four further limits are stated in the threat model. The chain proves order, not time: the operator controls the clock. "Decrypted", "viewed" and the policy verdict are reported by a client the user controls and are labelled `client-reported`. On one Compose host the database admin and the API host admin are the same person. A restored backup brings consumed opens back. We choose **ids only in the chain**, with source addresses in the ordinary rotated access log, so checklist item 5 stays true and an immutable log holds no personal data it cannot delete. The "send with a logged justification" action uses a fixed list of reasons plus an optional note capped at 200 characters and run through the same detectors, because users will paste the very FIN that triggered the rule. The event list is closed: `KEY_REGISTERED`, `KEY_CHANGED`, `KEY_RESET`, `RECOVERY_USED`, `TRANSFER_CREATED`, `POLICY_OVERRIDE`, `UNVERIFIED_RECIPIENT_OVERRIDE`, `OPEN_GRANTED`, `OPEN_DENIED` (reason enum), `RECIPIENT_REVOKED`, `TRANSFER_DELETED`, `DECRYPT_FAILED`, `AUDIT_VERIFIED`, and for guest links (section 10) `GUEST_OPEN_GRANTED`, `GUEST_OPEN_DENIED`, `GUEST_REVOKED`; a guest has no user id, so these carry `actor = null` and the link id in the detail. Guardian recovery (section 12) adds `RECOVERY_SETUP`, `RECOVERY_REQUESTED`, `RECOVERY_APPROVED`, `RECOVERY_REFUSED` and `RECOVERY_RELEASED`, with request and setup ids only.
 
