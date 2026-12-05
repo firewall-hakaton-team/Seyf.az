@@ -1,8 +1,9 @@
 import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
 const APP = 'http://127.0.0.1:5173', HOOK = 'http://127.0.0.1:5178';
 const out = []; const con = [];
 const ok = (n, c, e = '') => { out.push(c); console.log(`${c ? 'PASS' : 'FAIL'}  ${n}${e ? '  — ' + e : ''}`); };
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.SEYF_BROWSER_CHANNEL ? { channel: process.env.SEYF_BROWSER_CHANNEL } : {});
 try {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 940 } });
   const page = await ctx.newPage();
@@ -32,7 +33,7 @@ try {
   await fetch(`${HOOK}/force-401`);
   await page.getByRole('link', { name: 'Sent' }).click();
   await page.getByText('Your session ended').waitFor();
-  await page.screenshot({ path: (process.env.SEYF_SHOTS ?? new URL('./shots/', import.meta.url).pathname) + 'oidc-401-session-ended.png' });
+  await page.screenshot({ path: (process.env.SEYF_SHOTS ?? fileURLToPath(new URL('./shots/', import.meta.url))) + 'oidc-401-session-ended.png' });
   await page.getByText('Files you sent').waitFor({ timeout: 20000 }); // auto re-login (SSO) then unlock again from IndexedDB
   const hits3 = JSON.parse(await (await fetch(`${HOOK}/auth-hits`)).text());
   ok('401 → keys wiped, "session ended", automatic re-login, unlock from this device', hits3.length === 3);

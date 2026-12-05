@@ -8,8 +8,9 @@ import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const APP = 'https://seyf.localhost';
 const SHOTS = process.env.SEYF_SHOTS ?? path.join(ROOT, 'infra/data/e2e-shots');
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -106,7 +107,8 @@ async function loginAndEnrol(browser, user) {
   return u;
 }
 
-const browser = await chromium.launch();
+// SEYF_BROWSER_CHANNEL=chrome|msedge uses an installed browser instead of Playwright's own Chromium.
+const browser = await chromium.launch(process.env.SEYF_BROWSER_CHANNEL ? { channel: process.env.SEYF_BROWSER_CHANNEL } : {});
 try {
   /* 1. Real logins and key enrolment for the recipient and the sender */
   const R = await loginAndEnrol(browser, 'rauf');

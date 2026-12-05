@@ -1,8 +1,9 @@
 import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 
 const APP = 'http://127.0.0.1:5173', NOWASM = 'http://127.0.0.1:5176', HOOK = 'http://127.0.0.1:5178';
-const SHOTS = process.env.SEYF_SHOTS ?? new URL('./shots/', import.meta.url).pathname; fs.mkdirSync(SHOTS, { recursive: true });
+const SHOTS = process.env.SEYF_SHOTS ?? fileURLToPath(new URL('./shots/', import.meta.url)); fs.mkdirSync(SHOTS, { recursive: true });
 const LEYLA = { sub: '6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60', email: 'leyla@seyf.local', name: 'Leyla Məmmədova', roles: ['seyf-auditor'], accessToken: 'harness:6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60' };
 const RAUF = { sub: '7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071', email: 'rauf@seyf.local', name: 'Rauf Əliyev', roles: [], accessToken: 'harness:7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071' };
 
@@ -67,7 +68,7 @@ async function sendFile(page, { name, mime, buffer, label, override, shotName })
   return { id, vtext, rules, trust };
 }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.SEYF_BROWSER_CHANNEL ? { channel: process.env.SEYF_BROWSER_CHANNEL } : {});
 try {
   /* 0. Negative control: same app, CSP without 'wasm-unsafe-eval' → libsodium must fail to start */
   {
@@ -221,7 +222,7 @@ try {
 
 const csp = consoleLog.filter((c) => c.tag !== 'nowasm' && !/csp-probe/.test(c.text) && /Content Security Policy|Refused to|Trusted Type|TrustedHTML|TrustedScript/i.test(c.text));
 const errors = consoleLog.filter((c) => c.tag !== 'nowasm' && !/csp-probe/.test(c.text) && (c.type === 'error' || c.type === 'pageerror'));
-fs.writeFileSync((process.env.SEYF_SHOTS ?? new URL('./shots/', import.meta.url).pathname) + 'console.json', JSON.stringify(consoleLog, null, 2));
+fs.writeFileSync((process.env.SEYF_SHOTS ?? fileURLToPath(new URL('./shots/', import.meta.url))) + 'console.json', JSON.stringify(consoleLog, null, 2));
 console.log(`\nconsole messages: ${consoleLog.length}, CSP-related (excluding negative control): ${csp.length}, errors: ${errors.length}`);
 for (const c of [...csp, ...errors].slice(0, 20)) console.log(' ', c.tag, c.type, c.text.slice(0, 220));
 console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed`);
