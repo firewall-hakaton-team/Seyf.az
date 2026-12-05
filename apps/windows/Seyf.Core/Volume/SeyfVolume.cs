@@ -214,6 +214,9 @@ public sealed class SeyfVolume : IDisposable
         return nodes;
     }
 
+    private static readonly HashSet<string> Reserved = new(
+        ["CON", "PRN", "AUX", "NUL", .. Enumerable.Range(1, 9).SelectMany(i => new[] { $"COM{i}", $"LPT{i}" })], StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Characters Windows forbids are shown as their full-width look-alikes; trailing dots and spaces are kept visible.</summary>
     public static string WindowsName(string name)
     {
@@ -225,6 +228,9 @@ public sealed class SeyfVolume : IDisposable
         }).ToArray();
         var s = new string(chars);
         if (s.EndsWith('.') || s.EndsWith(' ')) s = s[..^1] + (s[^1] == '.' ? '．' : ' ');
+        // CON, NUL, COM1, LPT1 ... (with or without an extension) name devices, not files: show the first letter full-width.
+        var stem = s.Split('.')[0].TrimEnd();
+        if (Reserved.Contains(stem) && char.IsAsciiLetter(s[0])) s = (char)(char.ToUpperInvariant(s[0]) + 0xFEE0) + s[1..];
         if (s.Length > 255) s = s[..250] + "…" + s[^4..];
         return s;
     }

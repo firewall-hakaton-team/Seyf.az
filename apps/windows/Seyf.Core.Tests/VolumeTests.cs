@@ -290,5 +290,11 @@ public class VolumeTests
         Assert.Equal("a：b？.txt", SeyfVolume.WindowsName("a:b?.txt"));
         Assert.Equal("trailing．", SeyfVolume.WindowsName("trailing."));
         Assert.Equal("plain.txt", SeyfVolume.WindowsName("plain.txt"));
+        Assert.Equal("Ｃon", SeyfVolume.WindowsName("con"));
+        Assert.Equal("ＮUL.txt", SeyfVolume.WindowsName("NUL.txt"));
+        Assert.Equal("ＣOM1.tar.gz", SeyfVolume.WindowsName("COM1.tar.gz"));
+        Assert.Equal("console.txt", SeyfVolume.WindowsName("console.txt"));
+        Assert.Equal("COM10", SeyfVolume.WindowsName("COM10"));
+        Assert.Equal(255, SeyfVolume.WindowsName(new string('x', 400) + ".txt").Length);
     }
 }
