@@ -421,3 +421,89 @@ export type ViewerResponse =
   | { kind: 'rendered'; pages: number }
   | { kind: 'scanned'; verdict: Verdict; rules: PolicyRule[]; counts: Partial<Record<PolicyRule, number>> }
   | { kind: 'error'; message: string };
+
+/* ---------------- Storage (drive) ---------------- */
+
+export const STORAGE_CHUNK_SIZE = 4 * 1024 * 1024;
+export const STORAGE_CHUNK_OVERHEAD = 40;
+export const STORAGE_DIR_MIME = 'dir';
+export const STORAGE_CIPHER = 'seyf-drive-v1';
+
+export interface AppFile {
+  id: string;
+  isOwner: boolean;
+  encryptedKey: string;
+  encryptedName: string;
+  nameHash: string;
+  mime: string;
+  size: number | null;
+  chunks: number | null;
+  chunksStored: number | null;
+  fileId: string | null;
+  cipher: string;
+  sha256: string | null;
+  fileModifiedAt: string;
+  createdAt: string;
+  finishedUploadAt: string | null;
+  uploadedChunks?: number[];
+}
+
+export interface CreateStorageRequest {
+  id: string;
+  encryptedKey: string;
+  nameHash: string;
+  encryptedName: string;
+  searchTokens?: string[];
+  mime: string;
+  size?: number;
+  chunks?: number;
+  fileId?: string | null;
+  fileModifiedAt?: string;
+  sha256?: string;
+}
+
+export type StorageOrder = 'asc' | 'desc';
+export type StorageOrderBy = 'name_hash' | 'size' | 'created_at' | 'file_modified_at' | 'mime';
+
+export interface StorageListResponse {
+  parents: AppFile[];
+  children: AppFile[];
+}
+
+export interface RenameStorageRequest {
+  nameHash: string;
+  encryptedName: string;
+  searchTokens?: string[];
+}
+
+export interface MoveManyRequest {
+  ids: string[];
+  fileId: string | null;
+}
+
+export interface DeleteManyRequest {
+  ids: string[];
+}
+
+export interface CountResponse {
+  count: number;
+}
+
+export interface StorageStatsEntry {
+  mime: string;
+  size: number;
+  count: number;
+}
+
+export interface StorageStatsResponse {
+  stats: StorageStatsEntry[];
+  usedSpace: number;
+  quota: number;
+}
+
+export interface StorageSearchRequest {
+  dirId?: string | null;
+  searchTokens: string[];
+  limit?: number;
+  skip?: number;
+}

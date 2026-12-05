@@ -26,6 +26,7 @@ import { Db } from '../platform/db.js';
 import { ed25519Verify } from '../platform/ed25519.js';
 import { conflict, gone, notFound, tooManyRequests, unprocessable, validation } from '../platform/errors.js';
 import { ObjectStore } from '../platform/object-store.js';
+import { lockUserQuota, usedQuotaBytes } from '../platform/quota.js';
 import {
   canRevoke,
   checkCreateTransfer,
@@ -67,7 +68,7 @@ RETURNING r.id, r.sealed_key, r.opens_used, t.manifest, t.manifest_sig, t.meta_c
 export const DOWNLOAD_WINDOW_MINUTES = 10;
 
 /** Advisory-lock class for per-user quota reservation (two-key space, apart from the audit lock). */
-export const QUOTA_LOCK_CLASS = 4242002;
+export { QUOTA_LOCK_CLASS } from '../platform/quota.js';
 
 /** Failed opens a user may make in the window before every open is refused with 429.
  *  Only failures count, so normal use never locks anyone out and a success says nothing. */
@@ -205,12 +206,8 @@ export class TransfersService {
 
       // Quota is reserved now, from the declared size, so parallel creates cannot overshoot it:
       // the per-user lock serialises them and the sum includes every live transfer, finished or not.
-      await c.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [QUOTA_LOCK_CLASS, p.userId]);
-      const used = await c.query<{ used: string }>(
-        'SELECT coalesce(sum(ct_len), 0)::text AS used FROM transfer WHERE owner_id = $1 AND deleted_at IS NULL',
-        [p.userId],
-      );
-      if (Number(used.rows[0]!.used) + body.ctLen > this.config.userQuotaBytes) {
+      await lockUserQuota(c, p.userId);
+      if ((await usedQuotaBytes(c, p.userId)) + body.ctLen > this.config.userQuotaBytes) {
         throw unprocessable('storage quota exceeded');
       }
 

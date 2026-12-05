@@ -16,6 +16,7 @@ import { setSessionEndHandler, type EndReason } from './lib/wipe';
 import { AdminPage } from './pages/Admin';
 import { AuditPage } from './pages/Audit';
 import { ContactsPage } from './pages/Contacts';
+import { DrivePage } from './pages/Drive';
 import { InboxPage } from './pages/Inbox';
 import { OnboardingPage } from './pages/Onboarding';
 import { OpenPage } from './pages/Open';
@@ -215,6 +216,9 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
       break;
     case 'contacts':
       page = <ContactsPage />;
+      break;
+    case 'drive':
+      page = <DrivePage dirId={route.dirId} />;
       break;
     case 'audit':
       page = ctx.isAuditor ? <AuditPage /> : <NotFound title="Auditors only" text="The audit log is available to users with the auditor role." />;

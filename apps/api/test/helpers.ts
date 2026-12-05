@@ -233,7 +233,17 @@ export async function sendTransfer(ctx: TestCtx, sender: TestUser, recipients: T
 
 /* ------------------------------ database snapshots ------------------------------ */
 
-const TABLES = ['app_user', 'user_key', 'transfer', 'recipient', 'audit_event', 'watermark_code'] as const;
+const TABLES = [
+  'app_user',
+  'user_key',
+  'transfer',
+  'recipient',
+  'audit_event',
+  'watermark_code',
+  'drive_file',
+  'drive_chunk',
+  'drive_token',
+] as const;
 
 /** A digest of every row of every table: equal digests mean the database did not change. */
 export async function dbDigest(ctx: TestCtx): Promise<Record<string, string>> {
