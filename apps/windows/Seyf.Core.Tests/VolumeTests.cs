@@ -23,7 +23,7 @@ public class VolumeTests
     }
 
     /// <summary>Stores an item the way the web app does (apps/web/src/lib/storage.ts).</summary>
-    private static async Task<string> Seed(FakeStorageApi api, IdentityKeys k, string? parent, string name, byte[]? content, byte[]? sealTo = null)
+    private static async Task<string> Seed(InMemoryStorageApi api, IdentityKeys k, string? parent, string name, byte[]? content, byte[]? sealTo = null)
     {
         var id = Enc.RandomUuidV4();
         var key = DriveCrypto.GenerateFileKey();
@@ -69,7 +69,7 @@ public class VolumeTests
     [Fact]
     public async Task Lists_decrypted_names_sizes_and_times_and_flags_unreadable_items()
     {
-        var api = new FakeStorageApi();
+        var api = new InMemoryStorageApi();
         using var k = Keys();
         var projects = await Seed(api, k, null, "Projects", null);
         await Seed(api, k, null, "Notes.md", Encoding.UTF8.GetBytes("# Notes\nSalam"));
@@ -93,7 +93,7 @@ public class VolumeTests
     [Fact]
     public async Task Multi_chunk_file_written_in_Explorer_reads_back_identically_with_random_reads()
     {
-        var api = new FakeStorageApi();
+        var api = new InMemoryStorageApi();
         using var k = Keys();
         var data = Data(9 * MiB + 123, 3);
         using (var v = new SeyfVolume(api, k)) await WriteFile(v, @"\big.bin", data);
@@ -103,7 +103,7 @@ public class VolumeTests
         Assert.NotNull(row.Finished);
 
         using var v2 = new SeyfVolume(api, k);
-        Assert.Equal(FakeStorageApi.Sha(data), FakeStorageApi.Sha(await ReadAll(v2, @"\big.bin")));
+        Assert.Equal(InMemoryStorageApi.Sha(data), InMemoryStorageApi.Sha(await ReadAll(v2, @"\big.bin")));
         var h = v2.Open(await v2.RequireAsync(@"\big.bin"));
         foreach (var off in new long[] { 0, 4 * MiB - 3, 8 * MiB + 1, data.Length - 7 })
         {
@@ -117,7 +117,7 @@ public class VolumeTests
     [Fact]
     public async Task Zero_byte_unicode_and_long_names_round_trip()
     {
-        var api = new FakeStorageApi();
+        var api = new InMemoryStorageApi();
         using var k = Keys();
         var unicode = "Müştəri İcmalı — 😀.txt";
         var longName = new string('ə', 200) + ".md";
@@ -141,7 +141,7 @@ public class VolumeTests
     [Fact]
     public async Task Saving_over_an_existing_file_replaces_it_and_partial_edits_keep_the_rest()
     {
-        var api = new FakeStorageApi();
+        var api = new InMemoryStorageApi();
         using var k = Keys();
         await Seed(api, k, null, "Notes.md", Encoding.UTF8.GetBytes("hello world"));
         using var v = new SeyfVolume(api, k);
@@ -165,7 +165,7 @@ public class VolumeTests
     [Fact]
     public async Task Create_folder_rename_move_replace_and_delete()
     {
-        var api = new FakeStorageApi();
+        var api = new InMemoryStorageApi();
         using var k = Keys();
         using var v = new SeyfVolume(api, k);
         await v.CloseAsync(await v.CreateAsync(@"\Projects", isDir: true));
@@ -196,7 +196,7 @@ public class VolumeTests
     [Fact]
     public async Task Corrupted_or_truncated_ciphertext_fails_closed_without_plaintext()
     {
-        var api = new FakeStorageApi();
+        var api = new InMemoryStorageApi();
         using var k = Keys();
         var data = Data(5 * MiB, 4);
         await Seed(api, k, null, "Broken ciphertext.bin", data);
@@ -225,7 +225,7 @@ public class VolumeTests
     [Fact]
     public async Task The_server_receives_only_ciphertext()
     {
-        var api = new FakeStorageApi();
+        var api = new InMemoryStorageApi();
         using var k = Keys();
         const string marker = "SEYFCANARYWINDOWS7Q";
         using (var v = new SeyfVolume(api, k))
@@ -244,7 +244,7 @@ public class VolumeTests
     [Fact]
     public async Task Lock_wipes_keys_and_cached_plaintext_and_refuses_further_access()
     {
-        var api = new FakeStorageApi();
+        var api = new InMemoryStorageApi();
         using var k = Keys();
         await Seed(api, k, null, "a.bin", Data(3 * MiB, 5));
         var v = new SeyfVolume(api, k, new VolumeOptions { ChunkCacheBytes = 8 * MiB });
@@ -262,7 +262,7 @@ public class VolumeTests
     [Fact]
     public async Task Chunk_cache_stays_within_its_bound()
     {
-        var api = new FakeStorageApi();
+        var api = new InMemoryStorageApi();
         using var k = Keys();
         await Seed(api, k, null, "big.bin", Data(17 * MiB, 6));
         using var v = new SeyfVolume(api, k, new VolumeOptions { ChunkCacheBytes = 8 * MiB });
@@ -273,7 +273,7 @@ public class VolumeTests
     [Fact]
     public async Task Server_errors_map_to_Windows_statuses()
     {
-        var api = new FakeStorageApi { Quota = 10 };
+        var api = new InMemoryStorageApi { Quota = 10 };
         using var k = Keys();
         using var v = new SeyfVolume(api, k);
         var h = await v.CreateAsync(@"\too big.bin", isDir: false);

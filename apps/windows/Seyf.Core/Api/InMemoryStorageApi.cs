@@ -2,15 +2,15 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using Seyf.Core.Api;
 
-namespace Seyf.Core.Tests;
+
+namespace Seyf.Core.Api;
 
 /// <summary>
-/// In-memory server with the rules of apps/api/src/storage (ids, name-hash uniqueness per folder, chunk checksums and ranges,
+/// In-memory server (tests and the desktop app's offline demo) with the rules of apps/api/src/storage (ids, name-hash uniqueness per folder, chunk checksums and ranges,
 /// completion on the last chunk, recursive delete, quota). It holds only what the real server would: ciphertext and hashes.
 /// </summary>
-public sealed class FakeStorageApi : IStorageApi
+public sealed class InMemoryStorageApi : IStorageApi
 {
     public sealed class Row
     {

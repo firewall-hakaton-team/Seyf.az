@@ -674,6 +674,9 @@ public sealed class SeyfVolume : IDisposable
         }
     }
 
+    /// <summary>Forces the next listing of <paramref name="dir"/> to ask the server (a Refresh button).</summary>
+    public void Invalidate(Node dir) => Touch(dir.IsRoot ? null : dir.Id);
+
     /// <summary>Marks a folder listing stale so the next lookup sees the server's view (other clients' changes).</summary>
     private void Touch(string? dirId)
     {
