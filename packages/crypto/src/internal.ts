@@ -252,3 +252,66 @@ export function serializeManifest(m: Manifest): Uint8Array {
 export function manifestSigningInput(manifestBytes: Uint8Array): Uint8Array {
   return concat(utf8(LABEL_MANIFEST), manifestBytes);
 }
+
+/* ---------------- §15 Shamir secret sharing over GF(2^8) ---------------- */
+
+export const LABEL_RECOVERY_REQUEST = 'seyf/v1/recovery-request'; // §15 (short code)
+export const GUARDIAN_SHARE_VERSION = 0x03; // share sealed to a guardian
+export const RELEASED_SHARE_VERSION = 0x04; // share re-sealed to a recovery request
+export const SHARE_PLAIN_LEN = 1 + 16 + 16 + 16 + 1 + 16; // 66
+export const SHARE_SEALED_LEN = SHARE_PLAIN_LEN + 48; // 114
+
+/** Multiplication in GF(2^8) with the AES polynomial x^8 + x^4 + x^3 + x + 1; no data-dependent branches. */
+export function gfMul(a: number, b: number): number {
+  let p = 0;
+  for (let i = 0; i < 8; i++) {
+    p ^= -(b & 1) & a;
+    const hi = -((a >> 7) & 1) & 0x1b;
+    a = ((a << 1) ^ hi) & 0xff;
+    b >>= 1;
+  }
+  return p & 0xff;
+}
+
+/** a^254 = a^-1 for a != 0. */
+export function gfInv(a: number): number {
+  let r = 1;
+  let x = a;
+  for (let e = 254; e > 0; e >>= 1) {
+    if (e & 1) r = gfMul(r, x);
+    x = gfMul(x, x);
+  }
+  return r;
+}
+
+/** Split `secret` into n shares with x = 1..n; any `t` rebuild it, fewer reveal nothing. */
+export function shamirSplit(secret: Uint8Array, n: number, t: number): { x: number; y: Uint8Array }[] {
+  const s = na();
+  const coeffs = s.randombytes_buf(secret.length * (t - 1));
+  const shares = Array.from({ length: n }, (_, i) => ({ x: i + 1, y: new Uint8Array(secret.length) }));
+  for (let b = 0; b < secret.length; b++) {
+    for (const sh of shares) {
+      // Horner: a_{t-1} x^{t-1} + … + a_1 x + secret
+      let acc = 0;
+      for (let k = t - 2; k >= 0; k--) acc = gfMul(acc ^ coeffs[b * (t - 1) + k]!, sh.x);
+      sh.y[b] = acc ^ secret[b]!;
+    }
+  }
+  s.memzero(coeffs);
+  return shares;
+}
+
+/** Lagrange interpolation at 0. Shares must have distinct, non-zero x. */
+export function shamirCombine(shares: { x: number; y: Uint8Array }[]): Uint8Array {
+  const len = shares[0]!.y.length;
+  const out = new Uint8Array(len);
+  for (let i = 0; i < shares.length; i++) {
+    let li = 1;
+    for (let j = 0; j < shares.length; j++) {
+      if (i === j) continue;
+      li = gfMul(li, gfMul(shares[j]!.x, gfInv(shares[j]!.x ^ shares[i]!.x)));
+    }
+    for (let b = 0; b < len; b++) out[b] = out[b]! ^ gfMul(shares[i]!.y[b]!, li);
+  }
+  return out;
+}

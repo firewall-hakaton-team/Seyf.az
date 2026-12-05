@@ -42,6 +42,12 @@ export const SIZES = {
   /** SHA3-256 verifier the server stores; the proof the guest sends is also 32 bytes */
   GUEST_VERIFIER: 32,
   GUEST_PROOF: 32,
+  /** Guardian recovery (docs/crypto-spec.md section 15): 5 guardians, any 3 restore */
+  GUARDIANS: 5,
+  GUARDIAN_THRESHOLD: 3,
+  /** crypto_box_seal of a 66-byte share: sealed to a guardian, or re-sealed to a recovery request */
+  GUARDIAN_SHARE: 114,
+  RECOVERY_REQUEST_TTL_HOURS: 48,
   /** Wrong access codes before a guest link locks */
   GUEST_MAX_FAILED_ATTEMPTS: 5,
   RECEIPT: 152,
@@ -575,6 +581,77 @@ export interface ClientEventRequest {
   reason: ClientEventReason;
 }
 
+/* ---------------- Guardian recovery (docs/crypto-spec.md section 15) ---------------- */
+// The server stores and relays sealed shares only. It never holds a share in the clear, the guardian code G,
+// or a request's private key. Every route below needs a signed-in member.
+
+/** PUT /api/recovery/guardians — replaces any earlier setup (and cancels its open request). 400 unless exactly
+ *  SIZES.GUARDIANS distinct guardians, none the caller, each with registered keys. 204. */
+export interface SetGuardiansRequest {
+  setupId: string; // UUIDv4 from the client
+  guardianBackup: string; // b64, SIZES.BACKUP (104): §2 backup wrapped under G
+  shares: { guardianId: string; sealedShare: string /* b64, SIZES.GUARDIAN_SHARE */ }[];
+}
+
+/** GET /api/recovery/guardians — the caller's own setup; 404 if none. */
+export interface GuardianSetup {
+  setupId: string;
+  threshold: number;
+  createdAt: string;
+  guardians: { userId: string; email: string; displayName: string }[];
+}
+
+/** DELETE /api/recovery/guardians — removes the setup and its shares. 204. */
+
+/** POST /api/recovery/requests — from the new device. 404 if the caller has no setup; 409 if one is open. 201 → RecoveryRequestStatus.
+ *  The server notifies the guardians (content-free mail). */
+export interface CreateRecoveryRequest {
+  requestId: string; // UUIDv4 from the client
+  requestPk: string; // b64, 32: one-time X25519 public key; its private half never leaves the new device
+}
+
+/** GET /api/recovery/requests/mine — the caller's open request; 404 if none. */
+export interface RecoveryRequestStatus {
+  requestId: string;
+  requestPk: string;
+  createdAt: string;
+  expiresAt: string; // createdAt + SIZES.RECOVERY_REQUEST_TTL_HOURS
+  threshold: number;
+  approvals: number;
+  /** true once approvals >= threshold */
+  released: boolean;
+}
+
+/** DELETE /api/recovery/requests/:requestId — the owner cancels. 204. */
+
+/** GET /api/recovery/requests/pending — open requests where the caller is a guardian and has not answered. */
+export interface PendingRecoveryItem {
+  requestId: string;
+  requestPk: string;
+  ownerId: string;
+  ownerEmail: string;
+  ownerDisplayName: string;
+  setupId: string;
+  /** this guardian's share, as stored at setup */
+  sealedShare: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** POST /api/recovery/requests/:requestId/approve — guardian only (else 404); once per guardian (409); open request only (410). 204. */
+export interface ApproveRecoveryRequest {
+  releasedShare: string; // b64, SIZES.GUARDIAN_SHARE: the share re-sealed to requestPk
+}
+
+/** POST /api/recovery/requests/:requestId/refuse — guardian only. 204. Refusals are audited, not counted. */
+
+/** GET /api/recovery/requests/:requestId/shares — owner only; 409 until approvals >= threshold; 410 if expired or cancelled. */
+export interface ReleasedSharesResponse {
+  setupId: string;
+  guardianBackup: string;
+  releasedShares: string[];
+}
+
 /* ---------------- Audit ---------------- */
 
 export const AUDIT_ACTIONS = [
@@ -604,6 +681,11 @@ export const AUDIT_ACTIONS = [
   'REQUEST_LINK_CREATED',
   'REQUEST_LINK_REVOKED',
   'REQUEST_UPLOAD',
+  'RECOVERY_SETUP',
+  'RECOVERY_REQUESTED',
+  'RECOVERY_APPROVED',
+  'RECOVERY_REFUSED',
+  'RECOVERY_RELEASED',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

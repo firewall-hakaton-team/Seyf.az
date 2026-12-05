@@ -100,6 +100,16 @@ function describe(e: AuditEvent, who: (id: unknown) => string): { text: ReactNod
       };
     case 'GUEST_REVOKED':
       return { text: <>Revoked guest link <code>{shortId(str(d.linkId))}</code> on <Tx id={d.transferId} /></>, tone: 'warn' };
+    case 'RECOVERY_SETUP':
+      return { text: 'Chose 5 recovery guardians (any 3 can restore the keys)' };
+    case 'RECOVERY_REQUESTED':
+      return { text: <>Asked guardians to restore keys (request <code>{shortId(str(d.requestId))}</code>)</>, tone: 'warn' };
+    case 'RECOVERY_APPROVED':
+      return { text: <>Guardian approved recovery request <code>{shortId(str(d.requestId))}</code></> };
+    case 'RECOVERY_REFUSED':
+      return { text: <>Guardian refused recovery request <code>{shortId(str(d.requestId))}</code></>, tone: 'warn' };
+    case 'RECOVERY_RELEASED':
+      return { text: <>Guardian shares released for request <code>{shortId(str(d.requestId))}</code></>, tone: 'warn' };
   }
 }
 
