@@ -426,6 +426,9 @@ hr {
 .muted {
   color: var(--muted);
 }
+.warn-text {
+  color: var(--warn);
+}
 .small {
   font-size: 13px;
 }

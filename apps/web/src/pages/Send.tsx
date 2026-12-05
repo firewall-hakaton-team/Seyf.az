@@ -34,7 +34,7 @@ import { toArrayBuffer } from '../lib/bytes';
 import { useApp } from '../lib/context';
 import { ENV } from '../lib/env';
 import { formatBytes, formatHours, isoSeconds } from '../lib/format';
-import { sanitizeFileName } from '../lib/filename';
+import { extensionOf, sanitizeFileName } from '../lib/filename';
 import { LABEL_INFO, OVERRIDE_INFO, RULE_INFO, expiryChoices, labelImplications } from '../lib/labels';
 import { navigate } from '../lib/router';
 import { acceptKeyChange, checkContact, TrustError, type CheckedContact } from '../lib/trust';
@@ -232,6 +232,9 @@ export function SendPage() {
   const blocked = recipients.some((r) => r.trust === 'changed');
   const firstContacts = recipients.filter((r) => r.trust === 'first-contact').length;
   const scanSettled = scan.s === 'done';
+  // Only PDFs open in the watermarking viewer; any other file is downloaded by the recipient as it is.
+  const isPdfFile = !!file && (file.type === 'application/pdf' || extensionOf(file.name) === 'pdf');
+  const watermarkMissing = rule.watermark && !!file && !isPdfFile;
   const canSend = !!file && recipients.length > 0 && !blocked && scanSettled && (!needsOverride || override !== null) && stage === null;
 
   /* ---------- send ---------- */
@@ -519,7 +522,13 @@ export function SendPage() {
             <div className="section-title">
               <span className={`num ${scanSettled ? 'done' : ''}`}>4</span> Policy check
             </div>
-            <PolicyResult scan={scan} hasFile={!!file} />
+            <PolicyResult scan={scan} fileName={file ? sanitizeFileName(file.name) : null} />
+            {watermarkMissing ? (
+              <Banner tone="warn" title="No watermark for this file type">
+                “{LABEL_INFO[label].title}” watermarks files on view, but only PDFs open in the watermarked viewer. Recipients will download
+                this file as it is, without a watermark. Export it to PDF first to keep the watermark.
+              </Banner>
+            ) : null}
             {needsOverride ? (
               <div className="stack">
                 <Banner tone="warn" title={`“${LABEL_INFO[label].title}” does not accept flagged files`}>
@@ -562,7 +571,21 @@ export function SendPage() {
               <dt>Opens</dt>
               <dd>{opens} per recipient</dd>
               <dt>Watermark</dt>
-              <dd>{rule.watermark ? 'Yes (PDF viewer)' : 'No'}</dd>
+              <dd>{!rule.watermark ? 'No' : !file ? 'PDFs only' : isPdfFile ? 'Yes (PDF viewer)' : <span className="warn-text">No — not a PDF</span>}</dd>
+              <dt>Content check</dt>
+              <dd>
+                {!file ? (
+                  <span className="muted">—</span>
+                ) : !scanSettled ? (
+                  'Checking…'
+                ) : scan.s === 'done' && scan.verdict === 'clean' ? (
+                  'No sensitive data found'
+                ) : scan.s === 'done' && scan.verdict === 'flagged' ? (
+                  <span className="warn-text">Sensitive data found</span>
+                ) : (
+                  <span className="warn-text">Not checked</span>
+                )}
+              </dd>
             </dl>
             {firstContacts > 0 ? (
               <Banner tone="warn" title={`${firstContacts} first contact${firstContacts > 1 ? 's' : ''} — not verified`}>
@@ -673,8 +696,8 @@ function whyDisabled(hasFile: boolean, n: number, blocked: boolean, scan: Scan, 
   return '';
 }
 
-function PolicyResult({ scan, hasFile }: { scan: Scan; hasFile: boolean }) {
-  if (!hasFile) {
+function PolicyResult({ scan, fileName }: { scan: Scan; fileName: string | null }) {
+  if (fileName === null) {
     return (
       <div className="verdict">
         <div className="v-icon">
@@ -743,7 +766,8 @@ function PolicyResult({ scan, hasFile }: { scan: Scan; hasFile: boolean }) {
       <div>
         <div className="strong">Not scanned</div>
         <div className="muted small">
-          {scan.note ?? 'Only PDFs with a text layer and plain-text formats (.txt, .csv, .json, .md) can be checked. This file was not read, so it is not reported as clean.'}
+          {scan.note ??
+            `${extensionOf(fileName) ? `.${extensionOf(fileName)} files are` : 'This file type is'} not checked for personal or financial data. Only PDFs with a text layer and plain-text formats (.txt, .csv, .json, .md) can be checked. This file was not read, so it is not reported as clean.`}
         </div>
       </div>
     </div>
