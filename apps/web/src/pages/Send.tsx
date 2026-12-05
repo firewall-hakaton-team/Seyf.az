@@ -23,6 +23,7 @@ import {
   IconInfo,
 } from '../components/Icons';
 import { TrustBadge } from '../components/Trust';
+import { VerifyDialog, type VerifyTarget } from '../components/VerifyDialog';
 import { ViewerFrame } from '../components/ViewerFrame';
 import { Badge, Banner, Button, CopyButton, Dialog, Fingerprint, LabelChip, PageHead, initials, More } from '../components/ui';
 import { api, ApiError, uploadWithRetry } from '../lib/api';
@@ -87,6 +88,9 @@ export function SendPage() {
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [recipients, setRecipients] = useState<CheckedContact[]>([]);
+  const [verifying, setVerifying] = useState<VerifyTarget | null>(null);
+  const markVerified = (userId: string) =>
+    setRecipients((l) => l.map((x) => (x.userId === userId && x.trust !== 'changed' ? { ...x, trust: 'verified' } : x)));
   const [review, setReview] = useState<CheckedContact | null>(null);
   const [compared, setCompared] = useState(false);
   const [understood, setUnderstood] = useState(false);
@@ -430,7 +434,7 @@ export function SendPage() {
                         <div className="strong ellipsis">{r.displayName || r.email}</div>
                         <div className="muted small ellipsis">{r.email}</div>
                       </div>
-                      <TrustBadge trust={r.trust} />
+                      <TrustBadge trust={r.trust} onVerify={() => setVerifying(r)} />
                       <button type="button" className="icon-btn" aria-label={`Remove ${r.email}`} onClick={() => setRecipients((l) => l.filter((x) => x.userId !== r.userId))}>
                         <IconX />
                       </button>
@@ -636,6 +640,8 @@ export function SendPage() {
           </>
         ) : null}
       </Dialog>
+
+      <VerifyDialog target={verifying} onClose={() => setVerifying(null)} onVerified={markVerified} />
     </>
   );
 }

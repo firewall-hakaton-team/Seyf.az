@@ -945,6 +945,35 @@ textarea.input {
   color: var(--danger);
 }
 
+/* guided fingerprint verification */
+.verify-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 12px 0;
+}
+@media (max-width: 860px) {
+  .verify-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.verify-groups span.pending {
+  color: var(--muted);
+}
+.verify-groups span.match {
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+  color: var(--ok);
+}
+.verify-groups span.mismatch {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--danger);
+}
+.trust-verify {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* ---------------- banners ---------------- */
 .banner {
   display: flex;
