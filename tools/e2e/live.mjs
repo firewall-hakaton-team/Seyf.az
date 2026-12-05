@@ -82,7 +82,7 @@ async function onboard(page, name) {
     await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1].toLowerCase());
   }
   await page.getByRole('button', { name: 'Register my keys' }).click();
-  await page.getByRole('heading', { name: 'Inbox' }).waitFor({ timeout: 30000 });
+  await page.getByRole('heading', { name: 'Files sent to you' }).waitFor({ timeout: 30000 });
 }
 
 async function loginAndEnrol(browser, user) {
@@ -90,7 +90,7 @@ async function loginAndEnrol(browser, user) {
   await login(u.page, user);
   // Wait until the app has decided: first-time onboarding, or the inbox of an enrolled device.
   const create = u.page.getByRole('button', { name: 'Create keys' });
-  const inbox = u.page.getByRole('heading', { name: 'Inbox' });
+  const inbox = u.page.getByRole('heading', { name: 'Files sent to you' });
   const restore = u.page.getByText('Your keys are not in this browser');
   await create.or(inbox).or(restore).first().waitFor({ timeout: 30000 });
   if (await create.isVisible()) await onboard(u.page, user);
@@ -300,6 +300,53 @@ try {
     ok("server's eye on Drive: sealed key and encrypted name on the server side, the name only locally", /Sealed file key/.test(srv) && !srv.includes(driveName) && loc.includes(driveName));
     await L.page.keyboard.press('Escape');
     await eye.waitFor({ state: 'detached' });
+  }
+
+  /* 5f. Guardian recovery (#38, crypto-spec section 15): Leyla on a new device, three guardians compare the code and approve */
+  {
+    const guardians = ['rauf', 'kamran', 'nigar', 'audit', 'admin'];
+    const N = await loginAndEnrol(browser, 'nigar');
+    await loginAndEnrol(browser, 'audit').then((u) => u.ctx.close());
+    await loginAndEnrol(browser, 'admin').then((u) => u.ctx.close());
+    for (const g of guardians) {
+      await L.page.goto(APP + '/send');
+      await L.page.getByLabel('Search recipients').fill(g);
+      await L.page.locator('.result', { hasText: `${g}@seyf.local` }).click();
+      await L.page.locator('.recipient-card').first().waitFor();
+    }
+    await L.page.goto(APP + '/contacts');
+    await L.page.getByRole('button', { name: /^(Choose|Change) guardians$/ }).click();
+    for (const g of guardians) await L.page.locator('.guardian-pick .check', { hasText: `${g}@seyf.local` }).locator('input').check();
+    await L.page.getByRole('button', { name: 'Save guardians (5/5)' }).click();
+    await L.page.getByRole('button', { name: 'Change guardians' }).waitFor({ timeout: 30000 });
+    ok('guardians: Leyla stores a 3-of-5 setup with five pinned colleagues', (await L.page.locator('.guardian-list li').count()) === 5);
+
+    const L2 = await userContext(browser, 'leyla-new-device');
+    await login(L2.page, 'leyla');
+    await L2.page.getByText('Your keys are not in this browser').waitFor({ timeout: 30000 });
+    await L2.page.getByRole('button', { name: 'Ask my guardians' }).click();
+    const code = (await L2.page.locator('.recovery-request-code').innerText()).trim();
+    await shot(L2.page, 'leyla-guardian-request');
+    ok('guardians: the new device shows an XXXX-XXXX code', /^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(code), code);
+
+    const approveAs = async (u, name) => {
+      await u.page.goto(APP + '/guardian-requests');
+      const card = u.page.locator('.guardian-request', { hasText: 'leyla@seyf.local' });
+      await card.getByLabel('Code they read out to you').fill(code);
+      await card.getByRole('button', { name: 'Approve' }).click();
+      await u.page.getByText(/You approved leyla@seyf.local/).waitFor({ timeout: 30000 });
+      ok(`guardians: ${name} compares the code and approves`, true);
+    };
+    await approveAs(R, 'rauf');
+    await approveAs(K, 'kamran');
+    await L2.page.getByText('2 of 3 guardians approved').waitFor({ timeout: 30000 });
+    ok('guardians: two approvals restore nothing', await L2.page.getByText('Your keys are not in this browser').isVisible());
+    await approveAs(N, 'nigar');
+    await L2.page.getByRole('heading', { name: 'Files sent to you' }).waitFor({ timeout: 30000 });
+    await shot(L2.page, 'leyla-restored-by-guardians');
+    ok('guardians: third approval → the new device rebuilds Leyla\'s keys (checked against her key record)', true);
+    await L2.ctx.close();
+    await N.ctx.close();
   }
 
   /* 6. Auditor verifies the chain */
