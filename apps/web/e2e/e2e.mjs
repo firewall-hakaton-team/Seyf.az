@@ -90,7 +90,7 @@ async function onboard(page, name) {
   const labels = await page.locator('.retype .field-label').allTextContents();
   for (let i = 0; i < 3; i++) await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1].toLowerCase());
   await page.getByRole('button', { name: 'Register my keys' }).click();
-  await page.getByRole('heading', { name: 'Inbox' }).waitFor();
+  await page.getByRole('heading', { name: 'Files sent to you' }).waitFor();
   return groups.join('-');
 }
 
@@ -167,7 +167,7 @@ try {
 
   /* 5. Rauf: inbox, open text, download */
   await R.page.goto(APP + '/');
-  await R.page.getByRole('tab', { name: /Ready to open\s*3/ }).waitFor();
+  await R.page.getByRole('tab', { name: /Ready to open\s*\(3\)/ }).waitFor();
   await shot(R.page, 'rauf-01-inbox');
   await R.page.goto(`${APP}/t/${s1.id}`);
   await R.page.getByRole('button', { name: 'Open securely' }).waitFor();
@@ -472,7 +472,7 @@ try {
     await L.page.goto(APP + '/');
     const inboxRow = L.page.locator('a, .row, li', { hasText: 'supplier@external.test' }).first();
     await inboxRow.waitFor();
-    ok('request: the upload is in Leyla\'s inbox as external', (await L.page.getByText('External · through your file request').count()) >= 1);
+    ok('request: the upload is in Leyla\'s inbox as external', (await L.page.getByText(/external, through your file request/).count()) >= 1);
     const tid = JSON.parse(await (await fetch(`${HOOK}/log`)).text()).map((l) => /^POST \/request\/[^/]+\/uploads\/([^/]+)\/complete$/.exec(l)?.[1]).filter(Boolean).pop();
     await L.page.goto(`${APP}/t/${tid}`);
     await L.page.getByRole('button', { name: 'Open securely' }).click();
@@ -487,7 +487,7 @@ try {
 
   /* 10. Audit anchor: reload matches, then the server rewrites history → loud banner */
   await L.page.goto(APP + '/');
-  await L.page.getByText(/Audit log unchanged since #\d+/).waitFor();
+  await L.page.getByText(/Audit anchor #\d+ matches/).waitFor();
   ok('audit anchor remembered and matched on reload', true);
   await fetch(`${HOOK}/rewrite-audit`);
   await L.page.goto(APP + '/');
@@ -500,11 +500,10 @@ try {
   await shot(L.page, 'leyla-11b-anchor-rewritten');
   ok('rebuilt history no longer matches the external anchor', true);
 
-  /* 11. Light theme */
-  await L.page.getByRole('button', { name: 'Light theme' }).click();
+  /* 11. Sent page in the (dark-only) Vision UI */
   await L.page.goto(APP + '/sent');
   await L.page.getByRole('heading', { name: 'Sent', exact: true }).waitFor();
-  await shot(L.page, 'leyla-12-light-sent');
+  await shot(L.page, 'leyla-12-sent');
 } catch (e) {
   ok('script error', false, String(e).slice(0, 400));
 } finally {
