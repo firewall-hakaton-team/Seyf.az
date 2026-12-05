@@ -56,7 +56,7 @@ Browser (trusted for plaintext) ──TLS──► Caddy ──► API ──►
 | I3 | Secrets or keys in logs | Logger writes no bodies, tokens, URLs, keys or file names; audit detail holds ids and enums only | `logger.ts`; blindness test greps logs |
 | I4 | Sniff traffic | HTTPS on every origin (Caddy, TLS 1.2+ with the organisation's CA) with HSTS; presigned URLs expire in 90–300 s | `infra/caddy/Caddyfile` |
 | I5 | Link scanners or prefetch consume a one-time link | Keys released only by `POST …/open`; `GET`/`HEAD` → 405 | `transfers.controller.ts`; open tests |
-| I6 | Sensitive data sent by mistake | Pre-send policy check in the browser (FIN, VÖEN, IBAN, card, phone); only the verdict reaches the server; override needs a fixed reason and is audited | `apps/viewer/src/detectors.ts` (18 tests) |
+| I6 | Sensitive data sent by mistake | Pre-send policy check in the browser (FIN, VÖEN, IBAN, card, phone); only the verdict reaches the server; override needs a fixed reason and is audited | `apps/viewer/src/detectors.ts` (21 tests) |
 | **D1** | Fill storage | Per-user quota reserved at create under a per-user lock; 64 kB JSON limit; abandoned uploads swept after 60 min | `limits.test.ts`; `sweep.service.ts` |
 | D2 | Flood the API or guess transfers | Per-user rate limits; lockout after 20 failed opens in 5 min (failures only) | `limits.test.ts` |
 | **E1** | Normal user uses admin or auditor functions | Roles read only from the verified token; checked in the service on every call | `admin.test.ts`, `audit.test.ts` (403, database unchanged) |

@@ -27,7 +27,7 @@ export function labelImplications(label: Label): string[] {
 
 export const RULE_INFO: Record<PolicyRule, { name: string; hint: string }> = {
   AZ_FIN: { name: 'Personal ID (FİN)', hint: '7-character personal identification code near “FİN”' },
-  AZ_VOEN: { name: 'Taxpayer ID (VÖEN)', hint: '10-digit taxpayer number near “VÖEN”' },
+  AZ_VOEN: { name: 'Taxpayer ID (VÖEN)', hint: '10-digit taxpayer number with a valid check digit, or near “VÖEN”' },
   AZ_IBAN: { name: 'Bank account (AZ IBAN)', hint: 'Azerbaijani IBAN with a valid check digit' },
   PAYMENT_CARD: { name: 'Payment card number', hint: '13 to 19 digits passing the Luhn check' },
   AZ_PHONE: { name: 'Phone number', hint: 'Azerbaijani mobile or landline number' },
