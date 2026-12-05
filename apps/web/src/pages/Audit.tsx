@@ -110,6 +110,17 @@ function describe(e: AuditEvent, who: (id: unknown) => string): { text: ReactNod
       return { text: <>Guardian refused recovery request <code>{shortId(str(d.requestId))}</code></>, tone: 'warn' };
     case 'RECOVERY_RELEASED':
       return { text: <>Guardian shares released for request <code>{shortId(str(d.requestId))}</code></>, tone: 'warn' };
+    case 'CANARY_ARMED':
+      return { text: <>Armed a leak canary in transfer <Tx id={d.transferId} /></> };
+    case 'CANARY_TRIGGERED':
+      return {
+        text: <>Leak canary fired: a copy of transfer <Tx id={d.transferId} /> was opened outside Seyf{d.ip ? <> from <code>{str(d.ip)}</code></> : null}{d.userAgent ? <> ({str(d.userAgent)})</> : null}</>,
+        tone: 'danger',
+      };
+    case 'SANDBOX_SUBMITTED':
+      return { text: <>Sent a decrypted copy of transfer <Tx id={d.transferId} /> to the sandbox, with consent</>, tone: 'warn' };
+    case 'SANDBOX_RESULT':
+      return { text: <>Sandbox verdict for transfer <Tx id={d.transferId} />: <strong>{str(d.verdict)}</strong></>, tone: d.verdict === 'malicious' ? 'danger' : d.verdict === 'suspicious' ? 'warn' : undefined };
     default:
       // A server newer than this page may log actions it does not know yet: show the raw name, never crash.
       return { text: <code>{String((e as { action: unknown }).action)}</code> };

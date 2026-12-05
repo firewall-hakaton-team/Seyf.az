@@ -65,6 +65,7 @@ export function testConfig(): AppConfig {
     userQuotaBytes: 2 * 1024 * 1024 * 1024,
     smtp: null,
     anchor: { bucket: 'seyf-anchors', intervalMs: 0, mailTo: 'compliance@seyf.test' },
+    sandboxUrl: null,
   };
 }
 
@@ -273,6 +274,12 @@ const TABLES = [
   'receipt',
   'request_link',
   'request_challenge',
+  'recovery_setup',
+  'recovery_share',
+  'recovery_request',
+  'recovery_approval',
+  'transfer_canary',
+  'sandbox_submission',
 ] as const;
 
 /** A digest of every row of every table: equal digests mean the database did not change. */

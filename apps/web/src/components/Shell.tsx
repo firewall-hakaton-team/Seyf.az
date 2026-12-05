@@ -3,7 +3,7 @@ import { motion, useReducedMotion } from 'motion/react';
 import { signOut } from '../lib/auth';
 import { useApp } from '../lib/context';
 import { usePath } from '../lib/router';
-import { IconAlert, IconChain, IconCheck, IconChevronRight, IconDevice, IconDrive, IconInbox, IconUpload, IconLedger, IconLock, IconLogout, IconOutbox, IconSend, IconShield, IconShieldCheck, IconUsers } from './Icons';
+import { IconAlert, IconChain, IconCheck, IconChevronRight, IconDevice, IconDrive, IconInbox, IconKey, IconUpload, IconLedger, IconLock, IconLogout, IconOutbox, IconSend, IconShield, IconShieldCheck, IconUsers } from './Icons';
 import { AppDownload } from './AppDownload';
 import { useReveal, useShellIntro } from './reveal';
 import { Link, initials } from './ui';
@@ -36,6 +36,7 @@ const TITLES: [string, string][] = [
   ['/requests', 'File requests'],
   ['/approvals', 'Approvals'],
   ['/contacts', 'Contacts & keys'],
+  ['/guardian-requests', 'Guardian requests'],
   ['/audit', 'Audit log'],
   ['/admin', 'Administration'],
   ['/t/', 'Transfer'],
@@ -121,6 +122,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <NavItem to="/requests" icon={<IconUpload />} label="File requests" path={path} extra />
           <div className="nav-section">Trust</div>
           <NavItem to="/contacts" icon={<IconUsers />} label="Contacts & keys" path={path} extra />
+          <NavItem to="/guardian-requests" icon={<IconKey />} label="Guardian requests" path={path} extra />
           {isApprover ? <NavItem to="/approvals" icon={<IconCheck />} label="Approvals" path={path} extra /> : null}
           {isAuditor ? <NavItem to="/audit" icon={<IconLedger />} label="Audit log" path={path} extra /> : null}
           {isAdmin ? <NavItem to="/admin" icon={<IconShield />} label="Administration" path={path} extra /> : null}
@@ -134,6 +136,7 @@ export function Shell({ children }: { children: ReactNode }) {
           {[
             { to: '/requests', icon: <IconUpload />, label: 'File requests', show: true },
             { to: '/contacts', icon: <IconUsers />, label: 'Contacts & keys', show: true },
+            { to: '/guardian-requests', icon: <IconKey />, label: 'Guardian requests', show: true },
             { to: '/approvals', icon: <IconCheck />, label: 'Approvals', show: isApprover },
             { to: '/audit', icon: <IconLedger />, label: 'Audit log', show: isAuditor },
             { to: '/admin', icon: <IconShield />, label: 'Administration', show: isAdmin },
@@ -170,9 +173,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <div className="main">
         <header className="navbar" ref={topbar}>
           <div className="nav-crumbs">
-            <div className="crumb">
-              <span>Seyf</span> / {title}
-            </div>
+            <div className="crumb">Seyf</div>
             <div className="crumb-title">{title}</div>
           </div>
           <div className="navbar-right">

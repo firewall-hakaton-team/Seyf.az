@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   CLIENT_EVENT_REASONS,
   LABEL_RULES,
-  SIZES,
   type ClientEventReason,
   type Label,
   type OpenTransferResponse,
@@ -16,6 +15,7 @@ import { ServerEye, b64Preview, bytesPreview, contentPreview, sha256Fingerprint,
 import { ViewerFrame } from '../components/ViewerFrame';
 import { Badge, Banner, Button, Countdown, Fingerprint, LabelChip, Loading, PageHead, useNow, More } from '../components/ui';
 import { api, ApiError, downloadObject } from '../lib/api';
+import { downloadLimit } from '../lib/download';
 import { toArrayBuffer, zero } from '../lib/bytes';
 import { useApp } from '../lib/context';
 import type { ContactPin } from '../lib/db';
@@ -199,7 +199,7 @@ export function OpenPage({ transferId }: { transferId: string }) {
     setDlPct(0);
     let object: Uint8Array;
     try {
-      object = await downloadObject(url, SIZES.OBJECT_MAX, setDlPct);
+      object = await downloadObject(url, downloadLimit(fromB64(o.manifest)), setDlPct);
       setP('download', 'ok');
     } catch {
       setP('download', 'fail');

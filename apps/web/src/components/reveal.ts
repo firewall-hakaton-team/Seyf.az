@@ -28,6 +28,8 @@ const BLOCKS = '.page-head, .card, .banner, .tabs, .empty, p.tiny, p.small';
 const ROWS = '.list-row, .dl-row, .table tbody tr';
 const STEP_MS = 220;
 const MAX_LEAD_MS = 2000;
+/** Hidden content comes back by itself this long after its animation should have ended. */
+const FAILSAFE_MS = 600;
 const COUNT_S = 2.6;
 
 let nextAt = 0; // when the next block may start (performance.now() ms)
@@ -45,11 +47,14 @@ function tween(el: Element, from: Record<string, string>, to: Record<string, str
     s.setProperty(k, v); // before the first paint, so nothing flashes
     kf[camel(k)] = [v, to[k] ?? v];
   }
-  const a = animate(el, kf, { delay, duration, ease });
-  void a.finished.then(
-    () => Object.keys(from).forEach((k) => s.removeProperty(k)),
-    () => undefined,
-  );
+  const clear = () => Object.keys(from).forEach((k) => s.removeProperty(k));
+  // if the animation never runs or never ends (throws, tab throttled, element detached), the content still shows
+  window.setTimeout(clear, (delay + duration) * 1000 + FAILSAFE_MS);
+  try {
+    void animate(el, kf, { delay, duration, ease }).finished.then(clear, clear);
+  } catch {
+    clear();
+  }
 }
 
 function countUp(el: HTMLElement | SVGElement, delay: number) {
@@ -182,6 +187,8 @@ export function useReveal(ref: RefObject<HTMLElement | null>, path: string) {
       timer = window.setTimeout(flush, now - since > SETTLE_MAX_MS ? 0 : SETTLE_MS);
     };
 
+    // nothing is hidden for reduced motion: the content is simply there
+    if (reduced()) return;
     add(Array.from(root.children));
     const mo = new MutationObserver((records) => {
       const added: Element[] = [];
@@ -201,14 +208,11 @@ export function useShellIntro(app: RefObject<HTMLElement | null>, topbar: RefObj
   useLayoutEffect(() => {
     const bar = Array.from(topbar.current?.querySelectorAll('.nav-crumbs, .navbar-right > *') ?? []);
     const items = Array.from(rail.current?.querySelectorAll('.sidenav-brand, .sidenav-hr, .nav-item, .nav-section, .help-card') ?? []);
-    if (reduced()) {
-      [...bar, ...items].forEach((el) => tween(el, { opacity: '0' }, { opacity: '1' }, 0, 0.25));
-      return;
-    }
+    if (reduced()) return;
     if (app.current) tween(app.current, { 'clip-path': 'inset(0% 0% 100% 0%)' }, { 'clip-path': 'inset(0% 0% 0% 0%)' }, 0.05, 0.7, EASE_IN_OUT);
     bar.forEach((el, i) => tween(el, { opacity: '0', filter: 'blur(8px)' }, { opacity: '1', filter: 'blur(0px)' }, 0.55 + i * 0.05, 0.5));
     items.forEach((el, i) => tween(el, { opacity: '0', transform: 'translateY(-6px)' }, { opacity: '1', transform: 'translateY(0px)' }, 0.7 + i * 0.06, 0.45));
-    holdUntil = performance.now() + 950;
+    holdUntil = performance.now() + 450;
     // once per mount of the shell, i.e. a full app load
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

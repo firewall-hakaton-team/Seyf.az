@@ -26,6 +26,7 @@ import { InboxPage } from './pages/Inbox';
 import { OnboardingPage } from './pages/Onboarding';
 import { OpenPage } from './pages/Open';
 import { RecoverPage } from './pages/Recover';
+import { GuardianRequestsPage } from './pages/GuardianRequests';
 import { SendPage } from './pages/Send';
 import { SentPage } from './pages/Sent';
 
@@ -248,6 +249,9 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
       break;
     case 'contacts':
       page = <ContactsPage />;
+      break;
+    case 'guardian-requests':
+      page = <GuardianRequestsPage />;
       break;
     case 'drive':
       page = <DrivePage dirId={route.dirId} />;

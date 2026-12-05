@@ -45,9 +45,14 @@ export function InboxPage() {
   // Overview figures, all from the inbox list itself.
   const DAY = 86_400_000;
   const all = items ?? [];
-  const newToday = all.filter((i) => now - new Date(i.createdAt).getTime() < DAY).length;
+  // "today" is the local calendar day, the same one the chart's last bar counts
+  const todayKey = new Date(now).toDateString();
+  const isToday = (iso: string) => new Date(iso).toDateString() === todayKey;
+  const newToday = all.filter((i) => isToday(i.createdAt)).length;
+  const openableToday = openable.filter((i) => isToday(i.createdAt)).length;
   const week = Array.from({ length: 7 }, (_, k) => {
-    const d = new Date(now - (6 - k) * DAY);
+    const t = new Date(now);
+    const d = new Date(t.getFullYear(), t.getMonth(), t.getDate() - (6 - k));
     const key = d.toDateString();
     return {
       label: d.toLocaleDateString('en', { weekday: 'narrow' }),

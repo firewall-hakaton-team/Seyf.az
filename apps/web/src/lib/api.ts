@@ -10,6 +10,13 @@ import {
   type AdminOverviewResponse,
   type AppFile,
   type ApprovalsResponse,
+  type ApproveRecoveryRequest,
+  type CreateRecoveryRequest,
+  type GuardianSetup,
+  type PendingRecoveryItem,
+  type RecoveryRequestStatus,
+  type ReleasedSharesResponse,
+  type SetGuardiansRequest,
   type ApiError as ApiErrorBody,
   type AuditHeadResponse,
   type AuditListResponse,
@@ -55,6 +62,7 @@ import {
   type UserKeyResponse,
   type UserSearchResponse,
   type WatermarkLookupResponse,
+  type ArmCanaryRequest,
 } from '@seyf/contracts';
 import { accessToken } from './auth';
 import { endSession } from './wipe';
@@ -192,11 +200,24 @@ export const api = {
   revokeGuest: (id: string, linkId: string) => call<void>('DELETE', `/transfers/${enc(id)}/guests/${enc(linkId)}`),
   reportEvent: (id: string, b: ClientEventRequest) => call<void>('POST', `/transfers/${enc(id)}/events`, b),
   submitReceipt: (id: string, b: SubmitReceiptRequest) => call<void>('POST', `/transfers/${enc(id)}/receipt`, b),
+  // #68 leak canary: the server stores only the hash.
+  armCanary: (id: string, b: ArmCanaryRequest) => call<void>('POST', `/transfers/${enc(id)}/canary`, b),
   receipts: (id: string) => call<TransferReceiptsResponse>('GET', `/transfers/${enc(id)}/receipts`),
 
   approvals: () => call<ApprovalsResponse>('GET', '/approvals'),
   approve: (id: string) => call<void>('POST', `/approvals/${enc(id)}/approve`),
   reject: (id: string, b: RejectTransferRequest) => call<void>('POST', `/approvals/${enc(id)}/reject`, b),
+
+  guardians: () => call<GuardianSetup>('GET', '/recovery/guardians'),
+  setGuardians: (b: SetGuardiansRequest) => call<void>('PUT', '/recovery/guardians', b),
+  removeGuardians: () => call<void>('DELETE', '/recovery/guardians'),
+  createRecovery: (b: CreateRecoveryRequest) => call<RecoveryRequestStatus>('POST', '/recovery/requests', b),
+  myRecovery: () => call<RecoveryRequestStatus>('GET', '/recovery/requests/mine'),
+  cancelRecovery: (id: string) => call<void>('DELETE', `/recovery/requests/${enc(id)}`),
+  recoveryShares: (id: string) => call<ReleasedSharesResponse>('GET', `/recovery/requests/${enc(id)}/shares`),
+  pendingRecoveries: () => call<PendingRecoveryItem[]>('GET', '/recovery/requests/pending'),
+  approveRecovery: (id: string, b: ApproveRecoveryRequest) => call<void>('POST', `/recovery/requests/${enc(id)}/approve`, b),
+  refuseRecovery: (id: string) => call<void>('POST', `/recovery/requests/${enc(id)}/refuse`),
 
   auditList: (beforeSeq?: number, limit = 50) =>
     call<AuditListResponse>('GET', `/audit?limit=${limit}${beforeSeq !== undefined ? `&beforeSeq=${beforeSeq}` : ''}`),

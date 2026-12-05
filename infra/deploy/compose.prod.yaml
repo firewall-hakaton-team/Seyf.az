@@ -28,6 +28,9 @@ services:
   api:
     <<: *cap
     mem_limit: 256m
+  sandbox-mock:
+    <<: *cap
+    mem_limit: 192m
   caddy:
     <<: *cap
     mem_limit: 128m

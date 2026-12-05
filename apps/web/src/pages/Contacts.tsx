@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { IconUsers } from '../components/Icons';
 import { Badge, Button, Empty, Fingerprint, Loading, PageHead } from '../components/ui';
+import { GuardianSetupCard } from '../components/GuardianSetup';
 import { VerifyDialog } from '../components/VerifyDialog';
 import { useApp } from '../lib/context';
 import type { ContactPin, KeyLogEntry } from '../lib/db';
@@ -62,6 +63,8 @@ export function ContactsPage() {
             <div className="muted small">{me.email}</div>
           </div>
         </section>
+
+        <GuardianSetupCard contacts={contacts} />
 
         <section className="card">
           <div className="card-head">

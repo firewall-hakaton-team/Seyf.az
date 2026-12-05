@@ -27,6 +27,7 @@ import { DropZone } from '../components/DropZone';
 import { DrawnTick, ProgressButton } from '../components/feedback';
 import { Badge, Banner, Button, CopyButton, Dialog, Fingerprint, LabelChip, PageHead, initials, More } from '../components/ui';
 import { api, ApiError, uploadWithRetry } from '../lib/api';
+import { armDocx, canaryUrl, CanaryError, isDocx, newCanary } from '../lib/canary';
 import { toArrayBuffer } from '../lib/bytes';
 import { useApp } from '../lib/context';
 import { ENV } from '../lib/env';
@@ -141,6 +142,7 @@ export function SendPage() {
   const [opens, setOpens] = useState(defaults('internal').opens);
   const [override, setOverride] = useState<OverrideReason | null>(null);
   const [wantReceipt, setWantReceipt] = useState(false);
+  const [wantCanary, setWantCanary] = useState(false);
 
   /* sending */
   const [stage, setStage] = useState<Stage | null>(null);
@@ -321,6 +323,7 @@ export function SendPage() {
   const totalSize = files.reduce((n, f) => n + f.size, 0);
   const scanSubject = files.find((f) => f.scan.s === 'done' && f.scan.verdict === 'not-scanned') ?? files[0];
   const guestsRefused = guests.length > 0 && !rule.allowsGuests;
+  const canaryOk = files.length === 1 && isDocx(files[0]!.name, files[0]!.type);
   const canSend = files.length > 0 && recipients.length + guests.length > 0 && !guestsRefused && !blocked && scanSettled && (!needsOverride || override !== null) && stage === null;
 
   /* ---------- send ---------- */
@@ -339,6 +342,11 @@ export function SendPage() {
       const expiresAt = isoSeconds(new Date(t0 + expiry * 3_600_000));
       // Trust gate: only verified, pinned or first-contact keys reach the sealing step; a changed key
       // must have been accepted explicitly above (canSend is false while any recipient is 'changed').
+      // Leak canary (#68): only for a single DOCX. The armed copy is what gets encrypted; the token
+      // never leaves this browser except inside the file, the server gets only its hash.
+      const canary = canaryOk && wantCanary ? await newCanary() : null;
+      const armed = canary ? await armDocx(list[0]!.b!, canaryUrl(ENV.APP_ORIGIN, canary.token)) : null;
+      const plain = list.map(({ f, b }, i) => ({ f, b: i === 0 && armed ? armed : b! }));
       const out = encryptTransfer({
         transferId,
         sender: keys,
@@ -348,7 +356,7 @@ export function SendPage() {
         label,
         // A guest-only transfer names the sender as its only member recipient (crypto-spec section 10).
         recipients: (recipients.length ? recipients : [keys]).map((r) => ({ userId: r.userId, edPk: r.edPk, xPk: r.xPk })),
-        files: list.map(({ f, b }) => ({ file: b!, meta: { name: f.name, type: f.type, size: b!.length } })),
+        files: plain.map(({ f, b }) => ({ file: b, meta: { name: f.name, type: f.type, size: b.length } })),
         guests: guests.map(() => ({ linkId: randomUuidV4() })),
       });
 
@@ -383,6 +391,8 @@ export function SendPage() {
         code: g.code,
       }));
       const created = await api.createTransfer(body);
+      armed?.fill(0);
+      if (canary) await api.armCanary(transferId, { tokenHash: canary.tokenHash });
 
       current = 'upload';
       setStage('upload');
@@ -403,6 +413,11 @@ export function SendPage() {
       setSent({ transferId, name: safeName, recipients, guests: guestSecrets });
     } catch (e) {
       const where = STAGES.find((s) => s.id === current)?.title ?? current;
+      if (e instanceof CanaryError) {
+        setSendError(`Could not add a leak canary to this Word file (${e.message}). Untick “Arm a leak canary” to send it without one. Nothing was shared with anyone.`);
+        setStage(null);
+        return;
+      }
       const why = e instanceof ApiError ? `${e.code}${e.message && e.message !== e.code ? `: ${e.message}` : ''}` : e instanceof Error ? e.message : 'unknown error';
       setSendError(`${where} failed: ${why}. Nothing was shared with anyone.`);
       setStage(null);
@@ -416,6 +431,7 @@ export function SendPage() {
     setGuests([]);
     setGuestInput('');
     setOverride(null);
+    setWantCanary(false);
     chooseLabel('internal');
   };
 
@@ -662,6 +678,17 @@ export function SendPage() {
                 </span>
               </span>
             </label>
+            {canaryOk ? (
+              <label className="check">
+                <input type="checkbox" checked={wantCanary} onChange={(e) => setWantCanary(e.target.checked)} />
+                <span>
+                  Arm a leak canary
+                  <span className="field-hint">
+                    {' '}Adds an invisible link to this Word file before it is encrypted. Seyf’s viewer never follows it, but if a copy is opened in Word outside Seyf, you get an alert in your audit log. Only a hash of the link reaches the server.
+                  </span>
+                </span>
+              </label>
+            ) : null}
             {rule.requiresApproval ? (
               <p className="field-hint">A second person with the approver role must approve this transfer before the recipients can open it.</p>
             ) : null}

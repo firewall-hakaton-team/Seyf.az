@@ -128,9 +128,15 @@ describe('audit chain (A15)', () => {
       guest_link: 'INSERT,SELECT', // plus column-level UPDATE on the counters and the wrapped key
       receipt: 'INSERT,SELECT',
       recipient: 'INSERT,SELECT,UPDATE',
+      recovery_approval: 'INSERT,SELECT', // plus column-level UPDATE on released_share
+      recovery_request: 'INSERT,SELECT', // plus column-level UPDATE on released_at, closed_at, close_reason
+      recovery_setup: 'INSERT,SELECT', // plus column-level UPDATE on guardian_backup and removed_at
+      recovery_share: 'DELETE,INSERT,SELECT',
       request_challenge: 'INSERT,SELECT', // plus column-level UPDATE on attempts, token and transfer
       request_link: 'INSERT,SELECT', // plus column-level UPDATE on uploads_used and revoked_at
+      sandbox_submission: 'INSERT,SELECT', // plus column-level UPDATE on status, verdict, findings, done_at
       transfer: 'INSERT,SELECT,UPDATE',
+      transfer_canary: 'INSERT,SELECT', // plus column-level UPDATE on last_mail_at
       user_key: 'DELETE,INSERT,SELECT,UPDATE',
       key_transparency: 'INSERT,SELECT',
       watermark_code: 'INSERT,SELECT',

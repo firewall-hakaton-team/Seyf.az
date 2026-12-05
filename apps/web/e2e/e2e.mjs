@@ -2,6 +2,8 @@ import { chromium } from 'playwright';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
+import os from 'node:os';
+import qrcode from 'qrcode-generator';
 
 const APP = 'http://127.0.0.1:5173', NOWASM = 'http://127.0.0.1:5176', HOOK = 'http://127.0.0.1:5178';
 const SHOTS = process.env.SEYF_SHOTS ?? fileURLToPath(new URL('./shots/', import.meta.url)); fs.mkdirSync(SHOTS, { recursive: true });
@@ -90,7 +92,7 @@ async function onboard(page, name) {
   const labels = await page.locator('.retype .field-label').allTextContents();
   for (let i = 0; i < 3; i++) await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1].toLowerCase());
   await page.getByRole('button', { name: 'Register my keys' }).click();
-  await page.getByRole('heading', { name: 'Inbox' }).waitFor();
+  await page.getByRole('heading', { name: 'Files sent to you' }).waitFor();
   return groups.join('-');
 }
 
@@ -115,7 +117,26 @@ async function sendFile(page, { name, mime, buffer, label, override, shotName, o
   return { id, vtext, rules, trust };
 }
 
-const browser = await chromium.launch(process.env.SEYF_BROWSER_CHANNEL ? { channel: process.env.SEYF_BROWSER_CHANNEL } : {});
+/* Fake camera (#30): Chromium plays this Y4M file as the webcam; each getUserMedia call re-reads it. */
+const CAM = `${os.tmpdir()}/seyf-e2e-cam.y4m`;
+function writeCam(text) {
+  const m = text ? qrcode(0, 'M') : null;
+  if (m) { m.addData(text, 'Byte'); m.make(); }
+  const n = m ? m.getModuleCount() + 8 : 1, scale = 8, W = 480, H = 480, off = Math.floor((W - n * scale) / 2);
+  const y = Buffer.alloc(W * H, 235);
+  if (m) for (let r = 0; r < n - 8; r++) for (let c = 0; c < n - 8; c++) if (m.isDark(r, c))
+    for (let dy = 0; dy < scale; dy++) y.fill(16, (off + (r + 4) * scale + dy) * W + off + (c + 4) * scale, (off + (r + 4) * scale + dy) * W + off + (c + 5) * scale);
+  fs.writeFileSync(CAM, Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420jpeg
+FRAME
+`), y, Buffer.alloc(W * H / 2, 128)]));
+}
+writeCam(null);
+const fpPayload = (user, fpText) => `SEYF-FP:1:${user.sub}:${fpText.replace(/\s+/g, '')}`;
+
+const browser = await chromium.launch({
+  ...(process.env.SEYF_BROWSER_CHANNEL ? { channel: process.env.SEYF_BROWSER_CHANNEL } : {}),
+  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${CAM}`],
+});
 try {
   /* 0. Negative control: same app, CSP without 'wasm-unsafe-eval' → libsodium must fail to start */
   {
@@ -142,6 +163,80 @@ try {
   await onboard(R.page, 'rauf');
   ok('onboarding: keys generated, backup wrapped, registered, pinned (both users)', true);
 
+  /* 1b. Guardian recovery (crypto-spec section 15): five guardians, three approve after comparing the code */
+  {
+    const G = {
+      aysel: '9c4f5e6d-7081-4c92-9da3-ce5f60718293', tural: 'a15f6e7d-8192-4da3-8eb4-df60718293a4', nigar: 'b2607f8e-92a3-4eb4-9fc5-e0718293a4b5',
+      elnur: 'c3718091-a3b4-4fc5-a0d6-f18293a4b5c6', sevda: 'd48291a2-b4c5-40d6-b1e7-0293a4b5c6d7',
+    };
+    const c = await import('@seyf/crypto'); await c.ready();
+    const AYSEL = { sub: G.aysel, email: 'aysel@seyf.local', name: 'Aysel Quliyeva', roles: [], accessToken: `harness:${G.aysel}` };
+    const A = await ctxFor(browser, AYSEL, 'aysel');
+    await onboard(A.page, 'aysel');
+    const minted = {};
+    for (const n of ['tural', 'nigar', 'elnur', 'sevda']) minted[n] = JSON.parse(await (await fetch(`${HOOK}/mint-key/${G[n]}`)).text());
+    // Leyla pins all five (first contact through the recipient search)
+    for (const n of Object.keys(G)) {
+      await L.page.goto(APP + '/send');
+      await L.page.getByLabel('Search recipients').fill(n);
+      await L.page.locator('.result', { hasText: `${n}@seyf.local` }).click();
+      await L.page.locator('.recipient-card').first().waitFor();
+    }
+    await L.page.goto(APP + '/contacts');
+    await L.page.getByRole('button', { name: 'Choose guardians' }).click();
+    for (const n of Object.keys(G)) await L.page.locator('.guardian-pick .check', { hasText: `${n}@seyf.local` }).locator('input').check();
+    await L.page.getByRole('button', { name: 'Save guardians (5/5)' }).click();
+    await L.page.locator('.guardian-list li').nth(4).waitFor();
+    await shot(L.page, 'leyla-18-guardians-set');
+    ok('guardians: Leyla picks five pinned contacts; the setup is stored', (await L.page.locator('.guardian-list li').count()) === 5);
+
+    // Leyla on a new device: no keys in this browser → ask the guardians
+    const L2 = await ctxFor(browser, LEYLA, 'leyla-new-device');
+    await L2.page.goto(APP + '/');
+    await L2.page.getByText('Your keys are not in this browser').waitFor();
+    await L2.page.getByRole('button', { name: 'Ask my guardians' }).click();
+    const code = (await L2.page.locator('.recovery-request-code').innerText()).trim();
+    await shot(L2.page, 'leyla-19-guardian-request-code');
+    ok('guardians: the new device shows an XXXX-XXXX code', /^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(code), code);
+
+    // Aysel compares the code: a wrong code keeps Approve disabled, the right one enables it
+    await A.page.goto(APP + '/guardian-requests');
+    const input = A.page.getByLabel('Code they read out to you');
+    await input.fill('AAAA-AAAA' === code ? 'BBBB-BBBB' : 'AAAA-AAAA');
+    await A.page.getByText('The code does not match. Do not approve.').waitFor();
+    const blocked = await A.page.getByRole('button', { name: 'Approve' }).isDisabled();
+    await input.fill(code.toLowerCase());
+    await A.page.getByText('The code matches').waitFor();
+    await shot(A.page, 'aysel-01-guardian-code-matches');
+    await A.page.getByRole('button', { name: 'Approve' }).click();
+    await A.page.getByText(/You approved leyla@seyf.local/).waitFor();
+    ok('guardians: Approve stays disabled on a wrong code; Aysel approves on the right one', blocked);
+
+    // Two more guardians answer through the API with their own keys
+    const call = async (who, method, path, b) => {
+      const res = await fetch(`${APP}/api${path}`, { method, headers: { authorization: `Bearer harness:${who}`, 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined });
+      return { status: res.status, json: res.status === 200 ? await res.json() : null };
+    };
+    const approveAs = async (n) => {
+      const k = minted[n];
+      const it = (await call(G[n], 'GET', '/recovery/requests/pending')).json[0];
+      const self = { userId: k.userId, edPk: c.fromB64(k.edPk), edSk: c.fromB64(k.edSk), xPk: c.fromB64(k.xPk), xSk: c.fromB64(k.xSk) };
+      ok(`guardians: ${n} computes the same code`, c.recoveryRequestCode(it.requestId, c.fromB64(it.requestPk)) === code);
+      const rel = c.approveRecovery({ self, ownerId: it.ownerId, setupId: it.setupId, requestId: it.requestId, requestPk: c.fromB64(it.requestPk), sealedShare: c.fromB64(it.sealedShare) });
+      return (await call(G[n], 'POST', `/recovery/requests/${it.requestId}/approve`, { releasedShare: c.toB64(rel) })).status;
+    };
+    ok('guardians: Elnur refuses (does not count)', (await call(G.elnur, 'POST', `/recovery/requests/${(await call(G.elnur, 'GET', '/recovery/requests/pending')).json[0].requestId}/refuse`)).status === 204);
+    ok('guardians: Tural approves', (await approveAs('tural')) === 204);
+    await L2.page.getByText('2 of 3 guardians approved').waitFor({ timeout: 15000 });
+    ok('guardians: two approvals restore nothing', await L2.page.getByText('Your keys are not in this browser').isVisible());
+    ok('guardians: Nigar approves', (await approveAs('nigar')) === 204);
+    await L2.page.getByRole('heading', { name: 'Files sent to you' }).waitFor({ timeout: 20000 });
+    await shot(L2.page, 'leyla-20-restored-by-guardians');
+    ok('guardians: third approval → the new device rebuilds Leyla\'s keys and opens the inbox', true);
+    await L2.ctx.close();
+    await A.ctx.close();
+  }
+
   /* 2. Policy scan of a text file in the sandboxed frame */
   const txt = Buffer.from('Müştəri məlumatları\nFİN: 5ZK8L2M\nHesab: AZ21 NABZ 0000 0000 1370 1000 1944\n', 'utf8');
   const s1 = await sendFile(L.page, { name: 'müştəri.txt', mime: 'text/plain', buffer: txt, override: 'business-need-approved', shotName: 'leyla-03-send-flagged' });
@@ -167,7 +262,7 @@ try {
 
   /* 5. Rauf: inbox, open text, download */
   await R.page.goto(APP + '/');
-  await R.page.getByRole('tab', { name: /Ready to open\s*3/ }).waitFor();
+  await R.page.getByRole('tab', { name: /Ready to open\s*\(3\)/ }).waitFor();
   await shot(R.page, 'rauf-01-inbox');
   await R.page.goto(`${APP}/t/${s1.id}`);
   await R.page.getByRole('button', { name: 'Open securely' }).waitFor();
@@ -350,6 +445,33 @@ try {
   await L.page.goto(APP + '/contacts');
   await L.page.getByText('Your fingerprint').waitFor();
   await shot(L.page, 'leyla-09-contacts');
+
+  /* 9b. Fingerprint QR (#30): show one's own as a QR; scan the other's with the (fake) camera */
+  {
+    const ownFp = async (page) => (await page.locator('.fp.lg').first().getAttribute('aria-label')).replace(/^Fingerprint /, '');
+    const leylaFp = await ownFp(L.page);
+    // Rauf's own screen would show the same groups that Leyla has pinned for him.
+    const raufFp = (await L.page.locator('tr', { hasText: 'rauf@seyf.local' }).locator('.fp').first().getAttribute('aria-label')).replace(/^Fingerprint /, '');
+    await L.page.locator('tr', { hasText: 'rauf@seyf.local' }).getByRole('button', { name: 'Verify' }).click();
+    await L.page.getByRole('button', { name: 'Show as QR code' }).click();
+    const qr = L.page.getByRole('img', { name: 'Your fingerprint as a QR code' });
+    await qr.waitFor();
+    ok('verify dialog shows your fingerprint as an SVG QR code', (await qr.evaluate((e) => e.tagName.toLowerCase())) === 'svg');
+    await shot(L.page, 'leyla-09b-verify-qr');
+    // A QR of another account (Leyla's own) must not pass for Rauf.
+    writeCam(fpPayload(LEYLA, leylaFp));
+    await L.page.getByRole('button', { name: 'Scan their QR code' }).click();
+    await L.page.getByText(/belongs to another account/).waitFor({ timeout: 20000 });
+    ok("scanning another account's QR is refused; Mark verified stays off", !(await L.page.getByRole('button', { name: 'Mark verified' }).isEnabled()));
+    await shot(L.page, 'leyla-09c-verify-qr-wrong-account');
+    writeCam(fpPayload(RAUF, raufFp));
+    await L.page.getByRole('button', { name: 'Scan their QR code' }).click();
+    await L.page.getByText('Every group matches the key pinned on this device.').waitFor({ timeout: 20000 });
+    await shot(L.page, 'leyla-09d-verify-qr-match');
+    await L.page.getByRole('button', { name: 'Mark verified' }).click();
+    await L.page.locator('tr', { hasText: 'rauf@seyf.local' }).getByText('Verified').waitFor();
+    ok("scanning Rauf's QR fills every group green and marks him verified", true);
+  }
   await L.page.goto(APP + '/audit');
   await L.page.getByRole('button', { name: 'Verify chain' }).click();
   await L.page.getByText(/Chain verified/).waitFor();
@@ -381,7 +503,7 @@ try {
     await shot(L.page, 'leyla-13-send-guest');
     await L.page.getByRole('button', { name: 'Encrypt and send' }).click();
     await L.page.getByText(/Encrypted for 1 guest/).waitFor({ timeout: 30000 });
-    const link = (await L.page.locator('.guest-secret .link-box span').innerText()).trim();
+    const link = (await L.page.locator('.guest-secret .link-box > span:first-child').innerText()).trim();
     const code = (await L.page.locator('.guest-code').innerText()).trim();
     await shot(L.page, 'leyla-14-guest-link-shown-once');
     ok('guest: link carries the secret in the fragment, code shown apart', /^http:\/\/127\.0\.0\.1:5173\/g\/[0-9a-f-]{36}#[A-Za-z0-9_-]{43}$/.test(link) && /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(code), `${link.replace(/#.*/, '#…')} code ${code.length} chars`);
@@ -472,7 +594,7 @@ try {
     await L.page.goto(APP + '/');
     const inboxRow = L.page.locator('a, .row, li', { hasText: 'supplier@external.test' }).first();
     await inboxRow.waitFor();
-    ok('request: the upload is in Leyla\'s inbox as external', (await L.page.getByText('External · through your file request').count()) >= 1);
+    ok('request: the upload is in Leyla\'s inbox as external', (await L.page.getByText(/external, through your file request/).count()) >= 1);
     const tid = JSON.parse(await (await fetch(`${HOOK}/log`)).text()).map((l) => /^POST \/request\/[^/]+\/uploads\/([^/]+)\/complete$/.exec(l)?.[1]).filter(Boolean).pop();
     await L.page.goto(`${APP}/t/${tid}`);
     await L.page.getByRole('button', { name: 'Open securely' }).click();
@@ -487,7 +609,7 @@ try {
 
   /* 10. Audit anchor: reload matches, then the server rewrites history → loud banner */
   await L.page.goto(APP + '/');
-  await L.page.getByText(/Audit log unchanged since #\d+/).waitFor();
+  await L.page.getByText(/Audit anchor #\d+ matches/).waitFor();
   ok('audit anchor remembered and matched on reload', true);
   await fetch(`${HOOK}/rewrite-audit`);
   await L.page.goto(APP + '/');
@@ -500,11 +622,10 @@ try {
   await shot(L.page, 'leyla-11b-anchor-rewritten');
   ok('rebuilt history no longer matches the external anchor', true);
 
-  /* 11. Light theme */
-  await L.page.getByRole('button', { name: 'Light theme' }).click();
+  /* 11. Sent page in the (dark-only) Vision UI */
   await L.page.goto(APP + '/sent');
   await L.page.getByRole('heading', { name: 'Sent', exact: true }).waitFor();
-  await shot(L.page, 'leyla-12-light-sent');
+  await shot(L.page, 'leyla-12-sent');
 } catch (e) {
   ok('script error', false, String(e).slice(0, 400));
 } finally {

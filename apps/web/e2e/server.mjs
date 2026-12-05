@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 
 const [webDir, viewerDir] = process.argv.slice(2).map((d) => path.resolve(d));
 const APP = 'http://127.0.0.1:5173', VIEW = 'http://127.0.0.1:5174', S3 = 'http://127.0.0.1:5175', AUTH = 'http://127.0.0.1:5177';
-const appCsp = (wasm = true) => `default-src 'none'; script-src 'self'${wasm ? " 'wasm-unsafe-eval'" : ''}; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' ${S3} ${AUTH}; frame-src ${VIEW}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'`;
+const appCsp = (wasm = true) => `default-src 'none'; script-src 'self'${wasm ? " 'wasm-unsafe-eval'" : ''}; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; manifest-src 'self'; connect-src 'self' ${S3} ${AUTH}; frame-src ${VIEW}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'`;
 const viewCsp = `sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'none'; form-action 'none'; frame-ancestors ${APP}`;
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.json': 'application/json' };
 
@@ -26,6 +26,12 @@ const USERS = {
   '6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60': { email: 'leyla@seyf.local', displayName: 'Leyla Məmmədova', roles: ['seyf-auditor'] },
   '7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071': { email: 'rauf@seyf.local', displayName: 'Rauf Əliyev', roles: [] },
   '8b3e4d5c-6f70-4b81-8c92-bd4e5f607182': { email: 'kamran@seyf.local', displayName: 'Kamran Hüseynov', roles: [] },
+  // guardians (#38)
+  '9c4f5e6d-7081-4c92-9da3-ce5f60718293': { email: 'aysel@seyf.local', displayName: 'Aysel Quliyeva', roles: [] },
+  'a15f6e7d-8192-4da3-8eb4-df60718293a4': { email: 'tural@seyf.local', displayName: 'Tural Nəsirov', roles: [] },
+  'b2607f8e-92a3-4eb4-9fc5-e0718293a4b5': { email: 'nigar@seyf.local', displayName: 'Nigar Həsənova', roles: [] },
+  'c3718091-a3b4-4fc5-a0d6-f18293a4b5c6': { email: 'elnur@seyf.local', displayName: 'Elnur Babayev', roles: [] },
+  'd48291a2-b4c5-40d6-b1e7-0293a4b5c6d7': { email: 'sevda@seyf.local', displayName: 'Sevda Kərimova', roles: [] },
 };
 const anchors = []; const keys = new Map();
 /* key transparency log (#27): same hashing and signing as the API */
@@ -38,6 +44,8 @@ function ktAppend(userId, kind, keyRecordB64) {
   const hash = crypto.createHash('sha256').update('seyf-transparency-v1\n').update(prev).update(jcs(e)).digest();
   kt.push({ ...e, prevHash: prev.toString('base64'), hash: hash.toString('base64'), sig: crypto.sign(null, hash, ktKey.privateKey).toString('base64') });
 } const transfers = new Map(); const objects = new Map(); const audit = []; const wm = new Map();
+const setups = new Map(); // owner -> { id, backup, shares: Map(guardian -> sealed), createdAt }  (guardian recovery, #38)
+const recReqs = new Map(); // requestId -> { owner, setupId, pk, createdAt, expiresAt, closed, answers: Map(guardian -> { decision, share }) }
 const requestLinks = new Map(); // requestId -> { owner, label, maxUploads, uploadsUsed, createdAt, expiresAt, revokedAt }
 const requestChallenges = new Map(); // `${requestId}|${email}` -> { code, attempts, token, transferId }
 let lastRequestCode = null;
@@ -167,6 +175,22 @@ async function api(req, res) {
   if (m === 'GET' && p === '/keys/me') return keys.has(me) ? send(200, keys.get(me)) : send(404, { error: 'NOT_FOUND' });
   if (m === 'GET' && p === '/users') { const q = (u.searchParams.get('search') ?? '').toLowerCase(); if (q.length < 3) return send(400, { error: 'VALIDATION' }); return send(200, [...keys.keys()].filter((id) => USERS[id].email.includes(q) || USERS[id].displayName.toLowerCase().includes(q)).map(pub)); }
   if (m === 'GET' && (r = /^\/users\/([^/]+)\/key$/.exec(p))) return keys.has(r[1]) ? send(200, pub(r[1])) : send(404, { error: 'NOT_FOUND' });
+  /* guardian recovery (#38), same rules as the API */
+  if (p === '/recovery/guardians' && m === 'PUT') { const b = await body(req); const ids = b.shares.map((x) => x.guardianId); if (ids.length !== 5 || new Set(ids).size !== 5 || ids.includes(me) || !ids.every((g) => keys.has(g))) return send(400, { error: 'VALIDATION' }); for (const [id, q] of recReqs) if (q.owner === me && !q.closed) q.closed = 'replaced'; setups.set(me, { id: b.setupId, backup: b.guardianBackup, shares: new Map(b.shares.map((x) => [x.guardianId, x.sealedShare])), createdAt: new Date().toISOString() }); append(me, 'RECOVERY_SETUP', { setupId: b.setupId, state: 'set' }); return send(204); }
+  if (p === '/recovery/guardians' && m === 'GET') { const st = setups.get(me); if (!st) return send(404, { error: 'NOT_FOUND' }); return send(200, { setupId: st.id, threshold: 3, createdAt: st.createdAt, guardians: [...st.shares.keys()].map((g) => ({ userId: g, email: USERS[g].email, displayName: USERS[g].displayName })) }); }
+  if (p === '/recovery/guardians' && m === 'DELETE') { if (!setups.delete(me)) return send(404, { error: 'NOT_FOUND' }); return send(204); }
+  const openReq = (q) => q && !q.closed && new Date(q.expiresAt) > new Date();
+  const approvalsOf = (q) => [...q.answers.values()].filter((a) => a.decision === 'approved').length;
+  const recStatus = (id, q) => ({ requestId: id, requestPk: q.pk, createdAt: q.createdAt, expiresAt: q.expiresAt, threshold: 3, approvals: approvalsOf(q), released: approvalsOf(q) >= 3 });
+  if (p === '/recovery/requests' && m === 'POST') { const b = await body(req); const st = setups.get(me); if (!st) return send(404, { error: 'NOT_FOUND' }); if ([...recReqs.values()].some((q) => q.owner === me && openReq(q))) return send(409, { error: 'CONFLICT' }); const now = Date.now(); recReqs.set(b.requestId, { owner: me, setupId: st.id, pk: b.requestPk, createdAt: new Date(now).toISOString(), expiresAt: new Date(now + 48 * 3600e3).toISOString(), closed: null, answers: new Map() }); append(me, 'RECOVERY_REQUESTED', { requestId: b.requestId, setupId: st.id }); return send(201, recStatus(b.requestId, recReqs.get(b.requestId))); }
+  if (p === '/recovery/requests/mine' && m === 'GET') { const e = [...recReqs].find(([, q]) => q.owner === me && openReq(q)); return e ? send(200, recStatus(e[0], e[1])) : send(404, { error: 'NOT_FOUND' }); }
+  if (p === '/recovery/requests/pending' && m === 'GET') return send(200, [...recReqs].filter(([, q]) => openReq(q) && q.owner !== me && setups.get(q.owner)?.id === q.setupId && setups.get(q.owner).shares.has(me) && !q.answers.has(me)).map(([id, q]) => ({ requestId: id, requestPk: q.pk, ownerId: q.owner, ownerEmail: USERS[q.owner].email, ownerDisplayName: USERS[q.owner].displayName, setupId: q.setupId, sealedShare: setups.get(q.owner).shares.get(me), createdAt: q.createdAt, expiresAt: q.expiresAt })));
+  if ((r = /^\/recovery\/requests\/([^/]+)(?:\/(approve|refuse|shares))?$/.exec(p))) {
+    const q = recReqs.get(r[1]);
+    if (!r[2] && m === 'DELETE') { if (!q || q.owner !== me) return send(404, { error: 'NOT_FOUND' }); if (!openReq(q)) return send(410, { error: 'GONE' }); q.closed = 'cancelled'; return send(204); }
+    if (r[2] === 'shares' && m === 'GET') { if (!q || q.owner !== me) return send(404, { error: 'NOT_FOUND' }); if (!openReq(q)) return send(410, { error: 'GONE' }); if (approvalsOf(q) < 3) return send(409, { error: 'CONFLICT', message: 'not enough approvals' }); append(me, 'RECOVERY_RELEASED', { requestId: r[1], setupId: q.setupId }); return send(200, { setupId: q.setupId, guardianBackup: setups.get(me).backup, releasedShares: [...q.answers.values()].filter((a) => a.share).map((a) => a.share) }); }
+    if ((r[2] === 'approve' || r[2] === 'refuse') && m === 'POST') { const b = await body(req); if (!q || q.owner === me || setups.get(q.owner)?.id !== q.setupId || !setups.get(q.owner).shares.has(me)) return send(404, { error: 'NOT_FOUND' }); if (q.answers.has(me)) return send(409, { error: 'CONFLICT' }); if (!openReq(q)) return send(410, { error: 'GONE' }); q.answers.set(me, { decision: r[2] === 'approve' ? 'approved' : 'refused', share: r[2] === 'approve' ? b.releasedShare : null }); append(me, r[2] === 'approve' ? 'RECOVERY_APPROVED' : 'RECOVERY_REFUSED', { requestId: r[1], setupId: q.setupId }); return send(204); }
+  }
   if (m === 'POST' && p === '/requests') { const b = await body(req); requestLinks.set(b.requestId, { owner: me, label: b.label, maxUploads: b.maxUploads, uploadsUsed: 0, createdAt: new Date().toISOString(), expiresAt: b.expiresAt, revokedAt: null }); append(me, 'REQUEST_LINK_CREATED', { requestId: b.requestId, label: b.label, maxUploads: b.maxUploads }); return send(201, reqItem(b.requestId)); }
   if (m === 'GET' && p === '/requests') return send(200, [...requestLinks].filter(([, l]) => l.owner === me).map(([id]) => reqItem(id)));
   if (m === 'DELETE' && (r = /^\/requests\/([^/]+)$/.exec(p))) { const l = requestLinks.get(r[1]); if (!l || l.owner !== me) return send(404, { error: 'NOT_FOUND' }); l.revokedAt = new Date().toISOString(); append(me, 'REQUEST_LINK_REVOKED', { requestId: r[1] }); return send(204); }
@@ -268,5 +292,6 @@ http.createServer(async (req, res) => { if (req.url === '/log') { res.end(JSON.s
   else if (req.url === '/auth-hits') { res.end(JSON.stringify(authHits)); }
   else if (req.url === '/request-code') { res.end(String(lastRequestCode)); }
   else if (req.url === '/wm') { res.end(JSON.stringify([...wm.keys()])); }
+  else if (req.url.startsWith('/mint-key/')) { const id = req.url.split('/')[2]; const c = await import('@seyf/crypto'); await c.ready(); const g = c.generateIdentity(id); keys.set(id, { keyRecord: c.toB64(g.keyRecord), krSig: c.toB64(g.krSig), backup: '' }); ktAppend(id, 'REGISTERED', c.toB64(g.keyRecord)); const k = g.keys; res.end(JSON.stringify({ userId: id, edPk: c.toB64(k.edPk), edSk: c.toB64(k.edSk), xPk: c.toB64(k.xPk), xSk: c.toB64(k.xSk) })); }
   else if (req.url.startsWith('/swap-key/')) { const id = req.url.split('/')[2]; const c = await import('@seyf/crypto'); await c.ready(); const g = c.generateIdentity(id); const k = keys.get(id); keys.set(id, { ...k, keyRecord: c.toB64(g.keyRecord), krSig: c.toB64(g.krSig) }); if (!req.url.includes('unlogged')) ktAppend(id, 'REGISTERED', c.toB64(g.keyRecord)); res.end('swapped'); } else res.end('?'); }).listen(5178, '127.0.0.1');
 console.log('rig up');
