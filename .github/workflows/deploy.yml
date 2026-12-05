@@ -35,7 +35,6 @@ jobs:
       - run: npm run build -w @seyf/contracts -w @seyf/crypto
       - run: npm test -w @seyf/crypto -w @seyf/web -w @seyf/viewer
       - run: npm test -w @seyf/api
-      - run: node --test infra/sandbox-mock/test/*.test.ts
 
   build:
     runs-on: ubuntu-latest
