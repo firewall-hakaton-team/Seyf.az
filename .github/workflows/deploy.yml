@@ -1,0 +1,61 @@
+# Test, build and deploy main to the server. The server side is infra/deploy/receive.sh, the forced
+# command of the deploy key; it starts the new release, waits for health checks and rolls back on failure.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', 'README.md', 'landing/**', '**/*.md']
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build -w @seyf/contracts -w @seyf/crypto
+      - run: npm test -w @seyf/crypto -w @seyf/web -w @seyf/viewer
+      - run: npm test -w @seyf/api
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build images
+        env:
+          SEYF_DOMAIN: ${{ vars.SEYF_DOMAIN }}
+        run: |
+          test -n "$SEYF_DOMAIN"
+          docker build -f apps/api/Dockerfile -t seyf/api:local .
+          docker build -f infra/caddy/Dockerfile --build-arg SEYF_DOMAIN="$SEYF_DOMAIN" -t seyf/caddy:local .
+          docker build -t seyf/keycloak:26.8.2-local infra/keycloak
+      - name: Bundle
+        run: |
+          mkdir bundle
+          docker save -o bundle/images.tar seyf/api:local seyf/caddy:local seyf/keycloak:26.8.2-local
+          git archive --format=tar -o bundle/files.tar HEAD compose.yaml infra
+          tar -czf bundle.tgz -C bundle images.tar files.tar
+          ls -lh bundle.tgz
+      - name: Ship
+        env:
+          KEY: ${{ secrets.SEYF_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SEYF_KNOWN_HOSTS }}
+          TARGET: ${{ secrets.SEYF_DEPLOY_TARGET }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes "$TARGET" < bundle.tgz

@@ -1,0 +1,46 @@
+# Server overlay: docker compose -f compose.yaml -f infra/deploy/compose.prod.yaml up -d
+#
+# Seyf shares a small host with other services. Its edge Caddy publishes no ports: the host's front
+# proxy (on the external network "front") terminates TLS and forwards the five Seyf hostnames to
+# seyf-edge:80. Every container has a memory cap and the highest oom_score_adj, so under memory
+# pressure the kernel stops Seyf before anything else on the host.
+x-cap: &cap
+  oom_score_adj: 1000
+
+services:
+  postgres:
+    <<: *cap
+    mem_limit: 256m
+  keycloak:
+    <<: *cap
+    mem_limit: 768m
+    environment:
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=55 -XX:+UseSerialGC"
+  store:
+    <<: *cap
+    mem_limit: 192m
+  mail:
+    <<: *cap
+    mem_limit: 64m
+  api-migrate:
+    <<: *cap
+    mem_limit: 256m
+  api:
+    <<: *cap
+    mem_limit: 256m
+  caddy:
+    <<: *cap
+    mem_limit: 128m
+    ports: !reset []
+    environment:
+      SEYF_SCHEME: http://
+      SEYF_TLS: proxy
+    networks:
+      internal: {}
+      front:
+        aliases: [seyf-edge]
+
+networks:
+  front:
+    external: true
+    name: ${SEYF_FRONT_NETWORK:?set SEYF_FRONT_NETWORK in .env}

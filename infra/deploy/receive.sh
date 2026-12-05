@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Runs on the server as the forced command of the CI deploy key (authorized_keys command="...").
+# stdin: a gzipped tar with images.tar (docker save of the three Seyf images) and files.tar
+# (compose files and infra/ from the commit). Loads the images, unpacks a new release, starts it,
+# waits for every service to be healthy, and rolls back to the previous release if it is not.
+set -euo pipefail
+BASE=/opt/seyf
+REL="$(date -u +%Y%m%d%H%M%S)"
+DIR="$BASE/releases/$REL"
+log() { echo "[seyf-deploy] $*"; }
+
+mkdir -p "$DIR"
+trap 'rm -rf "$DIR"' ERR
+tar -xz -C "$DIR"
+IMAGES="seyf/api seyf/caddy seyf/keycloak"
+tagof() { case "$1" in seyf/keycloak) echo 26.8.2-local ;; *) echo local ;; esac; }
+docker load -i "$DIR/images.tar" | sed 's/^/  /'
+rm -f "$DIR/images.tar"
+# Keep each release's images under its own tag, so a rollback starts the old code, not the new.
+for i in $IMAGES; do docker tag "$i:$(tagof "$i")" "$i:rel-$REL"; done
+use_release() { for i in $IMAGES; do docker tag "$i:rel-$1" "$i:$(tagof "$i")"; done; }
+tar -xf "$DIR/files.tar" -C "$DIR" && rm -f "$DIR/files.tar"
+ln -sf "$BASE/shared/.env" "$DIR/.env"
+
+DOMAIN="$(grep -E '^SEYF_DOMAIN=' "$BASE/shared/.env" | cut -d= -f2-)"
+# The realm file is imported on first start only; render its app URL for this domain.
+sed -i "s#https://seyf.localhost#https://${DOMAIN}#g" "$DIR/infra/keycloak/realm-seyf.json"
+
+PREV="$(readlink -f "$BASE/current" 2>/dev/null || true)"
+up() { (cd "$1" && docker compose -f compose.yaml -f infra/deploy/compose.prod.yaml up -d --no-build --remove-orphans --wait --wait-timeout 300); }
+
+trap - ERR
+log "starting release $REL"
+if up "$DIR"; then
+  ln -sfn "$DIR" "$BASE/current"
+  if [ -f "$BASE/shared/.needs-seed" ]; then
+    (cd "$DIR" && bash infra/scripts/seed-users.sh) && rm -f "$BASE/shared/.needs-seed"
+  fi
+  log "release $REL is live"
+  for old in $(ls -1dt "$BASE"/releases/* | tail -n +6); do
+    for i in $IMAGES; do docker rmi "$i:rel-$(basename "$old")" >/dev/null 2>&1 || true; done
+    rm -rf "$old"
+  done
+  docker image prune -f >/dev/null || true
+else
+  log "release $REL failed its health checks"
+  (cd "$DIR" && docker compose -f compose.yaml -f infra/deploy/compose.prod.yaml ps -a) || true
+  if [ -n "$PREV" ] && [ -d "$PREV" ]; then
+    log "rolling back to $(basename "$PREV")"
+    use_release "$(basename "$PREV")" && up "$PREV" || true
+  fi
+  for i in $IMAGES; do docker rmi "$i:rel-$REL" >/dev/null 2>&1 || true; done
+  rm -rf "$DIR"
+  exit 1
+fi

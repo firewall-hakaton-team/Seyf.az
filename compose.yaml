@@ -1,6 +1,7 @@
 # Seyf: on-prem, browser-encrypted file exchange. One command: infra/scripts/up.sh
 #
 # Only Caddy is reachable from the host, on 127.0.0.1:443 and 127.0.0.1:80.
+# The domain is SEYF_DOMAIN in .env (default seyf.localhost); the server setup is in infra/deploy/.
 # Every secret comes from .env (written by infra/scripts/gen-env.sh); a missing
 # value stops Compose before anything starts (${VAR:?}).
 # Bucket and CORS: the API creates bucket S3_BUCKET and its CORS rule at boot
@@ -20,21 +21,21 @@ x-api-env: &api-env
   NODE_ENV: production
   PORT: "3000"
   DATABASE_URL: postgres://seyf_api:${SEYF_DB_API_PASSWORD:?run infra/scripts/gen-env.sh}@postgres:5432/seyf
-  OIDC_ISSUER: https://auth.seyf.localhost/realms/seyf
+  OIDC_ISSUER: https://auth.${SEYF_DOMAIN:-seyf.localhost}/realms/seyf
   OIDC_JWKS_URL: http://keycloak:8080/realms/seyf/protocol/openid-connect/certs
   OIDC_AUDIENCE: seyf-api
   OIDC_AZP: seyf-web
   S3_INTERNAL_ENDPOINT: http://store:9000
-  S3_PUBLIC_ENDPOINT: https://s3.seyf.localhost
+  S3_PUBLIC_ENDPOINT: https://s3.${SEYF_DOMAIN:-seyf.localhost}
   S3_BUCKET: seyf-objects
   S3_ACCESS_KEY: ${S3_ACCESS_KEY:?run infra/scripts/gen-env.sh}
   S3_SECRET_KEY: ${S3_SECRET_KEY:?run infra/scripts/gen-env.sh}
-  APP_ORIGIN: https://seyf.localhost
+  APP_ORIGIN: https://${SEYF_DOMAIN:-seyf.localhost}
   WATERMARK_KEY: ${WATERMARK_KEY:?run infra/scripts/gen-env.sh}
   # Content-free "you have a new file" mail (apps/api/src/transfers/notifications.ts).
   # Local demo: the Mailpit catcher below. Production: the organisation's SMTP relay.
   SMTP_URL: smtp://mail:1025
-  MAIL_FROM: Seyf <no-reply@seyf.localhost>
+  MAIL_FROM: Seyf <no-reply@${SEYF_DOMAIN:-seyf.localhost}>
 
 x-api-build: &api-build
   context: .
@@ -79,7 +80,7 @@ services:
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: ${KC_DB_PASSWORD:?run infra/scripts/gen-env.sh}
-      KC_HOSTNAME: https://auth.seyf.localhost
+      KC_HOSTNAME: https://auth.${SEYF_DOMAIN:-seyf.localhost}
       KC_HTTP_ENABLED: "true"
       KC_HTTP_PORT: "8080"
       KC_PROXY_HEADERS: xforwarded
@@ -194,7 +195,14 @@ services:
     build:
       context: .
       dockerfile: infra/caddy/Dockerfile
+      args:
+        SEYF_DOMAIN: ${SEYF_DOMAIN:-seyf.localhost}
     image: seyf/caddy:local
+    environment:
+      SEYF_DOMAIN: ${SEYF_DOMAIN:-seyf.localhost}
+      # Behind another TLS proxy (infra/deploy/): SEYF_SCHEME=http:// and SEYF_TLS=proxy
+      SEYF_SCHEME: ${SEYF_SCHEME:-}
+      SEYF_TLS: ${SEYF_TLS:-internal}
     # Non-root Caddy binds 80/443 through this per-container sysctl; no capabilities.
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "0"
