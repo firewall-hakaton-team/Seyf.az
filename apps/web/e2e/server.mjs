@@ -27,7 +27,17 @@ const USERS = {
   '7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071': { email: 'rauf@seyf.local', displayName: 'Rauf Əliyev', roles: [] },
   '8b3e4d5c-6f70-4b81-8c92-bd4e5f607182': { email: 'kamran@seyf.local', displayName: 'Kamran Hüseynov', roles: [] },
 };
-const anchors = []; const keys = new Map(); const transfers = new Map(); const objects = new Map(); const audit = []; const wm = new Map();
+const anchors = []; const keys = new Map();
+/* key transparency log (#27): same hashing and signing as the API */
+const ktKey = crypto.generateKeyPairSync('ed25519'); const ktPub = Buffer.from(ktKey.publicKey.export({ format: 'jwk' }).x, 'base64url').toString('base64');
+const kt = [];
+const jcs = (v) => v === null || typeof v !== 'object' ? JSON.stringify(v) : `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${jcs(v[k])}`).join(',')}}`;
+function ktAppend(userId, kind, keyRecordB64) {
+  const prev = kt.length ? Buffer.from(kt[kt.length - 1].hash, 'base64') : Buffer.alloc(32);
+  const e = { seq: kt.length + 1, ts: new Date().toISOString(), userId, kind, krHash: keyRecordB64 ? crypto.createHash('sha256').update(Buffer.from(keyRecordB64, 'base64')).digest('base64') : null };
+  const hash = crypto.createHash('sha256').update('seyf-transparency-v1\n').update(prev).update(jcs(e)).digest();
+  kt.push({ ...e, prevHash: prev.toString('base64'), hash: hash.toString('base64'), sig: crypto.sign(null, hash, ktKey.privateKey).toString('base64') });
+} const transfers = new Map(); const objects = new Map(); const audit = []; const wm = new Map();
 const LABEL_RULES = { public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false, acceptsNotScanned: false }, internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false, acceptsNotScanned: false }, confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true, acceptsNotScanned: true }, 'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true, acceptsNotScanned: true } };
 export const log = [];
 let force401 = false; let oidcUser = '6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60'; const codes = new Map(); export const authHits = [];
@@ -55,7 +65,7 @@ async function api(req, res) {
   log.push(`${m} ${p}`);
   let r;
   if (m === 'GET' && p === '/me') return send(200, { userId: me, ...USERS[me], hasKeys: keys.has(me) });
-  if (m === 'POST' && p === '/keys') { if (keys.has(me)) return send(409, { error: 'CONFLICT' }); keys.set(me, await body(req)); append(me, 'KEY_REGISTERED', { userId: me }); return send(201, { userId: me }); }
+  if (m === 'POST' && p === '/keys') { if (keys.has(me)) return send(409, { error: 'CONFLICT' }); keys.set(me, await body(req)); ktAppend(me, 'REGISTERED', keys.get(me).keyRecord); append(me, 'KEY_REGISTERED', { userId: me }); return send(201, { userId: me }); }
   if (m === 'GET' && p === '/keys/me') return keys.has(me) ? send(200, keys.get(me)) : send(404, { error: 'NOT_FOUND' });
   if (m === 'GET' && p === '/users') { const q = (u.searchParams.get('search') ?? '').toLowerCase(); if (q.length < 3) return send(400, { error: 'VALIDATION' }); return send(200, [...keys.keys()].filter((id) => USERS[id].email.includes(q) || USERS[id].displayName.toLowerCase().includes(q)).map(pub)); }
   if (m === 'GET' && (r = /^\/users\/([^/]+)\/key$/.exec(p))) return keys.has(r[1]) ? send(200, pub(r[1])) : send(404, { error: 'NOT_FOUND' });
@@ -91,6 +101,7 @@ async function api(req, res) {
     if (m === 'DELETE' && (r = /^\/recipients\/([^/]+)$/.exec(sub))) { const x = t.recipients.find((y) => y.userId === r[1]); if (t.owner !== me || !x) return send(404, { error: 'NOT_FOUND' }); x.revokedAt = new Date().toISOString(); append(me, 'RECIPIENT_REVOKED', { transferId: id, userId: r[1] }); return send(204); }
   }
   if (m === 'GET' && p === '/audit') { const before = Number(u.searchParams.get('beforeSeq') ?? Infinity); const lim = Number(u.searchParams.get('limit') ?? 50); const ev = audit.filter((e) => e.seq < before).reverse().slice(0, lim).map(({ hashRaw, ...e }) => e); const people = {}; for (const e of ev) for (const id of [e.actor, e.detail?.userId, e.detail?.recipientId]) if (id && USERS[id]) people[id] = { email: USERS[id].email, displayName: USERS[id].displayName }; return send(200, { events: ev, head: { seq: head.seq, hash: head.hash }, people }); }
+  if (m === 'GET' && p === '/transparency') { const after = Number(u.searchParams.get('after') ?? 0); const last = kt[kt.length - 1]; return send(200, { publicKey: ktPub, entries: kt.filter((e) => e.seq > after).slice(0, 1000), head: last ? { seq: last.seq, hash: last.hash } : null }); }
   if (p === '/audit/anchors' && (m === 'GET' || m === 'POST')) {
     if (m === 'POST' && !anchors.some((x) => x.seq === head.seq)) anchors.push({ seq: head.seq, hash: head.hash, at: new Date().toISOString() });
     const out = anchors.map((x) => { const e = audit[x.seq - 1]; return { ...x, status: !e ? 'missing' : e.hash === x.hash ? 'match' : 'mismatch' }; }).sort((x, y) => y.seq - x.seq);
@@ -152,5 +163,5 @@ http.createServer(async (req, res) => { if (req.url === '/log') { res.end(JSON.s
   else if (req.url === '/force-401') { force401 = true; res.end('ok'); }
   else if (req.url === '/auth-hits') { res.end(JSON.stringify(authHits)); }
   else if (req.url === '/wm') { res.end(JSON.stringify([...wm.keys()])); }
-  else if (req.url.startsWith('/swap-key/')) { const id = req.url.split('/')[2]; const c = await import('@seyf/crypto'); await c.ready(); const g = c.generateIdentity(id); const k = keys.get(id); keys.set(id, { ...k, keyRecord: c.toB64(g.keyRecord), krSig: c.toB64(g.krSig) }); res.end('swapped'); } else res.end('?'); }).listen(5178, '127.0.0.1');
+  else if (req.url.startsWith('/swap-key/')) { const id = req.url.split('/')[2]; const c = await import('@seyf/crypto'); await c.ready(); const g = c.generateIdentity(id); const k = keys.get(id); keys.set(id, { ...k, keyRecord: c.toB64(g.keyRecord), krSig: c.toB64(g.krSig) }); if (!req.url.includes('unlogged')) ktAppend(id, 'REGISTERED', c.toB64(g.keyRecord)); res.end('swapped'); } else res.end('?'); }).listen(5178, '127.0.0.1');
 console.log('rig up');

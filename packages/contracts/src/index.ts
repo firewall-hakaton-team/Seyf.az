@@ -387,6 +387,28 @@ export interface AuditVerifyResponse {
 }
 
 /**
+ * Key transparency log (#27). GET /api/transparency?after=&limit= (any signed-in user).
+ * hash_n = SHA-256("seyf-transparency-v1\n" ‖ prev_hash_n ‖ JCS({seq, ts, userId, kind, krHash}));
+ * sig = Ed25519(server log key, hash_n). krHash is SHA-256 of the 106-byte key record (b64), null for RESET.
+ */
+export interface TransparencyEntry {
+  seq: number;
+  ts: string;
+  userId: string;
+  kind: 'REGISTERED' | 'RESET';
+  krHash: string | null;
+  prevHash: string;
+  hash: string;
+  sig: string;
+}
+export interface TransparencyResponse {
+  /** the server's log key (b64, 32); clients pin it on first sync */
+  publicKey: string;
+  entries: TransparencyEntry[];
+  head: { seq: number; hash: string } | null;
+}
+
+/**
  * External anchors of the audit chain head: write-once copies outside the database (a separate
  * bucket, optionally a mail to the compliance mailbox). A chain rebuilt after an anchor no longer
  * matches it. GET /api/audit/anchors lists them with their status; POST anchors the current head.

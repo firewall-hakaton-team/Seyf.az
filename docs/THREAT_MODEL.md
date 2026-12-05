@@ -13,7 +13,7 @@ Scope: Seyf as deployed by `compose.yaml` on one organisation's own host, with t
 | Ciphertext, sealed keys, signed manifests | Object store (RustFS) and PostgreSQL |
 | Metadata: who sent to whom, when, size, label, opens | PostgreSQL (the server must know this to enforce access) |
 | Audit history | PostgreSQL `audit_event`, append-only, hash-chained |
-| Service secrets (DB passwords, S3 keys, watermark key) | `.env` on the host, generated, mode 600; never in the repository |
+| Service secrets (DB passwords, S3 keys, watermark key, transparency signing key) | `.env` on the host, generated, mode 600; never in the repository |
 
 ## 2. Actors
 
@@ -44,6 +44,7 @@ Browser (trusted for plaintext) ──TLS──► Caddy ──► API ──►
 |---|---|---|---|
 | **S1** | Call the API as someone else | Every route behind one global guard verifying the Keycloak JWT (issuer, audience, `azp`, signature via JWKS); deny by default | `apps/api/src/identity/auth.guard.ts`; route-walk test: every non-public route → 401 |
 | S2 | Server swaps a recipient's public key to read the file | Key records signed by the owner; fingerprints over user id + both keys; contacts pinned in the browser; a changed key blocks sending until acknowledged | crypto-spec §1, §6; `packages/crypto` tests |
+| S2b | Server hands out a fake key at first contact, before any pin exists | Key transparency log: every registration and reset is appended, hash-chained and signed by the server; browsers verify the chain against the log key they pinned and accept a directory key only if it is the newest logged key for that user. A key swapped in the database without an entry is refused; a forged entry for a user shows up in that user's own key history and blocks their device | `transparency.service.ts`; `transparency.test.ts`; `apps/web/src/lib/transparency.ts`; `tools/transparency/verify.mjs` (offline check) |
 | S3 | Forged transfer "from" a colleague | Sender signs the manifest; recipient verifies against the pinned sender key before decrypting (step 1 of 9) | crypto-spec §7–8 |
 | **T1** | Modify ciphertext, truncate or swap objects | Ciphertext hash and length in the signed manifest; secretstream with final-tag check; key commitment | crypto-spec §4, §8; crypto tests for truncation and appended bytes |
 | T2 | Swap one recipient's sealed key for another's | Transfer id and recipient id sealed inside the key box and checked on open | crypto-spec §6; open tests |
@@ -73,6 +74,7 @@ Browser (trusted for plaintext) ──TLS──► Caddy ──► API ──►
 4. **The policy check runs on the sender's device** and can be bypassed by a malicious sender. It prevents accidents; the verdict and any override are audited.
 5. **Audit limits:** the operator controls the clock; omitted events cannot be detected; deleting the tail or rebuilding the chain is detected only by heads held outside the database (client anchors and external anchors). On one Compose host the DB admin and API admin are the same person, and the demo anchor bucket sits in the same store. In production, point `S3_ANCHOR_BUCKET` at a bucket with object lock (compliance mode) under credentials the database operator does not hold, keep `AUDIT_ANCHOR_MAIL_TO` on a mailbox outside the operator's control, or add an RFC 3161 timestamp authority.
 6. **Restoring a database backup** brings consumed one-time opens back.
+7. **Key transparency is single-log:** a server that shows different users different logs (a split view) is caught only when devices compare heads. The audit anchors can carry the log head too; gossip between clients is not built.
 7. **Lost recovery code and lost device** means the user's files cannot be recovered. By design; an admin can only reset keys, not read files.
 8. **Key verification is first-contact trust** unless users compare fingerprints out of band.
 

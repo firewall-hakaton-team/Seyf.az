@@ -9,6 +9,7 @@ import { api, ApiError, setAuditHeadObserver } from './lib/api';
 import { completeSignIn, session, signIn, signOut, type Session } from './lib/auth';
 import { Ctx, type AnchorState, type AppCtx } from './lib/context';
 import { UserDb, type AuditHeadMemo } from './lib/db';
+import { isLoggedKey, TransparencyError } from './lib/transparency';
 import { navigate, parseRoute, useRoute } from './lib/router';
 import { useTheme } from './lib/theme';
 import { dropKeys, holdKeys, ownFingerprint, unlock } from './lib/vault';
@@ -116,6 +117,21 @@ export function App() {
       const server = await api.myKeys();
       const r = await unlock(db, me.userId, server);
       if (r.ok) {
+        // Key transparency (#27): the newest logged key for me must be the one this device holds.
+        let ownLogged = true;
+        try {
+          ownLogged = await isLoggedKey(db, me.userId, server.keyRecord);
+        } catch (e) {
+          if (e instanceof TransparencyError) {
+            setPhase({ k: 'mismatch', base, detail: e.message });
+            return;
+          }
+          throw e;
+        }
+        if (!ownLogged) {
+          setPhase({ k: 'mismatch', base, detail: 'The key transparency log shows a key for you that this device did not create.' });
+          return;
+        }
         holdKeys(r.keys);
         setPhase({ k: 'ready', base, keys: r.keys });
         const route = parseRoute(location.pathname).name;

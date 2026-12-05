@@ -16,6 +16,8 @@ export interface AppConfig {
   };
   appOrigin: string;
   watermarkKey: Buffer;
+  /** Ed25519 seed (32 bytes) that signs key transparency log entries. */
+  transparencyKey: Buffer;
   /** Sweep interval in ms; 0 disables the timer (tests call the sweep directly). */
   sweepIntervalMs: number;
   /** Ciphertext bytes one user may hold in live (not deleted) transfers; reserved at create time. */
@@ -115,11 +117,17 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     },
     appOrigin: url(env, 'APP_ORIGIN', ['http:', 'https:']),
     watermarkKey: decodeWatermarkKey(req(env, 'WATERMARK_KEY')),
+    transparencyKey: decodeSeed(req(env, 'TRANSPARENCY_SIGNING_KEY')),
     sweepIntervalMs: 60_000,
     userQuotaBytes: positiveInt(env, 'USER_QUOTA_BYTES', DEFAULT_USER_QUOTA_BYTES),
     smtp: smtpConfig(env),
     anchor: anchorConfig(env),
   };
+}
+
+function decodeSeed(v: string): Buffer {
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(v)) throw new ConfigError('TRANSPARENCY_SIGNING_KEY must be 32 bytes of standard base64');
+  return Buffer.from(v, 'base64');
 }
 
 function anchorConfig(env: NodeJS.ProcessEnv): AppConfig['anchor'] {

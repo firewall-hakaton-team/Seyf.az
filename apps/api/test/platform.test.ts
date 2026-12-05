@@ -20,6 +20,7 @@ const env = (): NodeJS.ProcessEnv => ({
   S3_SECRET_KEY: 'seyf-secret-key-0123456789',
   APP_ORIGIN: 'https://seyf.localhost',
   WATERMARK_KEY: randomBytes(32).toString('base64'),
+  TRANSPARENCY_SIGNING_KEY: randomBytes(32).toString('base64'),
   NODE_ENV: 'production',
 });
 

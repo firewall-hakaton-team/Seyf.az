@@ -88,6 +88,7 @@ describe('notification message and config', () => {
     S3_SECRET_KEY: 'secret-key-long',
     APP_ORIGIN: 'https://seyf.localhost',
     WATERMARK_KEY: Buffer.alloc(32, 1).toString('base64'),
+    TRANSPARENCY_SIGNING_KEY: Buffer.alloc(32, 2).toString('base64'),
   };
 
   it('SMTP is off without SMTP_URL, on with smtp:// or smtps://', () => {

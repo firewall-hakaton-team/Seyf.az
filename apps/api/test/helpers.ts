@@ -59,6 +59,8 @@ export function testConfig(): AppConfig {
     },
     appOrigin: 'https://seyf.test',
     watermarkKey: randomBytes(32),
+    // One key for every test app: test files share the database, so the log spans them.
+    transparencyKey: Buffer.alloc(32, 7),
     sweepIntervalMs: 0,
     userQuotaBytes: 2 * 1024 * 1024 * 1024,
     smtp: null,
@@ -250,6 +252,7 @@ export async function sendTransfer(ctx: TestCtx, sender: TestUser, recipients: T
 const TABLES = [
   'app_user',
   'user_key',
+  'key_transparency',
   'transfer',
   'recipient',
   'audit_event',

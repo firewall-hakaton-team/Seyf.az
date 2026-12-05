@@ -32,6 +32,7 @@ x-api-env: &api-env
   S3_SECRET_KEY: ${S3_SECRET_KEY:?run infra/scripts/gen-env.sh}
   APP_ORIGIN: https://${SEYF_DOMAIN:-seyf.localhost}
   WATERMARK_KEY: ${WATERMARK_KEY:?run infra/scripts/gen-env.sh}
+  TRANSPARENCY_SIGNING_KEY: ${TRANSPARENCY_SIGNING_KEY:?run infra/scripts/gen-env.sh --add-missing}
   # Content-free "you have a new file" mail (apps/api/src/transfers/notifications.ts).
   # Local demo: the Mailpit catcher below. Production: the organisation's SMTP relay.
   SMTP_URL: smtp://mail:1025

@@ -3,6 +3,7 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AdminModule } from './admin/admin.module.js';
 import { AuditHeadInterceptor } from './audit/audit-head.interceptor.js';
+import { TransparencyModule } from './transparency/transparency.module.js';
 import { AuditModule } from './audit/audit.module.js';
 import { AuthGuard } from './identity/auth.guard.js';
 import { IdentityModule } from './identity/identity.module.js';
@@ -20,6 +21,7 @@ import { UsersModule } from './users/users.module.js';
     PlatformModule,
     ThrottlerModule.forRoot({ throttlers: [{ name: 'default', ttl: 60_000, limit: 600 }], setHeaders: false }),
     AuditModule,
+    TransparencyModule,
     IdentityModule,
     SystemModule,
     UsersModule,

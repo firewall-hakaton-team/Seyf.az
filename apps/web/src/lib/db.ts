@@ -79,6 +79,16 @@ function req<T>(r: IDBRequest<T>): Promise<T> {
   });
 }
 
+/** Verified state of the key transparency log on this device (#27). */
+export interface TransparencyCheckpoint {
+  /** the server's log key, pinned on the first sync */
+  publicKey: string;
+  seq: number;
+  hash: string;
+  /** newest logged key-record hash per user; null after a reset */
+  latest: Record<string, string | null>;
+}
+
 export class UserDb {
   private constructor(
     private readonly db: IDBDatabase,
@@ -161,6 +171,14 @@ export class UserDb {
   }
   setAuditHead(h: AuditHeadMemo): Promise<void> {
     return this.put('meta', h, 'auditHead');
+  }
+
+  /* key transparency checkpoint */
+  getTransparency(): Promise<TransparencyCheckpoint | undefined> {
+    return this.get<TransparencyCheckpoint>('meta', 'transparency');
+  }
+  setTransparency(c: TransparencyCheckpoint): Promise<void> {
+    return this.put('meta', c, 'transparency');
   }
 
   /* sent notes */

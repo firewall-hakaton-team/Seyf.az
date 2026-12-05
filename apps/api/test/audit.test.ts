@@ -128,6 +128,7 @@ describe('audit chain (A15)', () => {
       recipient: 'INSERT,SELECT,UPDATE',
       transfer: 'INSERT,SELECT,UPDATE',
       user_key: 'DELETE,INSERT,SELECT,UPDATE',
+      key_transparency: 'INSERT,SELECT',
       watermark_code: 'INSERT,SELECT',
     });
   });

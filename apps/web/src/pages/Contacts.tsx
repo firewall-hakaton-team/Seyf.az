@@ -6,6 +6,10 @@ import { useApp } from '../lib/context';
 import type { ContactPin, KeyLogEntry } from '../lib/db';
 import { formatDateTime } from '../lib/format';
 import { setVerified } from '../lib/trust';
+import type { TransparencyEntry } from '@seyf/contracts';
+import { fromB64, sha256, toB64 } from '@seyf/crypto';
+import { api } from '../lib/api';
+import { historyOf } from '../lib/transparency';
 
 const LOG_TEXT: Record<KeyLogEntry['kind'], string> = {
   'first-contact': 'First contact, key pinned',
@@ -28,6 +32,13 @@ export function ContactsPage() {
   }, [db]);
   useEffect(load, [load]);
 
+  const [history, setHistory] = useState<TransparencyEntry[] | null>(null);
+  const [ownHash, setOwnHash] = useState<string | null>(null);
+  useEffect(() => {
+    void historyOf(me.userId).then(setHistory, () => setHistory([]));
+    void api.myKeys().then(async (k) => setOwnHash(toB64(await sha256(fromB64(k.keyRecord)))), () => setOwnHash(null));
+  }, [me.userId]);
+
   const unmark = async (c: ContactPin) => {
     await setVerified(db, c, false);
     load();
@@ -49,6 +60,46 @@ export function ContactsPage() {
             </div>
             <Fingerprint value={ownFp} size="lg" />
             <div className="muted small">{me.email}</div>
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h3>Your key in the transparency log</h3>
+            <span className="muted small">Signed by the server, checked on this device</span>
+          </div>
+          <div className="card-body">
+            {history === null ? (
+              <p className="muted small">Loading…</p>
+            ) : history.length === 0 ? (
+              <p className="muted small">No entries.</p>
+            ) : (
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>When</th>
+                    <th>Entry</th>
+                    <th>What</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.map((e) => (
+                    <tr key={e.seq}>
+                      <td className="nowrap muted">{formatDateTime(e.ts)}</td>
+                      <td className="num">#{e.seq}</td>
+                      <td>
+                        {e.kind === 'RESET'
+                          ? 'Keys reset by an administrator'
+                          : e.krHash === ownHash
+                            ? 'Keys registered (the ones on this device)'
+                            : 'Keys registered on another device'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <p className="muted small mt-12">If you see a registration you did not make, tell your security team.</p>
           </div>
         </section>
 

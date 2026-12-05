@@ -738,3 +738,4 @@ export function peekManifestSender(manifestBytes: Bytes): { id: string; ed_pk: s
 }
 
 export * from './drive.js';
+export * from './transparency.js';

@@ -35,6 +35,7 @@ const CONTRACT_ROUTES = [
   'GET /api/audit/head',
   'GET /api/audit/anchors',
   'POST /api/audit/anchors',
+  'GET /api/transparency',
   'GET /api/watermark/:code',
   'POST /api/storage',
   'GET /api/storage',

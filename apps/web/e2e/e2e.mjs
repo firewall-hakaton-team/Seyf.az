@@ -164,6 +164,18 @@ try {
   const log = JSON.parse(await (await fetch(`${HOOK}/log`)).text());
   ok('tampered ciphertext → step 6 fails, no plaintext, event reported', log.some((l) => l === `POST /transfers/${s4.id}/events`));
 
+  /* 7b. Key transparency (#27): the server hands out a key for a NEW contact that is not in the log */
+  const KAMRAN = { sub: '8b3e4d5c-6f70-4b81-8c92-bd4e5f607182', email: 'kamran@seyf.local', name: 'Kamran Hüseynov', roles: [], accessToken: 'harness:8b3e4d5c-6f70-4b81-8c92-bd4e5f607182' };
+  const K = await ctxFor(browser, KAMRAN, 'kamran');
+  await onboard(K.page, 'kamran');
+  await fetch(`${HOOK}/swap-key/${KAMRAN.sub}/unlogged`);
+  await L.page.goto(APP + '/send');
+  await L.page.getByLabel('Search recipients').fill('kamran');
+  await L.page.locator('.result', { hasText: 'kamran@seyf.local' }).click();
+  await L.page.getByText(/not in the key transparency log/).waitFor();
+  await shot(L.page, 'leyla-05b-unlogged-key-refused');
+  ok('first contact with a key missing from the transparency log is refused', (await L.page.locator('.recipient-card').count()) === 0);
+
   /* 8. Key substitution: server swaps Rauf's key → Leyla is blocked */
   await fetch(`${HOOK}/swap-key/${RAUF.sub}`);
   await L.page.goto(APP + '/send');

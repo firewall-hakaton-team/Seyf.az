@@ -1,3 +1,4 @@
+import { TransparencyService } from '../transparency/transparency.service.js';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type {
   AdminDeleteTransferResponse,
@@ -25,6 +26,7 @@ export class AdminService {
   constructor(
     private readonly db: Db,
     private readonly audit: AuditService,
+    private readonly transparency: TransparencyService,
     private readonly store: ObjectStore,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
@@ -35,6 +37,7 @@ export class AdminService {
     const ok = await this.db.tx(async (c) => {
       const d = await c.query('DELETE FROM user_key WHERE user_id = $1 RETURNING user_id', [userId]);
       if (d.rowCount !== 1) return false;
+      await this.transparency.append(c, userId, 'RESET', null);
       const n = await c.query('UPDATE recipient SET sealed_key = NULL WHERE user_id = $1 AND sealed_key IS NOT NULL', [
         userId,
       ]);

@@ -10,6 +10,7 @@ import type { PublicKeyRecord } from '@seyf/contracts';
 import { fingerprint, formatFingerprint, fromB64, verifyKeyRecord } from '@seyf/crypto';
 import { equalBytes } from './bytes';
 import type { ContactPin, UserDb } from './db';
+import { isLoggedKey, TransparencyError } from './transparency';
 
 export type TrustState = 'verified' | 'pinned' | 'first-contact' | 'changed';
 
@@ -28,7 +29,7 @@ export interface CheckedContact {
 
 export class TrustError extends Error {
   constructor(
-    readonly code: 'BAD_KEY_RECORD' | 'WRONG_USER',
+    readonly code: 'BAD_KEY_RECORD' | 'WRONG_USER' | 'NOT_LOGGED' | 'LOG_INVALID',
     message: string,
   ) {
     super(message);
@@ -45,6 +46,15 @@ export async function checkContact(db: UserDb, rec: PublicKeyRecord, expectedUse
   } catch {
     throw new TrustError('BAD_KEY_RECORD', 'The key record from the directory failed signature verification.');
   }
+  // Key transparency (#27): the key must be the newest one in the signed log, even at first contact.
+  let logged: boolean;
+  try {
+    logged = await isLoggedKey(db, expectedUserId, rec.keyRecord);
+  } catch (e) {
+    if (e instanceof TransparencyError) throw new TrustError('LOG_INVALID', e.message);
+    throw e;
+  }
+  if (!logged) throw new TrustError('NOT_LOGGED', 'This key is not in the key transparency log, so the server may be substituting it.');
   const fp = fingerprint(expectedUserId, parsed.edPk, parsed.xPk);
   const fpText = formatFingerprint(fp);
   const pin = (await db.getContact(expectedUserId)) ?? null;
