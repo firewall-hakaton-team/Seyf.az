@@ -22,7 +22,7 @@
       <Setter Property="Background" Value="{StaticResource AccentSoft}" />
     </Style>
     <Style Selector="ListBox#Files ListBoxItem StackPanel.rowactions"><Setter Property="Opacity" Value="0" /></Style>
-    <Style Selector="ListBox#Files ListBoxItem:pointerover StackPanel.rowactions, ListBox#Files ListBoxItem:selected StackPanel.rowactions"><Setter Property="Opacity" Value="1" /></Style>
+    <Style Selector="ListBox#Files ListBoxItem:pointerover StackPanel.rowactions, ListBox#Files ListBoxItem:selected StackPanel.rowactions, ListBox#Files ListBoxItem:focus-within StackPanel.rowactions"><Setter Property="Opacity" Value="1" /></Style>
 
     <!-- Sidebar nav (skin.css :160-230) -->
     <Style Selector="Button.nav">
@@ -332,7 +332,7 @@
               </ListBox.ContextFlyout>
               <ListBox.ItemTemplate>
                 <DataTemplate x:DataType="vm:FileItem">
-                  <Border BorderBrush="#733A3A3F" BorderThickness="0,0,0,1" Padding="18,0" Height="56" Background="Transparent">
+                  <Border BorderBrush="#733A3A3F" BorderThickness="0,0,0,1" Padding="18,0" Height="56" Background="Transparent" AutomationProperties.Name="{Binding A11yText}">
                     <Grid ColumnDefinitions="*,110,160,170,124">
                       <StackPanel Orientation="Horizontal" Spacing="14">
                         <v:Icon Data="{Binding Kind, Converter={x:Static v:Conv.KindIcon}}" Foreground="{Binding Kind, Converter={x:Static v:Conv.KindBrush}}" Width="20" Height="20" />
@@ -343,15 +343,15 @@
                       <TextBlock Grid.Column="2" Text="{Binding TypeText}" Classes="muted" FontSize="13" VerticalAlignment="Center" />
                       <TextBlock Grid.Column="3" Text="{Binding ModifiedText}" Classes="muted" FontSize="13" VerticalAlignment="Center" />
                       <StackPanel Grid.Column="4" Classes="rowactions" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Button Classes="icon" ToolTip.Tip="Download a decrypted copy" IsVisible="{Binding !IsDir}"
+                        <Button Classes="icon" ToolTip.Tip="Download a decrypted copy" AutomationProperties.Name="{Binding Name, StringFormat='Download {0}'}" IsVisible="{Binding !IsDir}"
                                 Command="{Binding $parent[ListBox].((vm:DriveViewModel)DataContext).DownloadCommand}" CommandParameter="{Binding}">
                           <v:Icon Data="{StaticResource I.Download}" />
                         </Button>
-                        <Button Classes="icon" ToolTip.Tip="Rename"
+                        <Button Classes="icon" ToolTip.Tip="Rename" AutomationProperties.Name="{Binding Name, StringFormat='Rename {0}'}"
                                 Command="{Binding $parent[ListBox].((vm:DriveViewModel)DataContext).RenameCommand}" CommandParameter="{Binding}">
                           <v:Icon Data="{StaticResource I.Pencil}" />
                         </Button>
-                        <Button Classes="icon danger" ToolTip.Tip="Delete"
+                        <Button Classes="icon danger" ToolTip.Tip="Delete" AutomationProperties.Name="{Binding Name, StringFormat='Delete {0}'}"
                                 Command="{Binding $parent[ListBox].((vm:DriveViewModel)DataContext).DeleteCommand}" CommandParameter="{Binding}">
                           <v:Icon Data="{StaticResource I.Trash}" />
                         </Button>

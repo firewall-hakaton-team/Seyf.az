@@ -167,6 +167,21 @@
       <Setter Property="Foreground" Value="White" />
     </Style>
     <Style Selector="Button:disabled"><Setter Property="Opacity" Value="0.4" /></Style>
+    <!-- Keyboard focus: lime ring (web :focus-visible) instead of Fluent's black/white rectangle -->
+    <Style Selector="Button, ToggleSwitch, CheckBox, ComboBox, NumericUpDown">
+      <Setter Property="FocusAdorner">
+        <FocusAdornerTemplate>
+          <Border BorderBrush="{StaticResource Accent}" BorderThickness="2" CornerRadius="14" Margin="-3" />
+        </FocusAdornerTemplate>
+      </Setter>
+    </Style>
+    <Style Selector="ListBoxItem">
+      <Setter Property="FocusAdorner">
+        <FocusAdornerTemplate>
+          <Border BorderBrush="{StaticResource Accent}" BorderThickness="1.5" CornerRadius="10" Margin="2" />
+        </FocusAdornerTemplate>
+      </Setter>
+    </Style>
 
     <Style Selector="Button.primary">
       <Setter Property="Background" Value="{StaticResource Accent}" />

@@ -179,6 +179,7 @@ refresh token, deletes it from Credential Manager and overwrites and deletes `ke
 | What | Where | How |
 |---|---|---|
 | Crypto known-answer tests (sealed key, names, 4 MiB, empty and multi-chunk, wrong key, flipped byte, key export) | `apps/windows/Seyf.Core.Tests/CryptoKatTests.cs`, vectors from `tools/windows-e2e/gen-kats.mjs` | `dotnet test apps/windows/Seyf.Core.Tests` (Linux or Windows) |
+| Lock waits for transfers, forced lock cancels them before wiping, expired sign-in keeps the keys, sign-out forgets them | `apps/windows/Seyf.Windows.Tests/SessionTests.cs` | `dotnet test apps/windows/Seyf.Windows.Tests` (Linux or Windows) |
 | Volume logic against an in-memory server with the real API rules | `VolumeTests.cs`, `Seyf.Core/Api/InMemoryStorageApi.cs` | same |
 | Every screen of the app, headless, in demo mode | `apps/windows/Seyf.Screenshots` | `dotnet run --project apps/windows/Seyf.Screenshots -- <dir>` |
 | Sign-in (PKCE, loopback state) and key vault (pin, wrong user, tampered record) | `AuthTests.cs` | same |

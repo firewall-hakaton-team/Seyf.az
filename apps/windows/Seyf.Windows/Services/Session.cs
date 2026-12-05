@@ -123,6 +123,7 @@ internal sealed class Session(AppConfig cfg, IPlatform platform, IBackend backen
                 return;
             }
             _keys = keys;
+            _work.Dispose();
             _work = new CancellationTokenSource();
             Volume = new SeyfVolume(backend.Storage, keys, new VolumeOptions { ChunkCacheBytes = (long)Config.CacheMiB << 20 });
             Touch();

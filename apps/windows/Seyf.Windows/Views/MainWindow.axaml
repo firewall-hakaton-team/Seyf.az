@@ -100,7 +100,7 @@
           <v:Icon Data="{StaticResource I.Warning}" Foreground="White" Width="15" Height="15" />
         </Border>
         <TextBlock Grid.Column="1" Text="{Binding Notice}" Foreground="White" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="13" />
-        <Button Grid.Column="2" Classes="icon" Background="Transparent" Width="28" Height="28" Margin="12,0,0,0" Command="{Binding DismissNoticeCommand}" ToolTip.Tip="Dismiss">
+        <Button Grid.Column="2" Classes="icon" Background="Transparent" Width="28" Height="28" Margin="12,0,0,0" Command="{Binding DismissNoticeCommand}" ToolTip.Tip="Dismiss" AutomationProperties.Name="Dismiss message">
           <v:Icon Data="{StaticResource I.Close}" Thickness="2.5" Width="12" Height="12" />
         </Button>
       </Grid>

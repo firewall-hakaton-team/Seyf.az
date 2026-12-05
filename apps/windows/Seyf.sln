@@ -11,6 +11,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Seyf.Windows", "Seyf.Window
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Seyf.Screenshots", "Seyf.Screenshots\Seyf.Screenshots.csproj", "{B1787A3A-4568-4A61-B127-8822A568558E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Seyf.Windows.Tests", "Seyf.Windows.Tests\Seyf.Windows.Tests.csproj", "{608C918C-AA63-4121-8353-A82EA1A7F31D}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -36,5 +38,9 @@ Global
 		{B1787A3A-4568-4A61-B127-8822A568558E}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B1787A3A-4568-4A61-B127-8822A568558E}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B1787A3A-4568-4A61-B127-8822A568558E}.Release|Any CPU.Build.0 = Release|Any CPU
+		{608C918C-AA63-4121-8353-A82EA1A7F31D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{608C918C-AA63-4121-8353-A82EA1A7F31D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{608C918C-AA63-4121-8353-A82EA1A7F31D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{608C918C-AA63-4121-8353-A82EA1A7F31D}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

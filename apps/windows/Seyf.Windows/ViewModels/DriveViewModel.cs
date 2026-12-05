@@ -29,6 +29,9 @@ public sealed class FileItem(Node node, string folder)
     public string SizeText => Node.IsDir ? "—" : DriveViewModel.FormatSize(Node.Size);
     public string ModifiedText => DriveViewModel.FormatTime(Node.Modified);
     public string TypeText => Node.IsDir ? "Folder" : IsUnreadable ? "Can't be opened" : TypeOf(Node.Name);
+    /// <summary>What a screen reader announces for the row.</summary>
+    public string A11yText => Node.IsDir ? $"{Name}, folder" : $"{Name}, {TypeText}, {SizeText}, modified {ModifiedText}";
+    public override string ToString() => A11yText;
 
     private static ItemKind KindOf(string name) => Path.GetExtension(name).ToLowerInvariant() switch
     {
