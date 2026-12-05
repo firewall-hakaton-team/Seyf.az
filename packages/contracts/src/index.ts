@@ -652,6 +652,15 @@ export interface ReleasedSharesResponse {
   releasedShares: string[];
 }
 
+/* ---------------- Leak canary (crypto-spec section 16) ---------------- */
+
+/** POST /api/transfers/:id/canary — sender only, once per transfer (409 on a second call); 204.
+ *  tokenHash = base64url(SHA-256(token)), 32 bytes, no padding. The token itself never reaches the server
+ *  until a stray copy of the file fetches GET /api/canary/<token>. */
+export interface ArmCanaryRequest {
+  tokenHash: string;
+}
+
 /* ---------------- Audit ---------------- */
 
 export const AUDIT_ACTIONS = [
@@ -686,6 +695,10 @@ export const AUDIT_ACTIONS = [
   'RECOVERY_APPROVED',
   'RECOVERY_REFUSED',
   'RECOVERY_RELEASED',
+  'CANARY_ARMED',
+  'CANARY_TRIGGERED',
+  'SANDBOX_SUBMITTED',
+  'SANDBOX_RESULT',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

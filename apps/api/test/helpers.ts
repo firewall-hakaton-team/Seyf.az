@@ -277,6 +277,8 @@ const TABLES = [
   'recovery_share',
   'recovery_request',
   'recovery_approval',
+  'transfer_canary',
+  'sandbox_submission',
 ] as const;
 
 /** A digest of every row of every table: equal digests mean the database did not change. */

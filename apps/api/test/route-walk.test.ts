@@ -20,6 +20,9 @@ const PUBLIC_ALLOWLIST = new Map<string, number>([
   ['POST /api/request/:id/uploads/:transferId/complete', 400],
   ['GET /api/request/:id/email', 405],
   ['HEAD /api/request/:id/email', 405],
+  // Leak canary (crypto-spec section 16): 200 and an empty body for every token, known or not.
+  ['GET /api/canary/:token', 200],
+  ['HEAD /api/canary/:token', 200],
 ]);
 
 /** Every route the frozen contract defines (plus 405 handlers on /open and the 404 catch-all). */
@@ -63,6 +66,11 @@ const CONTRACT_ROUTES = [
   'POST /api/transfers/:id/events',
   'POST /api/transfers/:id/receipt',
   'GET /api/transfers/:id/receipts',
+  'POST /api/transfers/:id/canary',
+  'GET /api/canary/:token',
+  'HEAD /api/canary/:token',
+  'OPTIONS /api/canary/:token',
+  'PROPFIND /api/canary/:token',
   'GET /api/approvals',
   'POST /api/approvals/:id/approve',
   'POST /api/approvals/:id/reject',
