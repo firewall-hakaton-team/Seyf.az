@@ -45,7 +45,7 @@ export function createRelay(upstream: string) {
         const name = req.headers['x-filename'];
         if (typeof name === 'string') headers['x-filename'] = name;
       }
-      const r = await fetch(`${upstream}${path}`, { method: req.method, headers, body: data ?? undefined, redirect: 'error', signal: AbortSignal.timeout(30_000) });
+      const r = await fetch(`${upstream}${path}`, { method: req.method, headers, body: data ? (data as Uint8Array<ArrayBuffer>) : undefined, redirect: 'error', signal: AbortSignal.timeout(30_000) });
       send(res, r.status, await r.text());
     } catch {
       send(res, 502, '{"error":"UPSTREAM"}');
