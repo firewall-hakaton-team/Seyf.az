@@ -1,0 +1,18 @@
+# Windows Sandbox detonation (#67, docs/windows-sandbox.md). Use on a Windows host that runs
+# infra/sandbox-host/start.ps1:
+#   docker compose -f compose.yaml -f infra/sandbox-host/compose.wsb.yaml up -d --build --wait
+# seyf-api stays on its internal-only networks; the `sandbox` service becomes a relay that forwards
+# the three sandbox routes, and nothing else, to the detonator on the host.
+services:
+  sandbox:
+    command: ["node", "src/relay.ts"]
+    environment:
+      UPSTREAM: http://host.docker.internal:${SANDBOX_HOST_PORT:-8090}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      sandbox:
+        aliases: [seyf-sandbox]
+      edge: {}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]

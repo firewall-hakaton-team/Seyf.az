@@ -1,5 +1,0 @@
-{
-  "private": true,
-  "type": "module",
-  "description": "MalSpectre-compatible mock for #67. No dependencies; Node runs the TypeScript directly."
-}

@@ -12,6 +12,7 @@ import { IconAlert, IconCheck, IconClock, IconDownload, IconEye, IconFileLock, I
 import { TrustBadge } from '../components/Trust';
 import { VerifyDialog, type VerifyTarget } from '../components/VerifyDialog';
 import { ServerEye, b64Preview, bytesPreview, contentPreview, sha256Fingerprint, type EyeRow } from '../components/ServerEye';
+import { SandboxCard } from '../components/SandboxCard';
 import { ViewerFrame } from '../components/ViewerFrame';
 import { Badge, Banner, Button, Countdown, Fingerprint, LabelChip, Loading, PageHead, useNow, More } from '../components/ui';
 import { api, ApiError, downloadObject } from '../lib/api';
@@ -399,6 +400,8 @@ export function OpenPage({ transferId }: { transferId: string }) {
             onDownload={download}
             render={render}
             setChannel={setChannel}
+            transferId={transferId}
+            getBytes={() => plaintext.current[selected]}
           />
           {receipt === 'sent' ? (
             <div className="mt-16">
@@ -594,6 +597,8 @@ function ResultView({
   onDownload,
   render,
   setChannel,
+  transferId,
+  getBytes,
 }: {
   result: Result;
   selected: number;
@@ -603,6 +608,8 @@ function ResultView({
   onDownload: (i: number) => void;
   render: { s: string; pages?: number; msg?: string };
   setChannel: (c: ViewerChannel | null) => void;
+  transferId: string;
+  getBytes: () => Uint8Array | undefined;
 }) {
   const m = result.manifest;
   const s = result.sender;
@@ -732,6 +739,7 @@ function ResultView({
           Not previewed. Download only if you expected it.
         </Banner>
       ) : null}
+      <SandboxCard transferId={transferId} name={file.name} getBytes={getBytes} />
       <More label="Server's eye: what the server holds for this transfer">
         <ServerEye server={result.eye.server} local={result.eye.local} />
       </More>
