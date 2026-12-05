@@ -209,6 +209,22 @@ try {
   ok('public guest landing counts the open and names no file', !!gl && gl.opensUsed === 1 && !JSON.stringify(gl).includes(CANARY) && !('name' in gl), `${again.status} opensUsed=${gl?.opensUsed}`);
   await G.ctx.close();
 
+  /* 5d. Server's eye on a Drive file (#21): the dialog shows ciphertext fields; the name only on the local side */
+  {
+    const driveName = `eye-${Date.now().toString(36)}.txt`;
+    await L.page.goto(APP + '/drive');
+    await L.page.getByLabel('Choose files to upload').setInputFiles({ name: driveName, mimeType: 'text/plain', buffer: Buffer.from(`Drive note ${CANARY}`) });
+    await L.page.getByRole('button', { name: `Server's eye: ${driveName}` }).click({ timeout: 60000 });
+    const eye = L.page.locator('.server-eye');
+    await eye.waitFor();
+    await shot(L.page, 'leyla-drive-server-eye');
+    const srv = await eye.locator('.eye-server').innerText();
+    const loc = await eye.locator('.eye-local').innerText();
+    ok("server's eye on Drive: sealed key and encrypted name on the server side, the name only locally", /Sealed file key/.test(srv) && !srv.includes(driveName) && loc.includes(driveName));
+    await L.page.keyboard.press('Escape');
+    await eye.waitFor({ state: 'detached' });
+  }
+
   /* 6. Auditor verifies the chain */
   const A = await loginAndEnrol(browser, 'audit');
   await A.page.goto(APP + '/audit');

@@ -12,6 +12,7 @@ import { fromB64, openTransfer, SeyfCryptoError, type FileMeta, type Manifest } 
 import { IconAlert, IconCheck, IconClock, IconDownload, IconEye, IconFileLock, IconLock, IconRefresh, IconShieldCheck, IconX } from '../components/Icons';
 import { TrustBadge } from '../components/Trust';
 import { VerifyDialog, type VerifyTarget } from '../components/VerifyDialog';
+import { ServerEye, b64Preview, bytesPreview, contentPreview, sha256Fingerprint, type EyeRow } from '../components/ServerEye';
 import { ViewerFrame } from '../components/ViewerFrame';
 import { Badge, Banner, Button, Countdown, Fingerprint, LabelChip, Loading, PageHead, useNow, More } from '../components/ui';
 import { api, ApiError, downloadObject } from '../lib/api';
@@ -59,6 +60,8 @@ interface Result {
   declared: DocKind | null;
   watermark: boolean;
   sender: CheckedContact;
+  /** for the Server's eye panel (#21): what the server sent, and a look at what only this browser derived */
+  eye: { server: EyeRow[]; local: EyeRow[] };
 }
 
 export function OpenPage({ transferId }: { transferId: string }) {
@@ -214,7 +217,28 @@ export function OpenPage({ transferId }: { transferId: string }) {
       const preview = previewKind(out.file, out.meta.type, name);
       const declared = declaredKind(out.meta.type, name);
       const labelRule = (LABEL_RULES as Record<string, { watermark: boolean } | undefined>)[out.manifest.label];
-      setResult({ manifest: out.manifest, meta: out.meta, name, preview, declared, watermark: o.watermarkRequired || !!labelRule?.watermark, sender: s });
+      const self = landing?.self;
+      const eye = {
+        server: [
+          { label: 'Transfer id', value: transferId, mono: true, why: 'A random number; it names nothing.' },
+          { label: 'Sender and recipients', value: [s.userId, ...out.manifest.recipients.map((r) => r.id)].join(', '), mono: true, why: 'Ids only. Needed to deliver and to enforce who may open.' },
+          { label: 'Label, expiry, opens', value: `${out.manifest.label} · until ${formatDateTime(out.manifest.expires_at)} · ${self ? `${self.opensUsed} of ${self.maxOpens} used` : '—'}`, why: 'Policy the server enforces. Visible by design.' },
+          { label: 'Ciphertext size', value: formatBytes(out.manifest.ct_len), why: 'Size leaks roughly how big the file is; nothing about what it says.' },
+          { label: 'Stored object', value: bytesPreview(object.subarray(0, 32)), mono: true, why: 'XChaCha20-Poly1305 ciphertext. Without the file key it is noise.' },
+          { label: 'Encrypted name and type', value: b64Preview(o.metaCt), mono: true, why: 'Encrypted with a key derived from the file key.' },
+          { label: 'Your sealed file key', value: b64Preview(o.sealedKey), mono: true, why: 'Sealed to your X25519 key; only your private key opens it, and the server never has it.' },
+          { label: 'Signed manifest', value: b64Preview(o.manifest), mono: true, why: 'Signed by the sender; the server cannot change it without the check failing.' },
+          { label: 'Watermark code', value: o.watermarkCode, mono: true, why: 'Issued for this open so a leaked page can be traced.' },
+        ],
+        local: [
+          { label: 'File name', value: name, why: 'Decrypted from the encrypted name above.' },
+          { label: 'Type and size', value: `${out.meta.type || 'unknown'} · ${formatBytes(out.meta.size)}` },
+          { label: 'Content', value: contentPreview(out.file), why: 'Decrypted here; never sent anywhere.' },
+          { label: 'Content fingerprint', value: await sha256Fingerprint(out.file), mono: true, why: 'SHA-256 of the plaintext, computed here. The server has no way to compute it.' },
+          { label: 'Your private keys', value: 'In this browser, wrapped by your device key', why: 'Never uploaded except as the backup that only your recovery code opens.' },
+        ],
+      };
+      setResult({ manifest: out.manifest, meta: out.meta, name, preview, declared, watermark: o.watermarkRequired || !!labelRule?.watermark, sender: s, eye });
       void db.listContacts().then((l) => setContacts(new Map(l.map((c) => [c.userId, c]))));
     } catch (e) {
       const step = e instanceof SeyfCryptoError && e.step ? e.step : null;
@@ -564,6 +588,9 @@ function ResultView({
           Not previewed. Download only if you expected it.
         </Banner>
       ) : null}
+      <More label="Server's eye: what the server holds for this transfer">
+        <ServerEye server={result.eye.server} local={result.eye.local} />
+      </More>
       <VerifyDialog target={verifying} onClose={() => setVerifying(null)} onVerified={() => setSenderTrust('verified')} />
     </div>
   );

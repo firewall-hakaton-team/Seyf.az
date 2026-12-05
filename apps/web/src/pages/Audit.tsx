@@ -83,6 +83,9 @@ function describe(e: AuditEvent, who: (id: unknown) => string): { text: ReactNod
       };
     case 'GUEST_REVOKED':
       return { text: <>Revoked guest link <code>{shortId(str(d.linkId))}</code> on <Tx id={d.transferId} /></>, tone: 'warn' };
+    default:
+      // A server newer than this page may log actions it does not know yet: show the raw name, never crash.
+      return { text: <code>{String((e as { action: unknown }).action)}</code> };
   }
 }
 
