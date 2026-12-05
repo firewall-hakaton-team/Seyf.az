@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
 
 const [webDir, viewerDir] = process.argv.slice(2).map((d) => path.resolve(d));
 const APP = 'http://127.0.0.1:5173', VIEW = 'http://127.0.0.1:5174', S3 = 'http://127.0.0.1:5175', AUTH = 'http://127.0.0.1:5177';
-const appCsp = (wasm = true) => `default-src 'none'; script-src 'self'${wasm ? " 'wasm-unsafe-eval'" : ''}; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' ${S3} ${AUTH}; frame-src ${VIEW}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'`;
+const appCsp = (wasm = true) => `default-src 'none'; script-src 'self'${wasm ? " 'wasm-unsafe-eval'" : ''}; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; manifest-src 'self'; connect-src 'self' ${S3} ${AUTH}; frame-src ${VIEW}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'`;
 const viewCsp = `sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'none'; form-action 'none'; frame-ancestors ${APP}`;
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.json': 'application/json' };
 
