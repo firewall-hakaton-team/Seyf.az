@@ -18,13 +18,18 @@ import {
   GUEST_VERSION,
   GUEST_WRAPPED_LEN,
   KEY_RECORD_LEN,
+  MAX_PARTS,
+  MULTI_VERSION,
   LABEL_GUEST_KEY,
   LABEL_GUEST_PROOF,
   LABEL_GUEST_VERIFIER,
   LABEL_GUEST_WRAP,
   LABEL_KEYRECORD,
+  LABEL_REQUEST_SECRET,
+  LABEL_REQUEST_SENDER,
   OBJECT_HEADER_LEN,
   OBJECT_MAGIC,
+  REQUEST_FRAGMENT_BYTES,
   SEALED_LEN,
   SEALED_PLAIN_LEN,
   STREAM_ABYTES,
@@ -49,6 +54,7 @@ import {
   keyCommit,
   keyRecordBytes,
   manifestSigningInput,
+  partKey,
   readU64be,
   recoveryWrapKey,
   sealedPlaintext,
@@ -79,6 +85,7 @@ export type SeyfErrorCode =
   | 'BAD_COMMITMENT'
   | 'BAD_CIPHERTEXT'
   | 'BAD_ACCESS_CODE'
+  | 'BAD_RECEIPT'
   | 'BAD_SHARE'
   | 'NOT_ENOUGH_SHARES'
   | 'BAD_INPUT';
@@ -328,7 +335,7 @@ export interface FileMeta {
 }
 
 export interface Manifest {
-  v: 1;
+  v: 1 | 2;
   suite: 'seyf-v1';
   transfer_id: string;
   created_at: string;
@@ -339,9 +346,15 @@ export interface Manifest {
   recipients: { id: string; x_fp: string /* b64 of the 32-byte fingerprint */ }[];
   chunk_size: number;
   ct_len: number;
+  parts?: number[];
   ct_hash: string; // b64
   meta_hash: string; // b64
   key_commit: string; // b64
+}
+
+export interface TransferFile {
+  meta: FileMeta;
+  file: Bytes;
 }
 
 export interface RecipientPublic {
@@ -358,8 +371,9 @@ export interface EncryptTransferInput {
   maxOpens: number;
   label: string;
   recipients: RecipientPublic[]; // verified + pinned by the caller (trust decision is the UI's, see sealFileKey rule)
-  file: Bytes;
-  meta: FileMeta;
+  file?: Bytes;
+  meta?: FileMeta;
+  files?: TransferFile[];
   /** §10: external recipients without an account; one guest link each (link ids from randomUuidV4()) */
   guests?: { linkId: string }[];
 }
@@ -402,9 +416,23 @@ function isFileMeta(m: unknown): m is FileMeta {
   );
 }
 
+function metaJson(m: FileMeta): string {
+  return '{"name":' + JSON.stringify(m.name) + ',"type":' + JSON.stringify(m.type) + ',"size":' + JSON.stringify(m.size) + '}';
+}
+
 /** JSON{name, type, size} in that fixed key order (§5). */
 function serializeMeta(m: FileMeta): Uint8Array {
-  return utf8('{"name":' + JSON.stringify(m.name) + ',"type":' + JSON.stringify(m.type) + ',"size":' + JSON.stringify(m.size) + '}');
+  return utf8(metaJson(m));
+}
+
+function serializeMultiMeta(list: FileMeta[]): Uint8Array {
+  return utf8('{"files":[' + list.map(metaJson).join(',') + ']}');
+}
+
+function isMultiMeta(m: unknown, count: number): m is { files: FileMeta[] } {
+  if (typeof m !== 'object' || m === null || Array.isArray(m)) return false;
+  const r = m as Record<string, unknown>;
+  return Object.keys(r).join(',') === 'files' && Array.isArray(r.files) && r.files.length === count && r.files.every(isFileMeta);
 }
 
 /**
@@ -449,7 +477,8 @@ function encryptObject(file: Uint8Array, kFile: Uint8Array, ctx: Uint8Array): Ui
 /** Steps 3–7 of the spec. The file key K and subkeys never leave this function. */
 export function encryptTransfer(input: EncryptTransferInput): EncryptTransferOutput {
   const s = na();
-  const { sender, recipients, file, meta } = input;
+  const { sender, recipients } = input;
+  const list: TransferFile[] = input.files ?? [{ file: input.file as Bytes, meta: input.meta as FileMeta }];
 
   // input validation (the caller's job, but cheap to re-check)
   const tid = uuidToBytes(input.transferId);
@@ -458,9 +487,13 @@ export function encryptTransfer(input: EncryptTransferInput): EncryptTransferOut
   if (!isIsoUtc(input.createdAt) || !isIsoUtc(input.expiresAt)) fail('BAD_INPUT', 'timestamps must be ISO-8601 UTC with Z');
   if (!Number.isSafeInteger(input.maxOpens) || input.maxOpens < 1) fail('BAD_INPUT', 'maxOpens must be a positive integer');
   if (typeof input.label !== 'string') fail('BAD_INPUT', 'label must be a string');
-  if (!(file instanceof Uint8Array)) fail('BAD_INPUT', 'file must be bytes');
-  if (!isFileMeta({ name: meta?.name, type: meta?.type, size: meta?.size })) fail('BAD_INPUT', 'bad file metadata');
-  if (meta.size !== file.length) fail('BAD_INPUT', 'meta.size must equal the file length');
+  if (!Array.isArray(list) || list.length < 1 || list.length > MAX_PARTS) fail('BAD_INPUT', `one to ${MAX_PARTS} files`);
+  for (const { file, meta } of list) {
+    if (!(file instanceof Uint8Array)) fail('BAD_INPUT', 'file must be bytes');
+    if (!isFileMeta({ name: meta?.name, type: meta?.type, size: meta?.size })) fail('BAD_INPUT', 'bad file metadata');
+    if (meta.size !== file.length) fail('BAD_INPUT', 'meta.size must equal the file length');
+  }
+  const multi = list.length > 1;
   if (!Array.isArray(recipients) || recipients.length === 0) fail('BAD_INPUT', 'at least one recipient');
   const guests = input.guests ?? [];
   if (!Array.isArray(guests)) fail('BAD_INPUT', 'guests must be a list');
@@ -482,23 +515,32 @@ export function encryptTransfer(input: EncryptTransferInput): EncryptTransferOut
   // §3: K and subkeys
   const K = s.randombytes_buf(32);
   const sub = deriveSubkeys(K);
-  const ctx = transferCtx(tid, sid, sender.edPk, CHUNK_SIZE);
+  const ctx = transferCtx(tid, sid, sender.edPk, CHUNK_SIZE, multi ? MULTI_VERSION : FORMAT_VERSION);
   try {
     const commit = keyCommit(sub.kCom, ctx);
 
-    // §4: file object
-    const object = encryptObject(file, sub.kFile, ctx);
+    const parts = multi
+      ? list.map(({ file }, i) => {
+          const k = partKey(K, i);
+          try {
+            return encryptObject(file, k, ctx);
+          } finally {
+            s.memzero(k);
+          }
+        })
+      : [encryptObject(list[0]!.file, sub.kFile, ctx)];
+    const object = multi ? concat(...parts) : parts[0]!;
 
-    // §5: metadata blob = mnonce ‖ AEAD(meta, ad = ctx)
     const mnonce = s.randombytes_buf(24);
-    const metaCt = concat(mnonce, s.crypto_aead_xchacha20poly1305_ietf_encrypt(serializeMeta(meta), ctx, null, mnonce, sub.kMeta));
+    const metaPt = multi ? serializeMultiMeta(list.map((f) => f.meta)) : serializeMeta(list[0]!.meta);
+    const metaCt = concat(mnonce, s.crypto_aead_xchacha20poly1305_ietf_encrypt(metaPt, ctx, null, mnonce, sub.kMeta));
 
     // §6: one sealed key per recipient
     const sealedKeys = recipients.map((r) => ({ userId: r.userId, sealedKey: sealFileKey(K, tid, r) }));
 
     // §7: manifest in fixed key order, signed with the domain label
     const manifest: Manifest = {
-      v: 1,
+      v: multi ? 2 : 1,
       suite: SUITE,
       transfer_id: input.transferId,
       created_at: input.createdAt,
@@ -509,6 +551,7 @@ export function encryptTransfer(input: EncryptTransferInput): EncryptTransferOut
       recipients: recipients.map((r) => ({ id: r.userId, x_fp: toB64(fingerprint(r.userId, r.edPk, r.xPk)) })),
       chunk_size: CHUNK_SIZE,
       ct_len: object.length,
+      ...(multi ? { parts: parts.map((p) => p.length) } : {}),
       ct_hash: toB64(H(object)),
       meta_hash: toB64(H(metaCt)),
       key_commit: toB64(commit),
@@ -548,9 +591,11 @@ export interface OpenTransferOutput {
   manifest: Manifest;
   meta: FileMeta;
   file: Bytes;
+  files: TransferFile[];
 }
 
 const MANIFEST_KEYS = 'v,suite,transfer_id,created_at,expires_at,max_opens,label,sender,recipients,chunk_size,ct_len,ct_hash,meta_hash,key_commit';
+const MANIFEST_KEYS_MULTI = 'v,suite,transfer_id,created_at,expires_at,max_opens,label,sender,recipients,chunk_size,ct_len,parts,ct_hash,meta_hash,key_commit';
 
 function isObj(x: unknown): x is Record<string, unknown> {
   return typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -568,7 +613,7 @@ function isB64Of(x: unknown, len: number): x is string {
 /** Step 2 schema: every field present with the right type, and the bytes are the canonical serialization. */
 function validateManifest(m: Record<string, unknown>, bytes: Uint8Array): Manifest {
   const bad: (why: string) => never = (why) => fail('BAD_VERSION', `manifest malformed: ${why}`, 2);
-  if (Object.keys(m).join(',') !== MANIFEST_KEYS) bad('unexpected keys');
+  if (Object.keys(m).join(',') !== (m.v === 2 ? MANIFEST_KEYS_MULTI : MANIFEST_KEYS)) bad('unexpected keys');
   if (typeof m.transfer_id !== 'string' || !UUID_RE.test(m.transfer_id)) bad('transfer_id');
   if (!isIsoUtc(m.created_at) || !isIsoUtc(m.expires_at)) bad('timestamps');
   if (!Number.isSafeInteger(m.max_opens) || (m.max_opens as number) < 1) bad('max_opens');
@@ -585,6 +630,16 @@ function validateManifest(m: Record<string, unknown>, bytes: Uint8Array): Manife
   }
   if (m.chunk_size !== CHUNK_SIZE) bad('chunk_size');
   if (!Number.isSafeInteger(m.ct_len) || (m.ct_len as number) < 0) bad('ct_len');
+  if (m.v === 2) {
+    const p = m.parts;
+    if (!Array.isArray(p) || p.length < 2 || p.length > MAX_PARTS) bad('parts');
+    let sum = 0;
+    for (const n of p as unknown[]) {
+      if (!Number.isSafeInteger(n) || (n as number) < OBJECT_HEADER_LEN + STREAM_ABYTES) bad('part length');
+      sum += n as number;
+    }
+    if (sum !== m.ct_len) bad('parts do not add up to ct_len');
+  }
   if (!isB64Of(m.ct_hash, 32) || !isB64Of(m.meta_hash, 32) || !isB64Of(m.key_commit, 32)) bad('hashes');
   const manifest = m as unknown as Manifest;
   // only one byte string is valid for a given manifest
@@ -733,7 +788,7 @@ function checkManifest(manifestBytes: Bytes, manifestSig: Bytes, senderId: strin
   if (!isObj(psnd) || psnd.id !== senderId || psnd.ed_pk !== toB64(senderEdPk)) {
     fail('BAD_SIGNATURE', 'manifest sender is not the pinned sender', 1);
   }
-  if (parsed.v !== 1 || parsed.suite !== SUITE) fail('BAD_VERSION', 'unsupported manifest version or suite', 2);
+  if ((parsed.v !== 1 && parsed.v !== 2) || parsed.suite !== SUITE) fail('BAD_VERSION', 'unsupported manifest version or suite', 2);
   const manifest = validateManifest(parsed, manifestBytes);
   if (manifest.transfer_id !== requestedTransferId) fail('WRONG_TRANSFER', 'manifest is for a different transfer', 3);
   return manifest;
@@ -754,7 +809,14 @@ function decryptWithKey(K: Uint8Array, manifest: Manifest, senderIdBytes: Uint8A
   try {
     // Step 8: subkeys and ctx from the verified manifest fields; recompute key_commit
     sub = deriveSubkeys(K);
-    const ctx = transferCtx(uuidToBytes(manifest.transfer_id), senderIdBytes, fromB64(manifest.sender.ed_pk), manifest.chunk_size);
+    const multi = manifest.v === 2;
+    const ctx = transferCtx(
+      uuidToBytes(manifest.transfer_id),
+      senderIdBytes,
+      fromB64(manifest.sender.ed_pk),
+      manifest.chunk_size,
+      multi ? MULTI_VERSION : FORMAT_VERSION,
+    );
     if (!bytesEqual(keyCommit(sub.kCom, ctx), fromB64(manifest.key_commit))) {
       fail('BAD_COMMITMENT', 'key commitment does not match', 8);
     }
@@ -776,13 +838,34 @@ function decryptWithKey(K: Uint8Array, manifest: Manifest, senderIdBytes: Uint8A
     } finally {
       s.memzero(metaPt);
     }
-    if (!isFileMeta(meta)) fail('BAD_CIPHERTEXT', 'metadata has the wrong shape', 9);
-    const file = decryptObject(object, sub.kFile, ctx);
-    if (file.length !== meta.size) {
-      s.memzero(file);
-      fail('BAD_CIPHERTEXT', 'file length does not match the metadata', 9);
+    const parts = manifest.parts ?? [object.length];
+    if (multi ? !isMultiMeta(meta, parts.length) : !isFileMeta(meta)) fail('BAD_CIPHERTEXT', 'metadata has the wrong shape', 9);
+    const metas: FileMeta[] = multi ? (meta as { files: FileMeta[] }).files : [meta as FileMeta];
+    const files: TransferFile[] = [];
+    try {
+      let at = 0;
+      parts.forEach((len, i) => {
+        const piece = object.subarray(at, at + len);
+        at += len;
+        const k = multi ? partKey(K, i) : sub!.kFile;
+        let file: Uint8Array;
+        try {
+          file = decryptObject(piece, k, ctx);
+        } finally {
+          if (multi) s.memzero(k);
+        }
+        const m = metas[i]!;
+        if (file.length !== m.size) {
+          s.memzero(file);
+          fail('BAD_CIPHERTEXT', 'file length does not match the metadata', 9);
+        }
+        files.push({ meta: { name: m.name, type: m.type, size: m.size }, file });
+      });
+    } catch (e) {
+      for (const f of files) s.memzero(f.file);
+      throw e;
     }
-    return { manifest, meta: { name: meta.name, type: meta.type, size: meta.size }, file };
+    return { manifest, meta: files[0]!.meta, file: files[0]!.file, files };
   } finally {
     if (sub) wipeSubkeys(sub);
   }
@@ -940,7 +1023,117 @@ export function openGuestTransfer(input: OpenGuestTransferInput): OpenGuestTrans
   }
 }
 
-/* ---------------- §12 Guardian recovery (Shamir 3-of-5) ---------------- */
+/* ------------------------------ §14 file-request links ------------------------------ */
+
+/** R = Hk(x_sk, "seyf/v1/request-secret" ‖ request_id). Only the member can compute it, on any device holding their keys. */
+export function requestLinkSecret(self: IdentityKeys, requestId: string): Bytes {
+  requireBytes(self.xSk, 32, 'xSk');
+  return Hk(self.xSk, concat(utf8(LABEL_REQUEST_SECRET), uuidToBytes(requestId)));
+}
+
+/** The URL fragment of a request link: url-safe base64 (no padding) of fingerprint(member) ‖ R. Never sent to the server. */
+export function requestLinkFragment(self: IdentityKeys, requestId: string): string {
+  checkIdentity(self);
+  const s = na();
+  const fp = fingerprintBytes(uuidToBytes(self.userId), self.edPk, self.xPk);
+  return s.to_base64(concat(fp, requestLinkSecret(self, requestId)), s.base64_variants.URLSAFE_NO_PADDING);
+}
+
+function parseRequestFragment(fragment: string): { fp: Uint8Array; R: Uint8Array } {
+  const s = na();
+  if (typeof fragment !== 'string' || !/^[A-Za-z0-9_-]{86}$/.test(fragment)) fail('BAD_INPUT', 'request link is malformed');
+  let b: Uint8Array;
+  try {
+    b = s.from_base64(fragment, s.base64_variants.URLSAFE_NO_PADDING);
+  } catch {
+    fail('BAD_INPUT', 'request link is malformed');
+  }
+  if (b.length !== REQUEST_FRAGMENT_BYTES) fail('BAD_INPUT', 'request link is malformed');
+  return { fp: b.subarray(0, 32), R: b.subarray(32, 64) };
+}
+
+function requestTag(R: Uint8Array, requestId: string, transferId: string, senderEdPk: Uint8Array): Uint8Array {
+  return Hk(R, concat(utf8(LABEL_REQUEST_SENDER), uuidToBytes(requestId), uuidToBytes(transferId), senderEdPk));
+}
+
+export interface EncryptRequestUploadInput {
+  requestId: string;
+  /** the fragment of the request link, as the uploader received it */
+  fragment: string;
+  /** the member's public keys as the server reports them; checked against the fingerprint in the fragment */
+  member: RecipientPublic;
+  transferId: string;
+  createdAt: string;
+  expiresAt: string;
+  maxOpens: number;
+  label: string;
+  file: Bytes;
+  meta: FileMeta;
+}
+
+export interface EncryptRequestUploadOutput extends Omit<EncryptTransferOutput, 'guestLinks'> {
+  /** the one-time signing key of this upload (manifest sender.ed_pk) */
+  senderEdPk: Bytes; // 32
+  /** Hk(R, "seyf/v1/request-sender" ‖ request_id ‖ transfer_id ‖ senderEdPk): proves the uploader held the link */
+  senderTag: Bytes; // 32
+}
+
+/**
+ * §14 upload through a request link. A fresh, one-time identity (sender id = request id) signs the manifest;
+ * the file key is sealed to the member exactly as in §6. The server can neither read the file (no x_sk)
+ * nor forge an upload the member accepts (no R).
+ */
+export function encryptRequestUpload(input: EncryptRequestUploadInput): EncryptRequestUploadOutput {
+  const { fp, R } = parseRequestFragment(input.fragment);
+  const m = input.member;
+  requireBytes(m.edPk, 32, 'member.edPk');
+  requireBytes(m.xPk, 32, 'member.xPk');
+  if (!bytesEqual(fp, fingerprintBytes(uuidToBytes(m.userId), m.edPk, m.xPk))) {
+    fail('KEY_MISMATCH', 'the member key from the server does not match the link');
+  }
+  const eph = generateIdentity(input.requestId).keys;
+  try {
+    const out = encryptTransfer({
+      transferId: input.transferId,
+      sender: eph,
+      createdAt: input.createdAt,
+      expiresAt: input.expiresAt,
+      maxOpens: input.maxOpens,
+      label: input.label,
+      recipients: [m],
+      file: input.file,
+      meta: input.meta,
+    });
+    const { guestLinks: _none, ...rest } = out;
+    return { ...rest, senderEdPk: eph.edPk, senderTag: requestTag(R, input.requestId, input.transferId, eph.edPk) };
+  } finally {
+    na().memzero(eph.edSk);
+    na().memzero(eph.xSk);
+  }
+}
+
+export interface OpenRequestUploadInput extends Omit<OpenTransferInput, 'pinnedSenderId' | 'pinnedSenderEdPk'> {
+  requestId: string;
+  /** from the server; trusted only after the tag check */
+  senderEdPk: Bytes;
+  senderTag: Bytes;
+}
+
+/** §14 member side: the tag must verify under R (reported as step 1), then the normal nine-step check runs with the one-time key. */
+export function openRequestUpload(input: OpenRequestUploadInput): OpenTransferOutput {
+  requireBytes(input.senderEdPk, 32, 'senderEdPk');
+  requireBytes(input.senderTag, 32, 'senderTag');
+  const s = na();
+  const R = requestLinkSecret(input.self, input.requestId);
+  const want = requestTag(R, input.requestId, input.requestedTransferId, input.senderEdPk);
+  const ok = s.memcmp(want, input.senderTag);
+  s.memzero(R);
+  if (!ok) fail('BAD_SIGNATURE', 'the upload is not bound to your request link', 1);
+  const { requestId, senderEdPk, senderTag: _t, ...rest } = input;
+  return openTransfer({ ...rest, pinnedSenderId: requestId, pinnedSenderEdPk: senderEdPk });
+}
+
+/* ---------------- §15 Guardian recovery (Shamir 3-of-5) ---------------- */
 
 export const GUARDIAN_COUNT = 5;
 export const GUARDIAN_THRESHOLD = 3;
@@ -972,7 +1165,7 @@ function sharePlain(version: number, a: Bytes, b: Bytes, c: Bytes, x: number, y:
 }
 
 /**
- * §12 setup. A fresh 16-byte guardian code G wraps a second copy of the key backup; G is split 3-of-5 and each
+ * §15 setup. A fresh 16-byte guardian code G wraps a second copy of the key backup; G is split 3-of-5 and each
  * share is sealed to one guardian with the owner, setup and guardian ids inside. G never leaves this function.
  */
 export function setupGuardians(input: GuardianSetupInput): GuardianSetupOutput {
@@ -1012,7 +1205,7 @@ export function recoveryRequestKeys(): { pk: Bytes; sk: Bytes } {
 }
 
 /**
- * §12 short code, 8 Crockford characters "XXXX-XXXX". The new device shows it; each guardian computes it from
+ * §15 short code, 8 Crockford characters "XXXX-XXXX". The new device shows it; each guardian computes it from
  * what the server relays and compares it with the person by phone or in person. A server-made request key gives
  * a different code.
  */
@@ -1032,7 +1225,7 @@ export interface ApproveRecoveryInput {
   sealedShare: Bytes;
 }
 
-/** §12 guardian side: open the share, check it belongs to this owner, setup and guardian, re-seal it to the request key. */
+/** §15 guardian side: open the share, check it belongs to this owner, setup and guardian, re-seal it to the request key. */
 export function approveRecovery(input: ApproveRecoveryInput): Bytes {
   checkIdentity(input.self);
   requireBytes(input.requestPk, 32, 'requestPk');
@@ -1078,7 +1271,7 @@ export interface RecoverWithGuardiansInput {
 }
 
 /**
- * §12 new device: open the re-sealed shares, keep the valid distinct ones, rebuild G from any three and unwrap the
+ * §15 new device: open the re-sealed shares, keep the valid distinct ones, rebuild G from any three and unwrap the
  * guardian backup (§2 check: both public keys must equal the record). A wrong or forged share only makes one
  * combination fail; another is tried. Fewer than three valid shares: NOT_ENOUGH_SHARES.
  */
@@ -1149,3 +1342,4 @@ export function peekManifestSender(manifestBytes: Bytes): { id: string; ed_pk: s
 
 export * from './drive.js';
 export * from './transparency.js';
+export * from './receipt.js';

@@ -28,6 +28,7 @@ kc config credentials --server http://localhost:8080 --realm master \
 USERS='leyla|Leyla|Aliyeva|-
 rauf|Rauf|Huseynov|-
 kamran|Kamran|Mammadov|-
+nigar|Nigar|Hasanova|seyf-approver
 audit|Aysel|Auditor|seyf-auditor
 admin|Seyf|Administrator|seyf-admin'
 

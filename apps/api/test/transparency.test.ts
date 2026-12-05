@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ed25519Verify } from '../src/platform/ed25519';
@@ -93,7 +93,10 @@ describe('offline verifier (tools/transparency/verify.mjs)', () => {
       const clean = run(r.body.entries);
       expect(clean.status).toBe(0);
       const edited = structuredClone(r.body.entries) as Entry[];
-      edited[0]!.userId = u.id; // pretend the first key belonged to someone else
+      // Give the first entry to someone else: a fresh id always differs from the logged one.
+      const other = randomUUID();
+      expect(other).not.toBe(edited[0]!.userId);
+      edited[0]!.userId = other;
       const bad = run(edited);
       expect(bad.status).toBe(1);
       expect(bad.stdout).toMatch(/BROKEN at entry 1/);

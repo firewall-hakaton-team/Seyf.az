@@ -1287,6 +1287,16 @@ a.list-row:hover .title {
 .guest-secret .link-box span {
   word-break: break-all;
 }
+/* file request link (crypto-spec section 11): long fragment, narrow side card */
+.link-box.request-link {
+  flex-wrap: wrap;
+}
+.link-box.request-link span {
+  flex-basis: 100%;
+  white-space: normal;
+  word-break: break-all;
+  padding-top: 4px;
+}
 .guest-code {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 20px;
@@ -1490,6 +1500,38 @@ progress.bar::-moz-progress-bar {
   border: 1px solid var(--border);
   border-radius: var(--r);
   background: var(--bg-elev);
+}
+
+.file-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.file-choice {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease);
+}
+
+.file-choice:hover {
+  border-color: var(--border-strong);
+}
+
+.file-choice.active {
+  border-color: var(--accent);
 }
 
 /* search results */

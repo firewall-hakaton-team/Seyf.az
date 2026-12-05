@@ -15,10 +15,13 @@ import { useTheme } from './lib/theme';
 import { dropKeys, holdKeys, ownFingerprint, unlock } from './lib/vault';
 import { setSessionEndHandler, type EndReason } from './lib/wipe';
 import { AdminPage } from './pages/Admin';
+import { ApprovalsPage } from './pages/Approvals';
 import { AuditPage } from './pages/Audit';
 import { ContactsPage } from './pages/Contacts';
 import { DrivePage } from './pages/Drive';
 import { GuestPage } from './pages/Guest';
+import { RequestUploadPage } from './pages/RequestUpload';
+import { RequestsPage } from './pages/Requests';
 import { InboxPage } from './pages/Inbox';
 import { OnboardingPage } from './pages/Onboarding';
 import { OpenPage } from './pages/Open';
@@ -58,6 +61,7 @@ export function App() {
   // A guest link is opened without an account: no sign-in, no keys, no local database.
   const route = parseRoute(location.pathname);
   if (route.name === 'guest') return <GuestPage linkId={route.linkId} />;
+  if (route.name === 'request-upload') return <RequestUploadPage requestId={route.requestId} />;
   return <MemberApp />;
 }
 
@@ -214,6 +218,7 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
       ownFp: ownFingerprint(),
       isAuditor: base.session.roles.includes(ROLES.AUDITOR),
       isAdmin: base.session.roles.includes(ROLES.ADMIN),
+      isApprover: base.session.roles.includes(ROLES.APPROVER),
       anchor,
       theme,
       toggleTheme,
@@ -238,6 +243,9 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
     case 'transfer':
       page = <OpenPage key={route.id} transferId={route.id} />;
       break;
+    case 'requests':
+      page = <RequestsPage />;
+      break;
     case 'contacts':
       page = <ContactsPage />;
       break;
@@ -246,6 +254,9 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
       break;
     case 'audit':
       page = ctx.isAuditor ? <AuditPage /> : <NotFound title="Auditors only" text="The audit log is available to users with the auditor role." />;
+      break;
+    case 'approvals':
+      page = ctx.isApprover ? <ApprovalsPage /> : <NotFound title="Approvers only" text="This page is available to users with the approver role." />;
       break;
     case 'admin':
       page = ctx.isAdmin ? <AdminPage /> : <NotFound title="Administrators only" text="This page is available to users with the admin role." />;

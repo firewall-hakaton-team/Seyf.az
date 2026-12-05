@@ -3,16 +3,19 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   LABEL_RULES,
   SIZES,
+  type ApprovalState,
   type CompleteTransferResponse,
   type CreateTransferResponse,
   type DownloadUrlResponse,
   type InboxResponse,
   type Label,
   type OpenTransferResponse,
+  type RejectReason,
   type SentGuest,
   type SentRecipient,
   type SentResponse,
   type TransferLanding,
+  type TransferReceiptsResponse,
   type UploadTarget,
   type UploadUrlResponse,
   type Verdict,
@@ -44,7 +47,8 @@ import {
 import { markTransferDeleted, removeObjectAfterCommit } from './deletion.js';
 import { MANIFEST_SIG_LABEL, parseManifest } from './manifest.js';
 import { TransferNotifications } from './notifications.js';
-import type { ClientEventDto, CreateTransferDto } from './transfers.dto.js';
+import { RECEIPT_CLOCK_SKEW_MS, manifestHash, parseReceipt } from './receipt.js';
+import type { ClientEventDto, CreateTransferDto, SubmitReceiptDto } from './transfers.dto.js';
 import { watermarkCode } from './watermark.js';
 
 /** The one statement that releases a key (plan section 4, "The atomic open"), plus two narrowing
@@ -59,12 +63,13 @@ UPDATE recipient r
    AND r.user_id   = $2
    AND t.completed_at IS NOT NULL
    AND t.deleted_at   IS NULL
+   AND (t.approval_state IS NULL OR t.approval_state = 'approved')
    AND r.revoked_at   IS NULL
    AND r.sealed_key   IS NOT NULL
    AND t.expires_at   IS NOT NULL
    AND t.expires_at   > clock_timestamp()
    AND r.opens_used   < r.max_opens
-RETURNING r.id, r.sealed_key, r.opens_used, t.manifest, t.manifest_sig, t.meta_ct, t.object_key, t.label`;
+RETURNING r.id, r.sealed_key, r.opens_used, t.manifest, t.manifest_sig, t.meta_ct, t.object_key, t.label, t.receipt_requested`;
 
 /** Re-download window after the caller's own last open. */
 export const DOWNLOAD_WINDOW_MINUTES = 10;
@@ -88,8 +93,16 @@ interface TransferRow {
   expires_at: Date;
   completed_at: Date | null;
   deleted_at: Date | null;
+  receipt_requested: boolean;
+  approval_state: ApprovalState | null;
+  decided_at: Date | null;
+  reject_reason: RejectReason | null;
   owner_email: string;
   owner_display_name: string;
+  request_id: string | null;
+  external_email: string | null;
+  sender_ed_pk: Buffer | null;
+  sender_tag: Buffer | null;
 }
 
 interface RecipientRow {
@@ -102,6 +115,7 @@ interface RecipientRow {
   last_open_at: Date | null;
   revoked_at: Date | null;
   has_key: boolean;
+  receipt_signed: boolean;
 }
 
 interface GuestRow {
@@ -148,18 +162,23 @@ function sentRecipient(r: RecipientRow): SentRecipient {
     opensUsed: r.opens_used,
     lastOpenAt: iso(r.last_open_at),
     revokedAt: iso(r.revoked_at),
+    receiptSigned: r.receipt_signed,
   };
 }
 
 const TRANSFER_SELECT = `
   SELECT t.id, t.owner_id, t.object_key, t.ct_len, t.label, t.verdict, t.created_at, t.expires_at,
-         t.completed_at, t.deleted_at, u.email AS owner_email, u.display_name AS owner_display_name
+         t.completed_at, t.deleted_at, t.receipt_requested, t.approval_state, t.decided_at, t.reject_reason,
+         u.email AS owner_email, u.display_name AS owner_display_name,
+         t.request_id, t.external_email, t.sender_ed_pk, t.sender_tag
     FROM transfer t JOIN app_user u ON u.id = t.owner_id`;
 
 const RECIPIENT_SELECT = `
   SELECT r.transfer_id, r.user_id, u.email, u.display_name, r.max_opens, r.opens_used,
-         r.last_open_at, r.revoked_at, (r.sealed_key IS NOT NULL) AS has_key
-    FROM recipient r JOIN app_user u ON u.id = r.user_id`;
+         r.last_open_at, r.revoked_at, (r.sealed_key IS NOT NULL) AS has_key,
+         (rc.transfer_id IS NOT NULL) AS receipt_signed
+    FROM recipient r JOIN app_user u ON u.id = r.user_id
+    LEFT JOIN receipt rc ON rc.transfer_id = r.transfer_id AND rc.user_id = r.user_id`;
 
 @Injectable()
 export class TransfersService {
@@ -250,8 +269,8 @@ export class TransfersService {
 
       const ins = await c.query(
         `INSERT INTO transfer (id, owner_id, object_key, manifest, manifest_sig, meta_ct, ct_len, label, verdict,
-                               verdict_rules, override_reason, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11, $12)
+                               verdict_rules, override_reason, expires_at, receipt_requested, approval_state)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text[], $11, $12, $13, $14)
          ON CONFLICT (id) DO NOTHING RETURNING id`,
         [
           body.transferId,
@@ -266,6 +285,8 @@ export class TransfersService {
           body.verdictRules,
           decision.overrideUsed ? body.override!.reason : null,
           expiresAt,
+          body.requestReceipt === true || LABEL_RULES[body.label].receiptRequired,
+          LABEL_RULES[body.label].requiresApproval ? 'pending' : null,
         ],
       );
       if (ins.rowCount !== 1) return { conflict: true as const };
@@ -330,7 +351,7 @@ export class TransfersService {
   async uploadUrl(p: Principal, transferId: string): Promise<UploadUrlResponse> {
     requireUser(p);
     const t = await this.loadTransfer(this.db, transferId);
-    requireFound(isOwner(p, t));
+    requireFound(isOwner(p, t) && !t!.request_id); // a request upload is finished by its uploader only
     if (t!.deleted_at) throw notFound();
     if (t!.completed_at) throw conflict('transfer already completed');
     if (await this.store.head(t!.object_key)) throw conflict('object already stored; complete the transfer');
@@ -342,7 +363,7 @@ export class TransfersService {
   async complete(p: Principal, transferId: string): Promise<CompleteTransferResponse> {
     requireUser(p);
     const t = await this.loadTransfer(this.db, transferId);
-    requireFound(isOwner(p, t));
+    requireFound(isOwner(p, t) && !t!.request_id); // a request upload is finished by its uploader only
     if (t!.deleted_at) throw notFound();
     if (t!.completed_at) throw conflict('transfer already completed');
 
@@ -367,14 +388,19 @@ export class TransfersService {
         action: 'TRANSFER_COMPLETED',
         detail: { transferId, ctLen: t!.ct_len },
       });
+      if (t!.approval_state === 'pending') {
+        await this.audit.append(c, {
+          actor: p.userId,
+          action: 'APPROVAL_REQUESTED',
+          detail: { transferId, label: t!.label },
+        });
+      }
       return row.completed_at;
     });
     if (!completedAt) throw conflict('transfer already completed');
-    // After the commit; best effort and content-free (see notifications.ts). Never fails the request.
-    await this.notifications.transferCompleted(
-      { id: transferId, label: t!.label, expiresAt: t!.expires_at, senderName: t!.owner_display_name, senderEmail: t!.owner_email },
-      p.userId,
-    );
+    const mail = { id: transferId, label: t!.label, expiresAt: t!.expires_at, senderName: t!.owner_display_name, senderEmail: t!.owner_email };
+    if (t!.approval_state === 'pending') await this.notifications.approvalRequested(mail, p.userId);
+    else await this.notifications.transferCompleted(mail, p.userId);
     return { transferId, completedAt: completedAt.toISOString() };
   }
 
@@ -401,6 +427,7 @@ export class TransfersService {
         meta_ct: Buffer;
         object_key: string;
         label: Label;
+        receipt_requested: boolean;
       }>(OPEN_SQL, [transferId, p.userId]);
       const row = r.rows[0];
       if (r.rowCount === 1 && row) {
@@ -424,6 +451,7 @@ export class TransfersService {
           downloadUrl,
           watermarkCode: code,
           watermarkRequired: LABEL_RULES[row.label].watermark,
+          receiptRequested: row.receipt_requested,
         };
         return response;
       }
@@ -439,6 +467,7 @@ export class TransfersService {
     const r = await c.query<{
       completed_at: Date | null;
       deleted_at: Date | null;
+      approval_state: ApprovalState | null;
       expires_at: Date | null;
       is_recipient: boolean;
       revoked_at: Date | null;
@@ -447,7 +476,7 @@ export class TransfersService {
       has_key: boolean | null;
       now: Date;
     }>(
-      `SELECT t.completed_at, t.deleted_at, t.expires_at, (r.id IS NOT NULL) AS is_recipient, r.revoked_at,
+      `SELECT t.completed_at, t.deleted_at, t.approval_state, t.expires_at, (r.id IS NOT NULL) AS is_recipient, r.revoked_at,
               r.opens_used, r.max_opens, (r.sealed_key IS NOT NULL) AS has_key, clock_timestamp() AS now
          FROM transfer t LEFT JOIN recipient r ON r.transfer_id = t.id AND r.user_id = $2
         WHERE t.id = $1`,
@@ -460,6 +489,7 @@ export class TransfersService {
         is_recipient: false,
         completed_at: null,
         deleted_at: null,
+        approval_state: null,
         expires_at: null,
         revoked_at: null,
         opens_used: null,
@@ -562,6 +592,80 @@ export class TransfersService {
     await removeObjectAfterCommit(this.db, this.store, this.log, transferId, objectKey);
   }
 
+  /* ------------------------------ signed receipts ------------------------------ */
+
+  async submitReceipt(p: Principal, transferId: string, body: SubmitReceiptDto): Promise<void> {
+    requireUser(p);
+    const receipt = decodeB64Strict(body.receipt);
+    if (!receipt || receipt.length !== SIZES.RECEIPT) throw validation('receipt must be 152 bytes');
+    const sig = decodeB64Strict(body.sig);
+    if (!sig || sig.length !== SIZES.SIGNATURE) throw validation('sig must be 64 bytes');
+    const parsed = parseReceipt(receipt);
+    if (!parsed) throw validation('receipt is malformed');
+
+    const t = await this.loadTransfer(this.db, transferId);
+    const rr = await this.db.query<{ transfer_id: string; user_id: string }>(
+      'SELECT transfer_id, user_id FROM recipient WHERE transfer_id = $1 AND user_id = $2',
+      [transferId, p.userId],
+    );
+    requireFound(isNamedRecipient(p, t, rr.rows[0]));
+    if (parsed.transferId !== transferId || parsed.recipientId !== p.userId) {
+      throw validation('receipt is for another transfer or recipient');
+    }
+
+    await this.db.tx(async (c) => {
+      const r = await c.query<{ opens_used: number; manifest: Buffer; receipt_requested: boolean; created_at: Date; now: Date }>(
+        `SELECT r.opens_used, t.manifest, t.receipt_requested, t.created_at, clock_timestamp() AS now
+           FROM recipient r JOIN transfer t ON t.id = r.transfer_id
+          WHERE r.transfer_id = $1 AND r.user_id = $2
+            FOR UPDATE OF r`,
+        [transferId, p.userId],
+      );
+      const row = r.rows[0];
+      if (!row) throw notFound();
+      if (!row.receipt_requested) throw conflict('no receipt was requested for this transfer');
+      if (row.opens_used < 1) throw conflict('the transfer has not been opened');
+      if (!manifestHash(row.manifest).equals(parsed.manifestHash)) throw validation('receipt is for another manifest');
+
+      const k = await c.query<{ key_record: Buffer }>('SELECT key_record FROM user_key WHERE user_id = $1', [p.userId]);
+      const kr = k.rows[0] ? parseKeyRecord(k.rows[0].key_record) : null;
+      if (!kr || !kr.edPk.equals(parsed.edPk)) throw validation('receipt key is not the registered key');
+      if (!ed25519Verify(kr.edPk, receipt, sig)) throw validation('receipt signature does not verify');
+
+      const at = parsed.openedAt.getTime();
+      if (at < row.created_at.getTime() - RECEIPT_CLOCK_SKEW_MS || at > row.now.getTime() + RECEIPT_CLOCK_SKEW_MS) {
+        throw validation('receipt time is out of range');
+      }
+
+      const ins = await c.query(
+        `INSERT INTO receipt (transfer_id, user_id, body, sig) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (transfer_id, user_id) DO NOTHING`,
+        [transferId, p.userId, receipt, sig],
+      );
+      if (ins.rowCount !== 1) throw conflict('a receipt was already recorded');
+      await this.audit.append(c, { actor: p.userId, action: 'RECEIPT_SIGNED', detail: { transferId, recipientId: p.userId } });
+    });
+  }
+
+  async receipts(p: Principal, transferId: string): Promise<TransferReceiptsResponse> {
+    requireUser(p);
+    const t = await this.loadTransfer(this.db, transferId);
+    requireFound(isOwner(p, t));
+    const m = await this.db.query<{ manifest: Buffer; manifest_sig: Buffer }>(
+      'SELECT manifest, manifest_sig FROM transfer WHERE id = $1',
+      [transferId],
+    );
+    const rs = await this.db.query<{ user_id: string; body: Buffer; sig: Buffer }>(
+      'SELECT rc.user_id, rc.body, rc.sig FROM receipt rc JOIN recipient r ON r.transfer_id = rc.transfer_id AND r.user_id = rc.user_id WHERE rc.transfer_id = $1 ORDER BY r.position',
+      [transferId],
+    );
+    return {
+      manifest: m.rows[0]!.manifest.toString('base64'),
+      manifestSig: m.rows[0]!.manifest_sig.toString('base64'),
+      receipts: rs.rows.map((r) => ({ userId: r.user_id, receipt: r.body.toString('base64'), sig: r.sig.toString('base64') })),
+    };
+  }
+
   /* ------------------------------ client events ------------------------------ */
 
   async clientEvent(p: Principal, transferId: string, body: ClientEventDto): Promise<void> {
@@ -590,7 +694,8 @@ export class TransfersService {
       ? (await this.db.query<RecipientRow>(`${RECIPIENT_SELECT} WHERE r.transfer_id = $1 ORDER BY r.position`, [transferId]))
           .rows
       : [];
-    const role = landingRole(p, t, recipients);
+    // A request upload is owned by the member it was sealed to: they see it as its recipient.
+    const role = t?.request_id && isOwner(p, t) ? 'recipient' : landingRole(p, t, recipients);
     requireFound(role !== null);
     const tr = t!;
     const base = {
@@ -603,6 +708,7 @@ export class TransfersService {
       createdAt: tr.created_at.toISOString(),
       expiresAt: tr.expires_at.toISOString(),
       completed: tr.completed_at !== null,
+      approval: tr.approval_state,
     };
     if (role === 'owner') {
       const guests = (await this.db.query<GuestRow>(`${GUEST_SELECT} WHERE g.transfer_id = $1 ORDER BY g.position`, [transferId])).rows;
@@ -611,11 +717,23 @@ export class TransfersService {
     const mine = recipients.find((r) => r.user_id === p.userId)!;
     return {
       ...base,
+      ...(tr.request_id
+        ? {
+            external: {
+              requestId: tr.request_id,
+              email: tr.external_email!,
+              senderEdPk: tr.sender_ed_pk!.toString('base64'),
+              senderTag: tr.sender_tag!.toString('base64'),
+              verdict: tr.verdict,
+            },
+          }
+        : {}),
       self: {
         maxOpens: mine.max_opens,
         opensUsed: mine.opens_used,
         revoked: mine.revoked_at !== null,
         openable: isOpenable(tr, mine, new Date()),
+        receiptRequested: tr.receipt_requested,
       },
     };
   }
@@ -631,13 +749,16 @@ export class TransfersService {
       }
     >(
       `SELECT t.id, t.owner_id, t.object_key, t.ct_len, t.label, t.verdict, t.created_at, t.expires_at,
-              t.completed_at, t.deleted_at, u.email AS owner_email, u.display_name AS owner_display_name,
+              t.completed_at, t.deleted_at, t.receipt_requested, t.approval_state, t.decided_at, t.reject_reason,
+              u.email AS owner_email, u.display_name AS owner_display_name,
+              t.request_id, t.external_email, t.sender_ed_pk, t.sender_tag,
               r.max_opens, r.opens_used, r.revoked_at, (r.sealed_key IS NOT NULL) AS has_key
          FROM recipient r
          JOIN transfer t ON t.id = r.transfer_id
          JOIN app_user u ON u.id = t.owner_id
         WHERE r.user_id = $1 AND t.completed_at IS NOT NULL
-          AND t.owner_id <> $1 -- a guest-only transfer lists its sender as the recipient; not an inbox item
+          -- a guest-only transfer lists its sender as the recipient; not an inbox item. A request upload is.
+          AND (t.owner_id <> $1 OR t.request_id IS NOT NULL)
         ORDER BY t.created_at DESC
         LIMIT 200`,
       [p.userId],
@@ -654,14 +775,16 @@ export class TransfersService {
       maxOpens: row.max_opens,
       opensUsed: row.opens_used,
       revoked: row.revoked_at !== null,
+      approval: row.approval_state,
       openable: isOpenable(row, row, now),
+      ...(row.request_id ? { external: { requestId: row.request_id, email: row.external_email! } } : {}),
     }));
   }
 
   async sent(p: Principal): Promise<SentResponse> {
     requireUser(p);
     const ts = await this.db.query<TransferRow>(
-      `${TRANSFER_SELECT} WHERE t.owner_id = $1 ORDER BY t.created_at DESC LIMIT 200`,
+      `${TRANSFER_SELECT} WHERE t.owner_id = $1 AND t.request_id IS NULL ORDER BY t.created_at DESC LIMIT 200`,
       [p.userId],
     );
     if (ts.rows.length === 0) return [];
@@ -693,6 +816,8 @@ export class TransfersService {
         completed: t.completed_at !== null,
         deleted: t.deleted_at !== null,
         verdict: t.verdict,
+        receiptRequested: t.receipt_requested,
+        approval: t.approval_state ? { state: t.approval_state, decidedAt: iso(t.decided_at), reason: t.reject_reason } : null,
         recipients: (byTransfer.get(t.id) ?? []).map(sentRecipient),
         guests: (guestsBy.get(t.id) ?? []).map(sentGuest),
       }));

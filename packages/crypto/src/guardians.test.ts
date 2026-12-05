@@ -41,7 +41,7 @@ function world() {
   return { owner, record, guardians, setupId, setup, requestId, req, approve, recover };
 }
 
-describe('GF(2^8) and Shamir (crypto-spec §12)', () => {
+describe('GF(2^8) and Shamir (crypto-spec §15)', () => {
   it('field inverse and known product', () => {
     expect(gfMul(0x57, 0x83)).toBe(0xc1); // FIPS-197 example
     for (let a = 1; a < 256; a++) expect(gfMul(a, gfInv(a))).toBe(1);
@@ -57,7 +57,7 @@ describe('GF(2^8) and Shamir (crypto-spec §12)', () => {
   });
 });
 
-describe('guardian recovery (crypto-spec §12)', () => {
+describe('guardian recovery (crypto-spec §15)', () => {
   it('3 approvals restore the same keys on a new device', () => {
     const w = world();
     const keys = w.recover([w.approve(0), w.approve(2), w.approve(4)]);

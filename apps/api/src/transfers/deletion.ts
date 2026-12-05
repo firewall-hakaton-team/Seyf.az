@@ -4,7 +4,7 @@ import type { AuditService } from '../audit/audit.service.js';
 import type { Db } from '../platform/db.js';
 import type { ObjectStore } from '../platform/object-store.js';
 
-export type ManualDeletionReason = 'ADMIN' | 'OWNER';
+export type ManualDeletionReason = 'ADMIN' | 'OWNER' | 'REJECTED';
 
 /**
  * Marks a live transfer deleted and nulls every sealed key in the caller's transaction, audited as
