@@ -82,7 +82,7 @@
 	import errors
 	import sec_headers
 	import safe_log
-	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://s3.{$SEYF_DOMAIN:seyf.localhost} https://auth.{$SEYF_DOMAIN:seyf.localhost}; frame-src https://view.{$SEYF_DOMAIN:seyf.localhost}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; manifest-src 'self'; connect-src 'self' https://s3.{$SEYF_DOMAIN:seyf.localhost} https://auth.{$SEYF_DOMAIN:seyf.localhost}; frame-src https://view.{$SEYF_DOMAIN:seyf.localhost}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
 
 	# Addition: explicit types for module scripts and WebAssembly
 	@mjs path *.mjs
@@ -109,6 +109,7 @@
 	handle {
 		root * /srv/app
 		try_files {path} /index.html
+		header /manifest.webmanifest Content-Type "application/manifest+json"
 		file_server
 	}
 }
