@@ -686,6 +686,10 @@ export const AUDIT_ACTIONS = [
   'RECOVERY_APPROVED',
   'RECOVERY_REFUSED',
   'RECOVERY_RELEASED',
+  'CANARY_ARMED',
+  'CANARY_TRIGGERED',
+  'SANDBOX_SUBMITTED',
+  'SANDBOX_RESULT',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
