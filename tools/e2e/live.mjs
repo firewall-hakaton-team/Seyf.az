@@ -104,6 +104,20 @@ async function loginAndEnrol(browser, user) {
   return u;
 }
 
+async function sendText(page, { name, label, receipt = false }) {
+  await page.goto(APP + '/send');
+  await page.locator('input[type=file]').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from('Board minutes, nothing sensitive.\n') });
+  await page.locator('.verdict .strong').filter({ hasText: /^No sensitive data found$/ }).waitFor({ timeout: 30000 });
+  await page.getByLabel('Search recipients').fill('rauf');
+  await page.locator('.result', { hasText: 'rauf@seyf.local' }).click();
+  await page.locator('.recipient-card').first().waitFor();
+  await page.locator(`.choice:has(input[value="${label}"])`).click();
+  if (receipt) await page.getByRole('checkbox', { name: /Request a signed receipt/ }).check();
+  await page.getByRole('button', { name: 'Encrypt and send' }).click();
+  await page.getByText(/Encrypted for 1 recipient/).waitFor({ timeout: 60000 });
+  return (await page.locator('code').filter({ hasText: /^[0-9a-f-]{36}$/ }).first().innerText()).trim();
+}
+
 // SEYF_BROWSER_CHANNEL=chrome|msedge uses an installed browser instead of Playwright's own Chromium.
 let guestLink = '';
 let requestLink = '';
@@ -302,6 +316,66 @@ try {
     await eye.waitFor({ state: 'detached' });
   }
 
+  /* 5f. Signed read receipt: Rauf's browser signs it, Leyla's browser verifies it, an edited row shows as invalid */
+  const receiptId = await sendText(L.page, { name: 'receipt-minutes.txt', label: 'confidential', receipt: true });
+  ok('leyla: sent with "Request a signed receipt"', /^[0-9a-f-]{36}$/.test(receiptId), receiptId);
+  await R.page.goto(`${APP}/t/${receiptId}`);
+  await R.page.getByText('The sender asked for a signed receipt').waitFor({ timeout: 30000 });
+  await R.page.getByRole('button', { name: 'Open securely' }).click();
+  await R.page.getByText('Signed receipt sent').waitFor({ timeout: 60000 });
+  await shot(R.page, 'rauf-receipt-sent');
+  ok('rauf: nine checks pass, the browser signs and sends the receipt', true);
+  await L.page.goto(APP + '/sent');
+  // This transfer's card only (the Server's eye inside it holds the full id); earlier runs leave other receipts on the page.
+  const receiptCard = () => L.page.locator('section.card', { hasText: receiptId });
+  await receiptCard().getByText('Receipt verified').first().waitFor({ timeout: 30000 });
+  await shot(L.page, 'leyla-receipt-verified');
+  ok('leyla: Sent shows the receipt as verified (checked in her browser)', (await receiptCard().getByText('Receipt invalid').count()) === 0);
+  execFileSync('bash', [path.join(ROOT, 'tools/attack/edit-receipt-row.sh'), receiptId], { stdio: 'inherit' });
+  await L.page.reload();
+  await receiptCard().getByText('Receipt invalid').first().waitFor({ timeout: 30000 });
+  await shot(L.page, 'leyla-receipt-invalid');
+  ok('after edit-receipt-row.sh the same receipt shows as invalid', (await receiptCard().getByText('Receipt verified').count()) === 0);
+
+  /* 5g. Dual control: a strictly-confidential transfer waits for a second person with the approver role */
+  const N = await loginAndEnrol(browser, 'nigar');
+  ok('nigar (seyf-approver): Keycloak login + key enrolment', true);
+  const approvedId = await sendText(L.page, { name: 'approve-me.txt', label: 'strictly-confidential' });
+  ok('leyla: strictly-confidential transfer sent, waiting for approval', /^[0-9a-f-]{36}$/.test(approvedId), approvedId);
+  await R.page.goto(`${APP}/t/${approvedId}`);
+  await R.page.getByText('Waiting for approval').first().waitFor({ timeout: 30000 });
+  await shot(R.page, 'rauf-waiting-for-approval');
+  ok('rauf: refused while pending (no open button)', !(await R.page.getByRole('button', { name: 'Open securely' }).isVisible()));
+  await L.page.goto(APP + '/approvals');
+  await L.page.getByText('Approvers only').waitFor({ timeout: 30000 });
+  ok('leyla cannot approve her own transfer (no approver role, no approvals page)', !(await L.page.getByRole('button', { name: 'Approve' }).count()));
+  await N.page.goto(APP + '/approvals');
+  const pending = N.page.locator('section.card', { hasText: approvedId.slice(0, 8) });
+  await pending.waitFor({ timeout: 30000 });
+  ok('nigar sees label, sender and recipient, not the file name', !(await pending.innerText()).includes('approve-me'));
+  await shot(N.page, 'nigar-approvals');
+  await pending.getByRole('button', { name: 'Approve' }).click();
+  await N.page.getByText(/is approved/).waitFor({ timeout: 30000 });
+  await R.page.reload();
+  await R.page.getByRole('button', { name: 'Open securely' }).click({ timeout: 30000 });
+  await R.page.getByText('Verified and decrypted in this browser').waitFor({ timeout: 60000 });
+  ok('nigar approves, then rauf opens it (nine checks pass)', true);
+
+  const rejectedId = await sendText(L.page, { name: 'reject-me.txt', label: 'strictly-confidential' });
+  await N.page.goto(APP + '/approvals');
+  const toReject = N.page.locator('section.card', { hasText: rejectedId.slice(0, 8) });
+  await toReject.getByRole('button', { name: 'Reject' }).click({ timeout: 30000 });
+  await N.page.locator('.choice', { hasText: 'Wrong recipient' }).click();
+  await N.page.locator('.modal').getByRole('button', { name: 'Reject' }).click();
+  await N.page.getByText(/is rejected/).waitFor({ timeout: 30000 });
+  await R.page.goto(`${APP}/t/${rejectedId}`);
+  await R.page.getByText('This transfer can no longer be opened').waitFor({ timeout: 30000 });
+  await shot(R.page, 'rauf-rejected');
+  ok('nigar rejects a second transfer; rauf has no way to open it', !(await R.page.getByRole('button', { name: 'Open securely' }).isVisible()));
+  await L.page.goto(APP + '/sent');
+  await L.page.getByText('Rejected: Wrong recipient').first().waitFor({ timeout: 30000 });
+  ok('leyla: Sent shows the rejection and its reason', true);
+
   /* 6. Auditor verifies the chain */
   const A = await loginAndEnrol(browser, 'audit');
   await A.page.goto(APP + '/audit');
@@ -309,6 +383,14 @@ try {
   await A.page.getByText(/Chain verified/).waitFor({ timeout: 30000 });
   await shot(A.page, 'audit-chain-verified');
   ok('auditor: hash chain verifies', true);
+  await A.page.getByRole('button', { name: 'Show raw entries' }).click();
+  const events = async (id) => (await A.page.locator('tbody tr', { hasText: id.slice(0, 8) }).allInnerTexts()).join('\n');
+  const has = (text, action) => new RegExp(`#\\d+ ${action}\\b`).test(text);
+  const [rEv, aEv, xEv] = [await events(receiptId), await events(approvedId), await events(rejectedId)];
+  await shot(A.page, 'audit-receipt-approval-events');
+  ok('audit page shows RECEIPT_SIGNED', has(rEv, 'RECEIPT_SIGNED'));
+  ok('audit page shows APPROVAL_REQUESTED and APPROVED, then OPEN_GRANTED', has(aEv, 'APPROVAL_REQUESTED') && has(aEv, 'APPROVED') && has(aEv, 'OPEN_GRANTED'));
+  ok('audit page shows REJECTED, and no key was released for that transfer', has(xEv, 'APPROVAL_REQUESTED') && has(xEv, 'REJECTED') && !has(xEv, 'OPEN_GRANTED') && !has(xEv, 'DOWNLOAD_URL_ISSUED'));
 
   if (recovered.length) ok('recovery code restores keys on a new device (backup unwrapped, keys checked against the record)', true, recovered.join(', '));
   ok('no CSP / Trusted Types violations or page errors in any browser context', violations.length === 0, violations.slice(0, 5).join(' || '));
