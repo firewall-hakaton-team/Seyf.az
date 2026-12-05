@@ -42,7 +42,7 @@
   "roles": {
     "realm": [
       { "name": "seyf-auditor", "description": "Reads and verifies the audit chain; resolves watermark codes" },
-      { "name": "seyf-admin", "description": "Resets a user's key record" }
+      { "name": "seyf-admin", "description": "Resets a user's key record; sees storage usage and deletes transfers" }
     ]
   },
 

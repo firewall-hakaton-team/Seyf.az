@@ -18,6 +18,7 @@ export interface AppCtx {
   keys: IdentityKeys;
   ownFp: string;
   isAuditor: boolean;
+  isAdmin: boolean;
   anchor: AnchorState;
   theme: 'dark' | 'light';
   toggleTheme: () => void;

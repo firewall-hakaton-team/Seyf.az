@@ -26,6 +26,9 @@ export function SentPage() {
   const [revoke, setRevoke] = useState<{ item: SentItem; r: SentRecipient } | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [revokeError, setRevokeError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<SentItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const now = useNow();
 
   const load = useCallback(() => {
@@ -37,6 +40,21 @@ export function SentPage() {
     );
   }, [db]);
   useEffect(load, [load]);
+
+  const doDelete = async () => {
+    if (!removing) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await api.deleteTransfer(removing.transferId);
+      setRemoving(null);
+      load();
+    } catch (e) {
+      setDeleteError(e instanceof ApiError ? `Deleting failed (${e.code}).` : 'Deleting failed.');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const doRevoke = async () => {
     if (!revoke) return;
@@ -107,15 +125,22 @@ export function SentPage() {
                     </div>
                   </div>
                   <div className="row">
-                    {!t.completed ? <Badge tone="warn">Upload incomplete</Badge> : null}
+                    {t.deleted ? <Badge tone="danger">Deleted</Badge> : !t.completed ? <Badge tone="warn">Upload incomplete</Badge> : null}
                     <Badge tone={v.tone === 'ok' ? 'ok' : v.tone === 'warn' ? 'warn' : 'neutral'}>{v.title}</Badge>
-                    <CopyButton text={`${ENV.APP_ORIGIN}/t/${t.transferId}`} label="Copy link" />
+                    {t.deleted ? null : (
+                      <>
+                        <CopyButton text={`${ENV.APP_ORIGIN}/t/${t.transferId}`} label="Copy link" />
+                        <Button size="sm" variant="danger" onClick={() => setRemoving(t)}>
+                          <IconBan /> Delete
+                        </Button>
+                      </>
+                    )}
                   </div>
                 </div>
                 <div className="card-body">
                   {t.recipients.map((r) => {
                     const st = recipientState(r, expired);
-                    const canRevoke = !r.revokedAt && r.opensUsed < r.maxOpens && !expired;
+                    const canRevoke = !t.deleted && !r.revokedAt && r.opensUsed < r.maxOpens && !expired;
                     return (
                       <div className="recip" key={r.userId}>
                         <div className="ellipsis">
@@ -171,6 +196,31 @@ export function SentPage() {
           back.
         </p>
         {revokeError ? <Banner tone="danger" title={revokeError} /> : null}
+      </Dialog>
+
+      <Dialog
+        open={removing !== null}
+        onClose={() => !deleting && setRemoving(null)}
+        tone="danger"
+        icon={<IconBan />}
+        title="Delete this transfer for everyone?"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setRemoving(null)} disabled={deleting}>
+              Cancel
+            </Button>
+            <Button variant="danger" busy={deleting} onClick={() => void doDelete()}>
+              Delete transfer
+            </Button>
+          </>
+        }
+      >
+        <p>
+          Every recipient loses access now: the server erases their sealed keys and removes the encrypted file. The deletion is recorded in
+          the audit log.
+        </p>
+        <p className="small">Anyone who already opened it keeps the copy they decrypted; deleting cannot take that back.</p>
+        {deleteError ? <Banner tone="danger" title={deleteError} /> : null}
       </Dialog>
     </>
   );

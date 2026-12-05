@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   LABEL_RULES,
   SIZES,
@@ -39,6 +39,7 @@ import {
   requireUser,
   type OpenFacts,
 } from '../policy/policy.js';
+import { markTransferDeleted, removeObjectAfterCommit } from './deletion.js';
 import { MANIFEST_SIG_LABEL, parseManifest } from './manifest.js';
 import type { ClientEventDto, CreateTransferDto } from './transfers.dto.js';
 import { watermarkCode } from './watermark.js';
@@ -132,6 +133,8 @@ const RECIPIENT_SELECT = `
 
 @Injectable()
 export class TransfersService {
+  private readonly log = new Logger('Transfers');
+
   constructor(
     private readonly db: Db,
     private readonly audit: AuditService,
@@ -473,6 +476,19 @@ export class TransfersService {
     });
   }
 
+  /* ------------------------------ owner delete ------------------------------ */
+
+  /** The sender ends a transfer early: every recipient loses access at once and the quota is freed.
+   *  Not yours, unknown or already deleted: 404, uniformly. */
+  async remove(p: Principal, transferId: string): Promise<void> {
+    requireUser(p);
+    const objectKey = await this.db.tx((c) =>
+      markTransferDeleted(c, this.audit, { transferId, actor: p.userId, reason: 'OWNER', ownerId: p.userId }),
+    );
+    if (!objectKey) throw notFound();
+    await removeObjectAfterCommit(this.db, this.store, this.log, transferId, objectKey);
+  }
+
   /* ------------------------------ client events ------------------------------ */
 
   async clientEvent(p: Principal, transferId: string, body: ClientEventDto): Promise<void> {
@@ -591,6 +607,7 @@ export class TransfersService {
         createdAt: t.created_at.toISOString(),
         expiresAt: t.expires_at.toISOString(),
         completed: t.completed_at !== null,
+        deleted: t.deleted_at !== null,
         verdict: t.verdict,
         recipients: (byTransfer.get(t.id) ?? []).map(sentRecipient),
       }));

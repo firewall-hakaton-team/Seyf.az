@@ -13,6 +13,7 @@ import { navigate, parseRoute, useRoute } from './lib/router';
 import { useTheme } from './lib/theme';
 import { dropKeys, holdKeys, ownFingerprint, unlock } from './lib/vault';
 import { setSessionEndHandler, type EndReason } from './lib/wipe';
+import { AdminPage } from './pages/Admin';
 import { AuditPage } from './pages/Audit';
 import { ContactsPage } from './pages/Contacts';
 import { InboxPage } from './pages/Inbox';
@@ -187,6 +188,7 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
       keys,
       ownFp: ownFingerprint(),
       isAuditor: base.session.roles.includes(ROLES.AUDITOR),
+      isAdmin: base.session.roles.includes(ROLES.ADMIN),
       anchor,
       theme,
       toggleTheme,
@@ -216,6 +218,9 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
       break;
     case 'audit':
       page = ctx.isAuditor ? <AuditPage /> : <NotFound title="Auditors only" text="The audit log is available to users with the auditor role." />;
+      break;
+    case 'admin':
+      page = ctx.isAdmin ? <AdminPage /> : <NotFound title="Administrators only" text="This page is available to users with the admin role." />;
       break;
     default:
       page = <NotFound title="Page not found" text="That address does not match any page." />;

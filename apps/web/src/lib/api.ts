@@ -6,6 +6,8 @@
 import {
   API_PREFIX,
   AUDIT_HEAD_HEADER,
+  type AdminDeleteTransferResponse,
+  type AdminOverviewResponse,
   type ApiError as ApiErrorBody,
   type AuditHeadResponse,
   type AuditListResponse,
@@ -139,6 +141,7 @@ export const api = {
   landing: (id: string) => call<TransferLanding>('GET', `/transfers/${enc(id)}`),
   open: (id: string) => call<OpenTransferResponse>('POST', `/transfers/${enc(id)}/open`),
   downloadUrl: (id: string) => call<DownloadUrlResponse>('POST', `/transfers/${enc(id)}/download-url`),
+  deleteTransfer: (id: string) => call<void>('DELETE', `/transfers/${enc(id)}`),
   revoke: (id: string, userId: string) => call<void>('DELETE', `/transfers/${enc(id)}/recipients/${enc(userId)}`),
   reportEvent: (id: string, b: ClientEventRequest) => call<void>('POST', `/transfers/${enc(id)}/events`, b),
 
@@ -147,6 +150,9 @@ export const api = {
   auditVerify: () => call<AuditVerifyResponse>('GET', '/audit/verify'),
   auditHead: (seq: number) => call<AuditHeadResponse>('GET', `/audit/head?seq=${seq}`),
   watermark: (code: string) => call<WatermarkLookupResponse>('GET', `/watermark/${enc(code)}`),
+
+  adminOverview: () => call<AdminOverviewResponse>('GET', '/admin/overview'),
+  adminDeleteTransfer: (id: string) => call<AdminDeleteTransferResponse>('DELETE', `/admin/transfers/${enc(id)}`),
 };
 
 /* ---------------- object store (presigned URLs; no Authorization header, ever) ---------------- */

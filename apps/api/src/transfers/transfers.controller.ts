@@ -81,6 +81,13 @@ export class TransfersController {
     return this.transfers.downloadUrl(p, id);
   }
 
+  @Delete(':id')
+  @HttpCode(204)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  async remove(@CurrentPrincipal() p: Principal, @Param('id', UuidV4Pipe) id: string): Promise<void> {
+    await this.transfers.remove(p, id);
+  }
+
   @Delete(':id/recipients/:userId')
   @HttpCode(204)
   async revoke(
