@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from 'react';
 import { signOut } from '../lib/auth';
 import { useApp } from '../lib/context';
 import { usePath } from '../lib/router';
-import { IconAlert, IconChain, IconCheck, IconDevice, IconDrive, IconInbox, IconUpload, IconLedger, IconLock, IconLogout, IconOutbox, IconSend, IconShield, IconShieldCheck, IconUsers } from './Icons';
+import { IconAlert, IconChain, IconCheck, IconDevice, IconDrive, IconInbox, IconKey, IconUpload, IconLedger, IconLock, IconLogout, IconOutbox, IconSend, IconShield, IconShieldCheck, IconUsers } from './Icons';
 import { useReveal, useShellIntro } from './reveal';
 import { Link, initials } from './ui';
 
@@ -28,6 +28,7 @@ const TITLES: [string, string][] = [
   ['/requests', 'File requests'],
   ['/approvals', 'Approvals'],
   ['/contacts', 'Contacts & keys'],
+  ['/guardian-requests', 'Guardian requests'],
   ['/audit', 'Audit log'],
   ['/admin', 'Administration'],
   ['/t/', 'Transfer'],
@@ -97,6 +98,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <NavItem to="/requests" icon={<IconUpload />} label="File requests" path={path} />
           <div className="nav-section">Trust</div>
           <NavItem to="/contacts" icon={<IconUsers />} label="Contacts & keys" path={path} />
+          <NavItem to="/guardian-requests" icon={<IconKey />} label="Guardian requests" path={path} />
           {isApprover ? <NavItem to="/approvals" icon={<IconCheck />} label="Approvals" path={path} /> : null}
           {isAuditor ? <NavItem to="/audit" icon={<IconLedger />} label="Audit log" path={path} /> : null}
           {isAdmin ? <NavItem to="/admin" icon={<IconShield />} label="Administration" path={path} /> : null}

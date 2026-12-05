@@ -2680,3 +2680,10 @@ body {
   font-size: 12px;
   margin: 0;
 }
+
+/* Guardian recovery (#38) */
+.guardian-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.guardian-pick { display: grid; gap: 6px; }
+.guardian-pick .check { display: flex; align-items: center; gap: 10px; }
+.guardian-recover { margin-top: 16px; }
+.recovery-request-code { font-size: 32px; letter-spacing: 0.12em; font-weight: 600; text-align: center; padding: 14px; border: 1px dashed var(--border-strong); border-radius: var(--r); }
