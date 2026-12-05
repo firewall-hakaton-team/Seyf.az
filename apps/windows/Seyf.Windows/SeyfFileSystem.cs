@@ -271,8 +271,9 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
     {
         var n = (Node)fileNode;
         // Times are kept for this session; the server stores fileModifiedAt at upload (set from this value on save).
-        if (lastWriteTime != 0) n.Modified = DateTimeOffset.FromFileTime((long)lastWriteTime);
-        if (creationTime != 0) n.Created = DateTimeOffset.FromFileTime((long)creationTime);
+        // 0 means "unchanged"; values outside DateTime's range (e.g. -1, "stop updating") are ignored too.
+        if (Time(lastWriteTime) is { } w) n.Modified = w;
+        if (Time(creationTime) is { } c) n.Created = c;
         fileInfo = Info(n);
         return NtStatus.Success;
     }
@@ -356,6 +357,9 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
         fileInfo = Info(n);
         return NtStatus.Success;
     }
+
+    private static DateTimeOffset? Time(ulong ft) =>
+        ft is 0 or > 0x24C85A5ED1C03FFF /* DateTime.MaxValue as FILETIME */ ? null : DateTimeOffset.FromFileTime((long)ft);
 
     private static string Normalized(string requested, Node n)
     {
