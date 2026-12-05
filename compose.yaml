@@ -97,7 +97,10 @@ services:
       - /opt/keycloak/data/tmp:uid=1000,gid=0,mode=0770
       - /opt/keycloak/data/transaction-logs:uid=1000,gid=0,mode=0770
       - /tmp:mode=1777
-    networks: [internal]
+    networks:
+      internal:
+        # unique name: Caddy also sits on a shared network on the server, where plain names can collide
+        aliases: [seyf-keycloak]
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck:
@@ -124,7 +127,10 @@ services:
       - store-data:/data
     tmpfs:
       - /tmp:mode=1777
-    networks: [internal]
+    networks:
+      internal:
+        # unique name: Caddy also sits on a shared network on the server, where plain names can collide
+        aliases: [seyf-store]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/health"]
       interval: 5s
@@ -146,7 +152,10 @@ services:
       MP_MAX_MESSAGES: "500"
     tmpfs:
       - /tmp:mode=1777
-    networks: [internal]
+    networks:
+      internal:
+        # unique name: Caddy also sits on a shared network on the server, where plain names can collide
+        aliases: [seyf-mail]
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
       interval: 5s
@@ -176,7 +185,10 @@ services:
     environment: *api-env
     tmpfs:
       - /tmp:mode=1777
-    networks: [internal]
+    networks:
+      internal:
+        # unique name: Caddy also sits on a shared network on the server, where plain names can collide
+        aliases: [seyf-api]
     depends_on:
       api-migrate: { condition: service_completed_successfully }
       postgres: { condition: service_healthy }

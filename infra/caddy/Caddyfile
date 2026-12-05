@@ -99,7 +99,7 @@
 			Cache-Control "no-store"
 			defer
 		}
-		reverse_proxy api:3000
+		reverse_proxy seyf-api:3000
 	}
 	handle {
 		root * /srv/app
@@ -125,7 +125,7 @@
 	request_body {
 		max_size 110MB
 	}
-	reverse_proxy store:9000 {
+	reverse_proxy seyf-store:9000 {
 		# do NOT rewrite Host; it is part of the SigV4 signature
 		header_up -X-Forwarded-Host
 		# Forced safe types on every object response (finding F2)
@@ -159,7 +159,7 @@
 	}
 	@public path /realms/seyf/* /resources/*
 	handle @public {
-		reverse_proxy keycloak:8080 {
+		reverse_proxy seyf-keycloak:8080 {
 			header_down -Server
 			header_down -Via
 		}
@@ -219,7 +219,7 @@
 		-Server
 		-Via
 	}
-	reverse_proxy mail:8025 {
+	reverse_proxy seyf-mail:8025 {
 		header_down -Server
 		header_down -Via
 	}
