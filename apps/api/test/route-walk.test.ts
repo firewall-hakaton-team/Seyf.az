@@ -67,6 +67,8 @@ const CONTRACT_ROUTES = [
   'POST /api/transfers/:id/receipt',
   'GET /api/transfers/:id/receipts',
   'POST /api/transfers/:id/canary',
+  'POST /api/transfers/:id/sandbox',
+  'GET /api/transfers/:id/sandbox/:submissionId',
   'GET /api/canary/:token',
   'HEAD /api/canary/:token',
   'OPTIONS /api/canary/:token',
