@@ -104,6 +104,7 @@ async function loginAndEnrol(browser, user) {
 }
 
 // SEYF_BROWSER_CHANNEL=chrome|msedge uses an installed browser instead of Playwright's own Chromium.
+let guestLink = '';
 const browser = await chromium.launch(process.env.SEYF_BROWSER_CHANNEL ? { channel: process.env.SEYF_BROWSER_CHANNEL } : {});
 try {
   /* 1. Real logins and key enrolment for the recipient and the sender */
@@ -183,6 +184,31 @@ try {
   await shot(R.page, 'rauf-second-open-refused');
   ok('rauf: second open refused (one-time)', true, canOpenAgain ? 'button shown, server answered 410' : 'landing shows no remaining opens');
 
+  /* 5b. Guest link: an external address without an account opens a copy with link + code */
+  await L.page.goto(APP + '/send');
+  await L.page.locator('input[type=file]').setInputFiles({ name: `guest-${CANARY}.pdf`, mimeType: 'application/pdf', buffer: makePdf(['For the external auditor', `Reference ${CANARY}`]) });
+  await L.page.locator('.verdict .strong').filter({ hasText: /^(Sensitive data found|No sensitive data found|Not scanned)$/ }).waitFor({ timeout: 30000 });
+  await L.page.locator('.choice:has(input[value="confidential"])').click();
+  await L.page.getByLabel('Guest e-mail').fill('auditor@external.test');
+  await L.page.getByRole('button', { name: 'Add guest' }).click();
+  await L.page.getByRole('button', { name: 'Encrypt and send' }).click();
+  await L.page.getByText(/Encrypted for 1 guest/).waitFor({ timeout: 60000 });
+  guestLink = (await L.page.locator('.guest-secret .link-box span').innerText()).trim();
+  const guestCode = (await L.page.locator('.guest-code').innerText()).trim();
+  await shot(L.page, 'leyla-guest-link');
+  ok('leyla: guest-only transfer sent; link and code shown once', /\/g\/[0-9a-f-]{36}#[A-Za-z0-9_-]{43}$/.test(guestLink));
+  const G = await userContext(browser, 'guest');
+  await G.page.goto(guestLink);
+  await G.page.getByLabel('Access code').fill(guestCode);
+  await G.page.getByRole('button', { name: 'Open securely' }).click();
+  await G.page.getByText(/watermarked/).first().waitFor({ timeout: 60000 });
+  await shot(G.page, 'guest-opened-watermarked');
+  ok('guest (no account): code → verified, decrypted, watermarked render', !G.page.url().includes('#'));
+  const again = await request(`${ORIGINS.app}/api/guest/${guestLink.split('/g/')[1].split('#')[0]}`);
+  const gl = again.status === 200 ? JSON.parse(again.body.toString()) : null;
+  ok('public guest landing counts the open and names no file', !!gl && gl.opensUsed === 1 && !JSON.stringify(gl).includes(CANARY) && !('name' in gl), `${again.status} opensUsed=${gl?.opensUsed}`);
+  await G.ctx.close();
+
   /* 6. Auditor verifies the chain */
   const A = await loginAndEnrol(browser, 'audit');
   await A.page.goto(APP + '/audit');
@@ -206,6 +232,16 @@ try {
   ok(`blindness test: canary ${CANARY} absent from store, pg_dump, all logs and all mail`, true);
 } catch {
   ok(`blindness test: canary ${CANARY} absent from store, pg_dump, all logs and all mail`, false);
+}
+
+/* 7b. Blindness for the guest link secret: it lives only in the URL fragment, never on the server */
+if (guestLink) {
+  try {
+    execFileSync('node', [path.join(ROOT, 'tools/blindness/run.mjs'), guestLink.split('#')[1]], { stdio: 'inherit' });
+    ok('blindness test: guest link secret absent from store, pg_dump, all logs and all mail', true);
+  } catch {
+    ok('blindness test: guest link secret absent from store, pg_dump, all logs and all mail', false);
+  }
 }
 
 const failed = results.filter((r) => !r.pass).length;

@@ -14,6 +14,14 @@ export const LABEL_KEYBACKUP = 'seyf/v1/keybackup|'; // §2
 export const LABEL_CTX = 'seyf/v1/ctx'; // §3
 export const LABEL_KEY_COMMIT = 'seyf/v1/key-commit'; // §3
 export const LABEL_MANIFEST = 'seyf/v1/manifest\n'; // §7
+export const LABEL_GUEST_PROOF = 'seyf/v1/guest-proof'; // §10
+export const LABEL_GUEST_VERIFIER = 'seyf/v1/guest-verifier'; // §10
+export const LABEL_GUEST_WRAP = 'seyf/v1/guest-wrap'; // §10
+export const LABEL_GUEST_KEY = 'seyf/v1/guest-key|'; // §10 (associated data)
+export const GUEST_VERSION = 0x02;
+export const GUEST_PLAIN_LEN = 1 + 16 + 16 + 16 + 32 + 32; // 113
+export const GUEST_WRAPPED_LEN = 24 + GUEST_PLAIN_LEN + 16; // 153
+export const GUEST_CODE_BYTES = 5; // 8 Crockford base32 characters
 export const OBJECT_MAGIC = 'SEYF'; // §4
 
 export const FORMAT_VERSION = 0x01;

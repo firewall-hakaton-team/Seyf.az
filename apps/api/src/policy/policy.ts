@@ -167,6 +167,8 @@ export interface CreateTransferFacts {
   verdictRules: readonly PolicyRule[];
   override: { reason: OverrideReason } | undefined;
   recipientIds: readonly string[];
+  /** guest link e-mails, in order (crypto-spec section 10) */
+  guestEmails?: readonly string[];
 }
 
 export interface CreateTransferDecision {
@@ -194,11 +196,17 @@ export function checkCreateTransfer(f: CreateTransferFacts, now: Date): CreateTr
 
   if (!Number.isSafeInteger(f.ctLen) || f.ctLen < 0 || f.ctLen > SIZES.OBJECT_MAX) deny('ctLen out of range');
 
-  // Recipients: 1..MAX, unique, not only the sender.
+  // Guest links: allowed by the label, at most MAX, one per address.
+  const guests = f.guestEmails ?? [];
+  if (guests.length > SIZES.MAX_GUESTS) deny('guest count out of range');
+  if (guests.length > 0 && !rule.allowsGuests) deny('this label does not allow guest links');
+  if (new Set(guests.map((e) => e.toLowerCase())).size !== guests.length) deny('duplicate guest');
+
+  // Recipients: 1..MAX, unique, not only the sender (unless guests carry the transfer; crypto-spec section 10).
   const ids = f.recipientIds;
   if (ids.length < 1 || ids.length > SIZES.MAX_RECIPIENTS) deny('recipient count out of range');
   if (new Set(ids).size !== ids.length) deny('duplicate recipient');
-  if (ids.every((id) => sameId(id, f.callerId))) deny('a transfer needs a recipient other than the sender');
+  if (guests.length === 0 && ids.every((id) => sameId(id, f.callerId))) deny('a transfer needs a recipient other than the sender');
 
   // Verdict consistency: rule ids only with 'flagged', and 'flagged' needs at least one rule.
   if (new Set(f.verdictRules).size !== f.verdictRules.length) deny('duplicate verdict rule');

@@ -38,6 +38,7 @@ function ktAppend(userId, kind, keyRecordB64) {
   const hash = crypto.createHash('sha256').update('seyf-transparency-v1\n').update(prev).update(jcs(e)).digest();
   kt.push({ ...e, prevHash: prev.toString('base64'), hash: hash.toString('base64'), sig: crypto.sign(null, hash, ktKey.privateKey).toString('base64') });
 } const transfers = new Map(); const objects = new Map(); const audit = []; const wm = new Map();
+const guestLinks = new Map(); // linkId -> { transferId, email, wrappedKey, verifier, maxOpens, opensUsed, failed, lockedAt, lastOpenAt, revokedAt }
 const LABEL_RULES = { public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false, acceptsNotScanned: false }, internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false, acceptsNotScanned: false }, confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true, acceptsNotScanned: true }, 'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true, acceptsNotScanned: true } };
 export const log = [];
 let force401 = false; let oidcUser = '6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60'; const codes = new Map(); export const authHits = [];
@@ -56,6 +57,31 @@ function body(req) { return new Promise((r) => { const c = []; req.on('data', (d
 async function api(req, res) {
   const head = audit[audit.length - 1];
   const send = (status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'x-seyf-audit-head': `${head.seq}:${head.hash}` }); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
+  // Guest links: public, no token (crypto-spec section 10).
+  {
+    const gu = new URL(req.url, 'http://x'); const gp = gu.pathname.replace(/^\/api/, ''); let g;
+    if ((g = /^\/guest\/([^/]+)(\/open)?$/.exec(gp))) {
+      log.push(`${req.method} ${gp}`);
+      const gl = guestLinks.get(g[1]); if (!gl) return send(404, { error: 'NOT_FOUND' });
+      const t = transfers.get(gl.transferId); const s = USERS[t.owner];
+      const blocked = gl.lockedAt || gl.revokedAt || !t.completed || !gl.wrappedKey || new Date(t.expiresAt) <= new Date() || gl.opensUsed >= gl.maxOpens;
+      if (req.method === 'GET' && !g[2]) return send(200, { linkId: g[1], transferId: gl.transferId, senderEmail: s.email, senderDisplayName: s.displayName, label: t.label, expiresAt: t.expiresAt, maxOpens: gl.maxOpens, opensUsed: gl.opensUsed, openable: !blocked, locked: !!gl.lockedAt, attemptsLeft: Math.max(0, 5 - gl.failed) });
+      if (req.method !== 'POST' || !g[2]) return send(405, { error: 'METHOD_NOT_ALLOWED' });
+      const b = await body(req); const proof = Buffer.from(b?.proof ?? '', 'base64'); if (proof.length !== 32) return send(400, { error: 'VALIDATION' });
+      if (blocked) return send(410, { error: 'GONE' });
+      const v = crypto.createHash('sha3-256').update('seyf/v1/guest-verifier').update(proof).digest().toString('base64');
+      if (v !== gl.verifier) {
+        gl.failed++; if (gl.failed >= 5) gl.lockedAt = new Date().toISOString();
+        append(null, 'GUEST_OPEN_DENIED', { transferId: gl.transferId, linkId: g[1], reason: gl.lockedAt ? 'LOCKED' : 'WRONG_CODE', attempts: gl.failed });
+        return send(422, { error: 'UNPROCESSABLE', message: gl.lockedAt ? 'wrong access code; the link is now locked' : `wrong access code; ${5 - gl.failed} attempt(s) left` });
+      }
+      gl.opensUsed++; gl.lastOpenAt = new Date().toISOString();
+      const code = Array.from(crypto.randomBytes(10), (x) => '0123456789ABCDEFGHJKMNPQRSTVWXYZ'[x & 31]).join('');
+      wm.set(code, { code, transferId: gl.transferId, recipientId: g[1], recipientEmail: gl.email, guest: true, issuedAt: gl.lastOpenAt });
+      append(null, 'GUEST_OPEN_GRANTED', { transferId: gl.transferId, linkId: g[1], openSeq: gl.opensUsed, watermarkCode: code });
+      return send(200, { transferId: gl.transferId, manifest: t.manifest, manifestSig: t.manifestSig, metaCt: t.metaCt, wrappedKey: gl.wrappedKey, downloadUrl: `${S3}/seyf-objects/${gl.transferId}?X-Amz-Signature=guest`, watermarkCode: code, watermarkRequired: LABEL_RULES[t.label].watermark, guestEmail: gl.email });
+    }
+  }
   const tok = (req.headers.authorization ?? '').replace(/^Bearer /, '');
   let me = tok.startsWith('harness:') ? tok.slice(8) : null;
   if (!me && tok.split('.').length === 3) { try { me = JSON.parse(Buffer.from(tok.split('.')[1], 'base64url').toString()).sub; } catch {} }
@@ -74,6 +100,8 @@ async function api(req, res) {
     if (man.transfer_id !== b.transferId || man.sender.id !== me || man.ct_len !== b.ctLen || man.label !== b.label) return send(400, { error: 'VALIDATION', message: 'manifest mismatch' });
     if (b.verdict === 'flagged' && !LABEL_RULES[b.label].acceptsFlagged && !b.override) return send(400, { error: 'VALIDATION', message: 'override required' });
     if (b.verdict === 'not-scanned' && !LABEL_RULES[b.label].acceptsNotScanned && !b.override) return send(400, { error: 'VALIDATION', message: 'override required' });
+    if (b.guests?.length && b.label === 'strictly-confidential') return send(400, { error: 'VALIDATION', message: 'this label does not allow guest links' });
+    for (const gq of b.guests ?? []) guestLinks.set(gq.linkId, { transferId: b.transferId, email: gq.email, wrappedKey: gq.wrappedKey, verifier: gq.verifier, maxOpens: b.maxOpens, opensUsed: 0, failed: 0, lockedAt: null, lastOpenAt: null, revokedAt: null });
     transfers.set(b.transferId, { ...b, owner: me, createdAt: man.created_at, completed: false, recipients: b.recipients.map((x) => ({ ...x, maxOpens: b.maxOpens, opensUsed: 0, lastOpenAt: null, revokedAt: null })) });
     append(me, 'TRANSFER_CREATED', { transferId: b.transferId, label: b.label, verdict: b.verdict });
     if (b.override) append(me, 'POLICY_OVERRIDE', { transferId: b.transferId, reason: b.override.reason });
@@ -82,8 +110,8 @@ async function api(req, res) {
   if (m === 'POST' && (r = /^\/transfers\/([^/]+)\/complete$/.exec(p))) { const t = transfers.get(r[1]); if (!t || t.owner !== me) return send(404, { error: 'NOT_FOUND' }); const o = objects.get(r[1]); if (!o || o.length !== t.ctLen) return send(409, { error: 'CONFLICT' }); t.completed = true; append(me, 'TRANSFER_COMPLETED', { transferId: r[1] }); return send(200, { transferId: r[1], completedAt: new Date().toISOString() }); }
   const view = (id, t) => { const s = USERS[t.owner]; return { transferId: id, senderId: t.owner, senderEmail: s.email, senderDisplayName: s.displayName, label: t.label, createdAt: t.createdAt, expiresAt: t.expiresAt }; };
   const openable = (t, rr) => t.completed && !rr.revokedAt && new Date(t.expiresAt) > new Date() && rr.opensUsed < rr.maxOpens;
-  if (m === 'GET' && p === '/transfers/inbox') return send(200, [...transfers].flatMap(([id, t]) => t.recipients.filter((x) => x.userId === me).map((rr) => ({ ...view(id, t), maxOpens: rr.maxOpens, opensUsed: rr.opensUsed, revoked: !!rr.revokedAt, openable: openable(t, rr) }))));
-  if (m === 'GET' && p === '/transfers/sent') return send(200, [...transfers].filter(([, t]) => t.owner === me).map(([id, t]) => ({ transferId: id, label: t.label, createdAt: t.createdAt, expiresAt: t.expiresAt, completed: t.completed, verdict: t.verdict, recipients: t.recipients.map((x) => ({ userId: x.userId, email: USERS[x.userId].email, displayName: USERS[x.userId].displayName, maxOpens: x.maxOpens, opensUsed: x.opensUsed, lastOpenAt: x.lastOpenAt, revokedAt: x.revokedAt })) })));
+  if (m === 'GET' && p === '/transfers/inbox') return send(200, [...transfers].filter(([, t]) => t.owner !== me).flatMap(([id, t]) => t.recipients.filter((x) => x.userId === me).map((rr) => ({ ...view(id, t), maxOpens: rr.maxOpens, opensUsed: rr.opensUsed, revoked: !!rr.revokedAt, openable: openable(t, rr) }))));
+  if (m === 'GET' && p === '/transfers/sent') return send(200, [...transfers].filter(([, t]) => t.owner === me).map(([id, t]) => ({ transferId: id, label: t.label, createdAt: t.createdAt, expiresAt: t.expiresAt, completed: t.completed, verdict: t.verdict, recipients: t.recipients.map((x) => ({ userId: x.userId, email: USERS[x.userId].email, displayName: USERS[x.userId].displayName, maxOpens: x.maxOpens, opensUsed: x.opensUsed, lastOpenAt: x.lastOpenAt, revokedAt: x.revokedAt })), guests: [...guestLinks].filter(([, gl]) => gl.transferId === id).map(([linkId, gl]) => ({ linkId, email: gl.email, maxOpens: gl.maxOpens, opensUsed: gl.opensUsed, lastOpenAt: gl.lastOpenAt, revokedAt: gl.revokedAt, lockedAt: gl.lockedAt })) })));
   if ((r = /^\/transfers\/([^/]+)(\/.*)?$/.exec(p))) {
     const id = r[1]; const sub = r[2] ?? ''; const t = transfers.get(id); const rr = t?.recipients.find((x) => x.userId === me);
     if (!t || (t.owner !== me && !rr)) return send(sub === '/open' || sub === '/download-url' ? 410 : 404, { error: sub === '/open' || sub === '/download-url' ? 'GONE' : 'NOT_FOUND' });
@@ -98,6 +126,7 @@ async function api(req, res) {
     }
     if (m === 'POST' && sub === '/download-url') return send(200, { downloadUrl: `${S3}/seyf-objects/${id}?X-Amz-Signature=get2` });
     if (m === 'POST' && sub === '/events') { const b = await body(req); append(me, 'DECRYPT_FAILED', { transferId: id, reason: b?.reason ?? null }); return send(204); }
+    if (m === 'DELETE' && (r = /^\/guests\/([^/]+)$/.exec(sub))) { const gl = guestLinks.get(r[1]); if (t.owner !== me || !gl || gl.transferId !== id) return send(404, { error: 'NOT_FOUND' }); gl.revokedAt = new Date().toISOString(); gl.wrappedKey = null; append(me, 'GUEST_REVOKED', { transferId: id, linkId: r[1] }); return send(204); }
     if (m === 'DELETE' && (r = /^\/recipients\/([^/]+)$/.exec(sub))) { const x = t.recipients.find((y) => y.userId === r[1]); if (t.owner !== me || !x) return send(404, { error: 'NOT_FOUND' }); x.revokedAt = new Date().toISOString(); append(me, 'RECIPIENT_REVOKED', { transferId: id, userId: r[1] }); return send(204); }
   }
   if (m === 'GET' && p === '/audit') { const before = Number(u.searchParams.get('beforeSeq') ?? Infinity); const lim = Number(u.searchParams.get('limit') ?? 50); const ev = audit.filter((e) => e.seq < before).reverse().slice(0, lim).map(({ hashRaw, ...e }) => e); const people = {}; for (const e of ev) for (const id of [e.actor, e.detail?.userId, e.detail?.recipientId]) if (id && USERS[id]) people[id] = { email: USERS[id].email, displayName: USERS[id].displayName }; return send(200, { events: ev, head: { seq: head.seq, hash: head.hash }, people }); }

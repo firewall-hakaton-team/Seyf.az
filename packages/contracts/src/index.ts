@@ -31,6 +31,15 @@ export const SIZES = {
   /** MVP single-PUT upload cap (ciphertext bytes) */
   OBJECT_MAX: 110 * 1024 * 1024,
   MAX_RECIPIENTS: 50,
+  /** Guest links per transfer (docs/crypto-spec.md section 10) */
+  MAX_GUESTS: 10,
+  /** nonce(24) + xchacha20poly1305(113 + 16 tag) */
+  GUEST_WRAPPED_KEY: 153,
+  /** SHA3-256 verifier the server stores; the proof the guest sends is also 32 bytes */
+  GUEST_VERIFIER: 32,
+  GUEST_PROOF: 32,
+  /** Wrong access codes before a guest link locks */
+  GUEST_MAX_FAILED_ATTEMPTS: 5,
   CHUNK_SIZE: 65_536,
 } as const;
 
@@ -50,13 +59,15 @@ export interface LabelRule {
   acceptsFlagged: boolean;
   /** A 'not-scanned' verdict (the check could not read the file) is allowed at this label without an override */
   acceptsNotScanned: boolean;
+  /** Guest links (external recipients without an account) are allowed at this label */
+  allowsGuests: boolean;
 }
 
 export const LABEL_RULES: Record<Label, LabelRule> = {
-  public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false, acceptsNotScanned: false },
-  internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false, acceptsNotScanned: false },
-  confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true, acceptsNotScanned: true },
-  'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true, acceptsNotScanned: true },
+  public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false, acceptsNotScanned: false, allowsGuests: true },
+  internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false, acceptsNotScanned: false, allowsGuests: true },
+  confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true, acceptsNotScanned: true, allowsGuests: true },
+  'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true, acceptsNotScanned: true, allowsGuests: false },
 };
 
 /* ---------------- Policy verdict (computed in the browser, never trusted for security) ---------------- */
@@ -206,6 +217,15 @@ export interface CreateTransferRequest {
   verdictRules: PolicyRule[]; // rule ids only
   override?: { reason: OverrideReason }; // required when verdict = 'flagged' or 'not-scanned' and the label does not accept it; 'false-positive' only for 'flagged'
   recipients: { userId: string; sealedKey: string /* b64, 113 */ }[]; // ids must equal manifest.recipients ids, same order
+  /** Guest links (crypto-spec section 10), ≤ SIZES.MAX_GUESTS; not allowed at labels with allowsGuests = false.
+   *  With at least one guest, `recipients` may be the sender alone. Each guest gets maxOpens opens. */
+  guests?: CreateGuestLink[];
+}
+export interface CreateGuestLink {
+  linkId: string; // UUIDv4 from the sender's client
+  email: string; // the external address; shown to the sender and drawn in the watermark, never used to send mail
+  wrappedKey: string; // b64, SIZES.GUEST_WRAPPED_KEY
+  verifier: string; // b64, SIZES.GUEST_VERIFIER
 }
 export interface UploadTarget {
   url: string; // presigned PUT, ~300 s
@@ -265,7 +285,18 @@ export interface SentItem {
   deleted: boolean; // ended by the sender, an admin, expiry or the sweep; no key is released any more
   verdict: Verdict;
   recipients: SentRecipient[];
+  guests: SentGuest[];
 }
+export interface SentGuest {
+  linkId: string;
+  email: string;
+  maxOpens: number;
+  opensUsed: number;
+  lastOpenAt: string | null;
+  revokedAt: string | null;
+  lockedAt: string | null;
+}
+/** DELETE /api/transfers/:id/guests/:linkId — owner; ends one guest link (wrapped key erased), audited as GUEST_REVOKED → 204 */
 /** DELETE /api/transfers/:id — owner only; ends the transfer now (sealed keys erased, object removed,
  *  audited as TRANSFER_DELETED with reason OWNER) → 204. Not yours, unknown or already deleted → 404. */
 
@@ -287,6 +318,8 @@ export interface TransferLanding {
   self?: { maxOpens: number; opensUsed: number; revoked: boolean; openable: boolean };
   /** owner view only */
   recipients?: SentRecipient[];
+  /** owner view only */
+  guests?: SentGuest[];
 }
 
 /**
@@ -306,6 +339,46 @@ export interface OpenTransferResponse {
   /** Echo of what the label requires; the viewer draws the mark when true */
   watermarkRequired: boolean;
 }
+
+/* ---------------- Guest links (public, no account; crypto-spec section 10) ---------------- */
+
+/** GET /api/guest/:linkId — public, no side effects. Unknown link → 404. */
+export interface GuestLanding {
+  linkId: string;
+  transferId: string;
+  senderEmail: string;
+  senderDisplayName: string;
+  label: Label;
+  expiresAt: string;
+  maxOpens: number;
+  opensUsed: number;
+  /** true when a correct code would release the key now */
+  openable: boolean;
+  locked: boolean;
+  attemptsLeft: number;
+}
+
+/** POST /api/guest/:linkId/open — public. The ONLY route that releases a guest's wrapped key.
+ *  Wrong proof → 422 { error: 'UNPROCESSABLE', message: 'wrong access code' } and one attempt used;
+ *  locked, revoked, expired, used up, deleted or incomplete → 410. GET/HEAD → 405. */
+export interface GuestOpenRequest {
+  proof: string; // b64, SIZES.GUEST_PROOF
+}
+export interface GuestOpenResponse {
+  transferId: string;
+  manifest: string;
+  manifestSig: string;
+  metaCt: string;
+  wrappedKey: string; // b64, SIZES.GUEST_WRAPPED_KEY
+  downloadUrl: string;
+  watermarkCode: string;
+  watermarkRequired: boolean;
+  /** the address the sender entered; drawn in the watermark */
+  guestEmail: string;
+}
+
+export const GUEST_DENIAL_REASONS = ['WRONG_CODE', 'LOCKED', 'REVOKED', 'EXPIRED', 'EXHAUSTED', 'NOT_AVAILABLE'] as const;
+export type GuestDenialReason = (typeof GUEST_DENIAL_REASONS)[number];
 
 /** POST /api/transfers/:id/download-url — fresh URL within 10 minutes of the caller's own last open; no key release, no counter change. Else 410. */
 export interface DownloadUrlResponse {
@@ -353,6 +426,9 @@ export const AUDIT_ACTIONS = [
   'DECRYPT_FAILED',
   'AUDIT_VERIFIED',
   'WATERMARK_LOOKUP',
+  'GUEST_OPEN_GRANTED',
+  'GUEST_OPEN_DENIED',
+  'GUEST_REVOKED',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -438,8 +514,10 @@ export interface AuditHeadResponse {
 export interface WatermarkLookupResponse {
   code: string;
   transferId: string;
+  /** member user id, or the guest link id when `guest` is true */
   recipientId: string;
   recipientEmail: string;
+  guest: boolean;
   issuedAt: string;
 }
 

@@ -304,6 +304,67 @@ try {
   await L.page.locator('td.anchor-ok', { hasText: 'Matches' }).first().waitFor();
   ok('external anchor written and matching', true);
 
+  /* 9b. Guest link (crypto-spec section 10): no account, link by e-mail, code by another channel */
+  {
+    await L.page.goto(APP + '/send');
+    await L.page.locator('input[type=file]').setInputFiles({ name: 'guest-report.pdf', mimeType: 'application/pdf', buffer: makePdf(['Guest copy', 'For the external auditor']) });
+    await L.page.locator('.verdict .strong').filter({ hasText: /^(Sensitive data found|No sensitive data found|Not scanned)$/ }).waitFor({ timeout: 30000 });
+    await L.page.locator('.choice:has(input[value="strictly-confidential"])').click();
+    await L.page.getByLabel('Guest e-mail').waitFor({ state: 'detached' });
+    ok('guest: strictly-confidential offers no guest links', (await L.page.getByText('Strictly confidential does not allow guest links').count()) === 1);
+    await L.page.locator('.choice:has(input[value="confidential"])').click();
+    await L.page.getByLabel('Guest e-mail').fill('not-an-email');
+    await L.page.getByRole('button', { name: 'Add guest' }).click();
+    await L.page.getByText('Enter one valid e-mail address.').waitFor();
+    await L.page.getByLabel('Guest e-mail').fill('auditor@external.test');
+    await L.page.getByRole('button', { name: 'Add guest' }).click();
+    await L.page.locator('.recipient-card', { hasText: 'auditor@external.test' }).waitFor();
+    await shot(L.page, 'leyla-13-send-guest');
+    await L.page.getByRole('button', { name: 'Encrypt and send' }).click();
+    await L.page.getByText(/Encrypted for 1 guest/).waitFor({ timeout: 30000 });
+    const link = (await L.page.locator('.guest-secret .link-box span').innerText()).trim();
+    const code = (await L.page.locator('.guest-code').innerText()).trim();
+    await shot(L.page, 'leyla-14-guest-link-shown-once');
+    ok('guest: link carries the secret in the fragment, code shown apart', /^http:\/\/127\.0\.0\.1:5173\/g\/[0-9a-f-]{36}#[A-Za-z0-9_-]{43}$/.test(link) && /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(code), `${link.replace(/#.*/, '#…')} code ${code.length} chars`);
+    const mailto = await L.page.getByRole('link', { name: 'E-mail the link' }).getAttribute('href');
+    ok('guest: the mailto carries the link but never the code', !!mailto && decodeURIComponent(mailto).includes(link) && !decodeURIComponent(mailto).includes(code));
+
+    // The guest: a fresh browser, no harness user, no account.
+    const G = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const gp = await G.newPage();
+    gp.on('console', (m) => consoleLog.push({ tag: 'guest', type: m.type(), text: m.text(), url: m.location()?.url ?? '' }));
+    gp.on('pageerror', (e) => consoleLog.push({ tag: 'guest', type: 'pageerror', text: String(e) }));
+    const sentToServer = [];
+    gp.on('request', (r) => sentToServer.push(r.url() + ' ' + (r.postData() ?? '')));
+    await gp.goto(link);
+    await gp.getByLabel('Access code').waitFor();
+    ok('guest: the secret is removed from the address bar', !gp.url().includes('#'), gp.url());
+    const wrong = code[0] === '0' ? '1' + code.slice(1) : '0' + code.slice(1);
+    await gp.getByLabel('Access code').fill(wrong);
+    await gp.getByRole('button', { name: 'Open securely' }).click();
+    await gp.getByText(/Wrong access code; 4 attempt\(s\) left/).waitFor();
+    await shot(gp, 'guest-01-wrong-code');
+    ok('guest: a wrong code is refused with attempts left', true);
+    await gp.getByLabel('Access code').fill(code.toLowerCase().replace('-', ''));
+    await gp.getByRole('button', { name: 'Open securely' }).click();
+    await gp.getByText('Verified and decrypted in this browser').waitFor({ timeout: 30000 });
+    await gp.getByText(/1 page · watermarked/).waitFor({ timeout: 30000 });
+    await shot(gp, 'guest-02-opened-watermarked');
+    ok('guest: right code (typed loosely) opens, verifies and renders watermarked', (await gp.getByRole('button', { name: /^Download/ }).count()) === 0);
+    const secret = link.split('#')[1];
+    const leaked = sentToServer.filter((x) => x.includes(secret) || x.includes(code) || x.includes(code.replace('-', '')));
+    ok('guest: neither the link secret nor the code left the browser', leaked.length === 0, `${sentToServer.length} requests`);
+    await G.close();
+
+    await L.page.goto(APP + '/sent');
+    await L.page.getByRole('heading', { name: 'Sent', exact: true }).waitFor();
+    await L.page.waitForTimeout(800);
+    await shot(L.page, 'leyla-15-sent-guest');
+    const row = L.page.locator('.recip', { hasText: 'auditor@external.test' });
+    await row.getByText(/^1\/\d+ opens/).waitFor();
+    ok('guest: Sent shows the guest open; the sender is not listed as recipient', (await L.page.locator('.card', { hasText: 'auditor@external.test' }).locator('.recip', { hasText: 'leyla@seyf.local' }).count()) === 0);
+  }
+
   /* 10. Audit anchor: reload matches, then the server rewrites history → loud banner */
   await L.page.goto(APP + '/');
   await L.page.getByText(/Audit log unchanged since #\d+/).waitFor();

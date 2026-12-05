@@ -86,9 +86,14 @@ export class AuditQueriesService {
     const code = rawCode.toUpperCase();
     if (!WATERMARK_CODE.test(code)) throw validation('malformed watermark code');
     const found = await this.db.tx(async (c) => {
-      const r = await c.query<{ code: string; transfer_id: string; recipient_id: string; email: string; issued_at: Date }>(
-        `SELECT w.code, w.transfer_id, w.recipient_id, u.email, w.issued_at
-           FROM watermark_code w JOIN app_user u ON u.id = w.recipient_id WHERE w.code = $1`,
+      // A code belongs to a member (recipient_id) or to a guest link (guest_link_id), never both.
+      const r = await c.query<{ code: string; transfer_id: string; recipient_id: string; email: string; guest: boolean; issued_at: Date }>(
+        `SELECT w.code, w.transfer_id, coalesce(w.recipient_id, w.guest_link_id) AS recipient_id,
+                coalesce(u.email, g.email) AS email, (w.guest_link_id IS NOT NULL) AS guest, w.issued_at
+           FROM watermark_code w
+           LEFT JOIN app_user u ON u.id = w.recipient_id
+           LEFT JOIN guest_link g ON g.id = w.guest_link_id
+          WHERE w.code = $1`,
         [code],
       );
       const row = r.rows[0] ?? null;
@@ -105,6 +110,7 @@ export class AuditQueriesService {
       transferId: found.transfer_id,
       recipientId: found.recipient_id,
       recipientEmail: found.email,
+      guest: found.guest,
       issuedAt: found.issued_at.toISOString(),
     };
   }

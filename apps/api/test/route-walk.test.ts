@@ -3,8 +3,16 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auth, createTestApp, dbDigest, makeUser, type TestCtx } from './helpers';
 
-/** The only routes that may answer without a token. */
-const PUBLIC_ALLOWLIST = new Set(['GET /api/healthz']);
+/** The only routes that may answer without a token, with the status they give to a random id and an empty body.
+ *  The guest routes are public by design (crypto-spec section 10): an unknown link is 404, a missing proof is 400,
+ *  and GET/HEAD on /open are 405. None of them changes the database. */
+const PUBLIC_ALLOWLIST = new Map<string, number>([
+  ['GET /api/healthz', 200],
+  ['GET /api/guest/:linkId', 404],
+  ['POST /api/guest/:linkId/open', 400],
+  ['GET /api/guest/:linkId/open', 405],
+  ['HEAD /api/guest/:linkId/open', 405],
+]);
 
 /** Every route the frozen contract defines (plus 405 handlers on /open and the 404 catch-all). */
 const CONTRACT_ROUTES = [
@@ -29,6 +37,11 @@ const CONTRACT_ROUTES = [
   'POST /api/transfers/:id/download-url',
   'DELETE /api/transfers/:id',
   'DELETE /api/transfers/:id/recipients/:userId',
+  'DELETE /api/transfers/:id/guests/:linkId',
+  'GET /api/guest/:linkId',
+  'POST /api/guest/:linkId/open',
+  'GET /api/guest/:linkId/open',
+  'HEAD /api/guest/:linkId/open',
   'POST /api/transfers/:id/events',
   'GET /api/audit',
   'GET /api/audit/verify',
@@ -106,7 +119,7 @@ describe('route walk (A1, A14)', () => {
         const name = `${m} ${r.path}`;
         const res = await request(ctx.http)[m.toLowerCase() as 'get'](fill(r.path)).send(m === 'GET' || m === 'HEAD' ? undefined : {});
         if (PUBLIC_ALLOWLIST.has(name)) {
-          expect(res.status, name).toBe(200);
+          expect(res.status, name).toBe(PUBLIC_ALLOWLIST.get(name));
         } else {
           expect(res.status, name).toBe(401);
           if (m !== 'HEAD') expect(res.body, name).toEqual({ error: 'UNAUTHENTICATED' });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { SentItem, SentRecipient } from '@seyf/contracts';
+import type { SentGuest, SentItem, SentRecipient } from '@seyf/contracts';
 import { IconBan, IconOutbox, IconRefresh } from '../components/Icons';
 import { Badge, Banner, Button, CopyButton, Countdown, Dialog, Empty, LabelChip, Loading, PageHead, useNow, type Tone } from '../components/ui';
 import { api, ApiError } from '../lib/api';
@@ -18,12 +18,23 @@ function recipientState(r: SentRecipient, expired: boolean): { text: string; ton
   return { text: 'Not opened', tone: 'info' };
 }
 
+function guestState(g: SentGuest, expired: boolean): { text: string; tone: Tone } {
+  if (g.revokedAt) return { text: 'Revoked', tone: 'danger' };
+  if (g.lockedAt) return { text: 'Locked', tone: 'danger' };
+  if (g.opensUsed >= g.maxOpens) return { text: 'Used', tone: 'neutral' };
+  if (expired) return { text: 'Expired', tone: 'neutral' };
+  if (g.opensUsed > 0) return { text: `Opened ${g.opensUsed}×`, tone: 'accent' };
+  return { text: 'Not opened', tone: 'info' };
+}
+
+type RevokeTarget = { item: SentItem; kind: 'member'; r: SentRecipient } | { item: SentItem; kind: 'guest'; g: SentGuest };
+
 export function SentPage() {
-  const { db } = useApp();
+  const { db, me } = useApp();
   const [items, setItems] = useState<SentItem[] | null>(null);
   const [notes, setNotes] = useState<Map<string, SentNote>>(new Map());
   const [error, setError] = useState<string | null>(null);
-  const [revoke, setRevoke] = useState<{ item: SentItem; r: SentRecipient } | null>(null);
+  const [revoke, setRevoke] = useState<RevokeTarget | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [revokeError, setRevokeError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<SentItem | null>(null);
@@ -61,7 +72,8 @@ export function SentPage() {
     setRevoking(true);
     setRevokeError(null);
     try {
-      await api.revoke(revoke.item.transferId, revoke.r.userId);
+      if (revoke.kind === 'member') await api.revoke(revoke.item.transferId, revoke.r.userId);
+      else await api.revokeGuest(revoke.item.transferId, revoke.g.linkId);
       setRevoke(null);
       load();
     } catch (e) {
@@ -121,7 +133,7 @@ export function SentPage() {
                     <Badge tone={v.tone === 'ok' ? 'ok' : v.tone === 'warn' ? 'warn' : 'neutral'}>{v.title}</Badge>
                     {t.deleted ? null : (
                       <>
-                        <CopyButton text={`${ENV.APP_ORIGIN}/t/${t.transferId}`} label="Copy link" />
+                        {t.recipients.some((r) => r.userId !== me.userId) ? <CopyButton text={`${ENV.APP_ORIGIN}/t/${t.transferId}`} label="Copy link" /> : null}
                         <Button size="sm" variant="danger" onClick={() => setRemoving(t)}>
                           Delete
                         </Button>
@@ -130,7 +142,8 @@ export function SentPage() {
                   </div>
                 </div>
                 <div className="card-body">
-                  {t.recipients.map((r) => {
+                  {/* A guest-only transfer names the sender as its only member recipient; not shown. */}
+                  {t.recipients.filter((r) => !(t.guests?.length && r.userId === me.userId)).map((r) => {
                     const st = recipientState(r, expired);
                     const canRevoke = !t.deleted && !r.revokedAt && r.opensUsed < r.maxOpens && !expired;
                     return (
@@ -145,7 +158,32 @@ export function SentPage() {
                         </div>
                         <Badge tone={st.tone}>{st.text}</Badge>
                         {canRevoke ? (
-                          <Button size="sm" variant="danger" onClick={() => setRevoke({ item: t, r })}>
+                          <Button size="sm" variant="danger" onClick={() => setRevoke({ item: t, kind: 'member', r })}>
+                            Revoke
+                          </Button>
+                        ) : (
+                          <span />
+                        )}
+                      </div>
+                    );
+                  })}
+                  {(t.guests ?? []).map((g) => {
+                    const st = guestState(g, expired);
+                    const canRevoke = !t.deleted && !g.revokedAt && !g.lockedAt && g.opensUsed < g.maxOpens && !expired;
+                    return (
+                      <div className="recip" key={g.linkId}>
+                        <div className="ellipsis">
+                          <span className="strong">{g.email}</span> <span className="muted">· guest link</span>
+                          <div className="muted tiny">
+                            {g.opensUsed}/{g.maxOpens} opens
+                            {g.lastOpenAt ? ` · last ${formatDateTime(g.lastOpenAt)}` : ''}
+                            {g.lockedAt ? ` · locked ${formatDateTime(g.lockedAt)}` : ''}
+                            {g.revokedAt ? ` · revoked ${formatDateTime(g.revokedAt)}` : ''}
+                          </div>
+                        </div>
+                        <Badge tone={st.tone}>{st.text}</Badge>
+                        {canRevoke ? (
+                          <Button size="sm" variant="danger" onClick={() => setRevoke({ item: t, kind: 'guest', g })}>
                             Revoke
                           </Button>
                         ) : (
@@ -166,7 +204,7 @@ export function SentPage() {
         onClose={() => !revoking && setRevoke(null)}
         tone="danger"
         icon={<IconBan />}
-        title={`Revoke access for ${revoke?.r.displayName || revoke?.r.email || ''}?`}
+        title={`Revoke access for ${revoke ? (revoke.kind === 'member' ? revoke.r.displayName || revoke.r.email : revoke.g.email) : ''}?`}
         footer={
           <>
             <Button variant="ghost" onClick={() => setRevoke(null)} disabled={revoking}>
@@ -178,7 +216,10 @@ export function SentPage() {
           </>
         }
       >
-        <p>They will not be able to open it. A copy they already opened stays with them.</p>
+        <p>
+          They will not be able to open it. A copy they already opened stays with them.
+          {revoke?.kind === 'guest' ? ' The guest’s wrapped key is erased from the server.' : ''}
+        </p>
         {revokeError ? <Banner tone="danger" title={revokeError} /> : null}
       </Dialog>
 

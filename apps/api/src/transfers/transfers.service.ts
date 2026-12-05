@@ -9,6 +9,7 @@ import {
   type InboxResponse,
   type Label,
   type OpenTransferResponse,
+  type SentGuest,
   type SentRecipient,
   type SentResponse,
   type TransferLanding,
@@ -103,7 +104,34 @@ interface RecipientRow {
   has_key: boolean;
 }
 
+interface GuestRow {
+  id: string;
+  transfer_id: string;
+  email: string;
+  max_opens: number;
+  opens_used: number;
+  last_open_at: Date | null;
+  revoked_at: Date | null;
+  locked_at: Date | null;
+}
+
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+function sentGuest(g: GuestRow): SentGuest {
+  return {
+    linkId: g.id,
+    email: g.email,
+    maxOpens: g.max_opens,
+    opensUsed: g.opens_used,
+    lastOpenAt: iso(g.last_open_at),
+    revokedAt: iso(g.revoked_at),
+    lockedAt: iso(g.locked_at),
+  };
+}
+
+const GUEST_SELECT = `
+  SELECT g.id, g.transfer_id, g.email, g.max_opens, g.opens_used, g.last_open_at, g.revoked_at, g.locked_at
+    FROM guest_link g`;
 
 const uploadTarget = (url: string): UploadTarget => ({
   url,
@@ -150,6 +178,7 @@ export class TransfersService {
   async create(p: Principal, body: CreateTransferDto): Promise<CreateTransferResponse> {
     requireUser(p);
     const recipientIds = body.recipients.map((r) => r.userId);
+    const guests = body.guests ?? [];
     const expiresAt = new Date(body.expiresAt);
     const decision = checkCreateTransfer(
       {
@@ -163,6 +192,7 @@ export class TransfersService {
         verdictRules: body.verdictRules,
         override: body.override,
         recipientIds,
+        guestEmails: guests.map((g) => g.email),
       },
       new Date(),
     );
@@ -175,6 +205,11 @@ export class TransfersService {
     if (!metaCt || metaCt.length < 40 || metaCt.length > SIZES.META_CT_MAX) throw validation('metaCt length out of range');
     const sealed = body.recipients.map((r) => decodeB64Strict(r.sealedKey));
     if (sealed.some((s) => !s || s.length !== SIZES.SEALED_KEY)) throw validation('sealedKey must be 113 bytes');
+    const wrapped = guests.map((g) => decodeB64Strict(g.wrappedKey));
+    if (wrapped.some((w) => !w || w.length !== SIZES.GUEST_WRAPPED_KEY)) throw validation('wrappedKey must be 153 bytes');
+    const verifiers = guests.map((g) => decodeB64Strict(g.verifier));
+    if (verifiers.some((v) => !v || v.length !== SIZES.GUEST_VERIFIER)) throw validation('verifier must be 32 bytes');
+    if (new Set(guests.map((g) => g.linkId)).size !== guests.length) throw validation('duplicate guest link id');
 
     const parsed = parseManifest(manifest);
     checkManifestMatchesBody(parsed, {
@@ -241,6 +276,16 @@ export class TransfersService {
            FROM unnest($2::uuid[], $3::bytea[]) WITH ORDINALITY AS u(user_id, sealed_key, pos)`,
         [body.transferId, recipientIds, sealed, body.maxOpens],
       );
+      if (guests.length > 0) {
+        const g = await c.query(
+          `INSERT INTO guest_link (id, transfer_id, position, email, wrapped_key, verifier, max_opens)
+           SELECT u.link_id, $1, u.pos - 1, u.email, u.wrapped_key, u.verifier, $6
+             FROM unnest($2::uuid[], $3::text[], $4::bytea[], $5::bytea[]) WITH ORDINALITY AS u(link_id, email, wrapped_key, verifier, pos)
+           ON CONFLICT (id) DO NOTHING`,
+          [body.transferId, guests.map((x) => x.linkId), guests.map((x) => x.email), wrapped, verifiers, body.maxOpens],
+        );
+        if (g.rowCount !== guests.length) throw conflict('guest link id already exists');
+      }
 
       const url = await this.store.presignPut(objectKey, body.ctLen);
 
@@ -265,6 +310,7 @@ export class TransfersService {
           label: body.label,
           verdict: body.verdict,
           recipients: recipientIds.length,
+          guests: guests.length,
           maxOpens: body.maxOpens,
         },
       });
@@ -481,6 +527,28 @@ export class TransfersService {
     });
   }
 
+  /** The sender ends one guest link: its wrapped key is erased. Not yours or unknown: 404. */
+  async revokeGuest(p: Principal, transferId: string, linkId: string): Promise<void> {
+    requireUser(p);
+    const t = await this.loadTransfer(this.db, transferId);
+    requireFound(isOwner(p, t));
+    const g = await this.db.query<{ transfer_id: string }>('SELECT transfer_id FROM guest_link WHERE id = $1 AND transfer_id = $2', [
+      linkId,
+      transferId,
+    ]);
+    requireFound(g.rows.length === 1);
+    await this.db.tx(async (c) => {
+      const u = await c.query(
+        `UPDATE guest_link g SET revoked_at = clock_timestamp(), wrapped_key = NULL
+           FROM transfer t
+          WHERE g.transfer_id = t.id AND t.id = $1 AND t.owner_id = $2 AND g.id = $3 AND g.revoked_at IS NULL`,
+        [transferId, p.userId, linkId],
+      );
+      if (u.rowCount !== 1) return;
+      await this.audit.append(c, { actor: p.userId, action: 'GUEST_REVOKED', detail: { transferId, linkId } });
+    });
+  }
+
   /* ------------------------------ owner delete ------------------------------ */
 
   /** The sender ends a transfer early: every recipient loses access at once and the quota is freed.
@@ -536,7 +604,10 @@ export class TransfersService {
       expiresAt: tr.expires_at.toISOString(),
       completed: tr.completed_at !== null,
     };
-    if (role === 'owner') return { ...base, recipients: recipients.map(sentRecipient) };
+    if (role === 'owner') {
+      const guests = (await this.db.query<GuestRow>(`${GUEST_SELECT} WHERE g.transfer_id = $1 ORDER BY g.position`, [transferId])).rows;
+      return { ...base, recipients: recipients.map(sentRecipient), guests: guests.map(sentGuest) };
+    }
     const mine = recipients.find((r) => r.user_id === p.userId)!;
     return {
       ...base,
@@ -566,6 +637,7 @@ export class TransfersService {
          JOIN transfer t ON t.id = r.transfer_id
          JOIN app_user u ON u.id = t.owner_id
         WHERE r.user_id = $1 AND t.completed_at IS NOT NULL
+          AND t.owner_id <> $1 -- a guest-only transfer lists its sender as the recipient; not an inbox item
         ORDER BY t.created_at DESC
         LIMIT 200`,
       [p.userId],
@@ -604,6 +676,13 @@ export class TransfersService {
       list.push(r);
       byTransfer.set(r.transfer_id, list);
     }
+    const gs = await this.db.query<GuestRow>(`${GUEST_SELECT} WHERE g.transfer_id = ANY($1::uuid[]) ORDER BY g.transfer_id, g.position`, [ids]);
+    const guestsBy = new Map<string, GuestRow[]>();
+    for (const g of gs.rows) {
+      const list = guestsBy.get(g.transfer_id) ?? [];
+      list.push(g);
+      guestsBy.set(g.transfer_id, list);
+    }
     return ts.rows
       .filter((t) => isOwner(p, t))
       .map((t) => ({
@@ -615,6 +694,7 @@ export class TransfersService {
         deleted: t.deleted_at !== null,
         verdict: t.verdict,
         recipients: (byTransfer.get(t.id) ?? []).map(sentRecipient),
+        guests: (guestsBy.get(t.id) ?? []).map(sentGuest),
       }));
   }
 

@@ -24,6 +24,7 @@ import {
   type ClientEventReason,
   type ClientEventRequest,
   type CreateTransferRequest,
+  type GuestOpenRequest,
   type Label,
   type OverrideReason,
   type PolicyRule,
@@ -43,6 +44,18 @@ export class OverrideDto {
 export class RecipientDto {
   @IsString() @Matches(UUID_V4) userId!: string;
   @IsString() @MaxLength(b64Max(SIZES.SEALED_KEY)) sealedKey!: string;
+}
+
+export class GuestLinkDto {
+  @IsString() @Matches(UUID_V4) linkId!: string;
+  // Deliberately loose: one address, no spaces or control characters. It is shown and watermarked, never mailed to.
+  @IsString() @MaxLength(320) @Matches(/^[^\s\u0000-\u001f\u007f@<>"',;]{1,64}@[^\s\u0000-\u001f\u007f@<>"',;]{1,255}$/) email!: string;
+  @IsString() @MaxLength(b64Max(SIZES.GUEST_WRAPPED_KEY)) wrappedKey!: string;
+  @IsString() @MaxLength(b64Max(SIZES.GUEST_VERIFIER)) verifier!: string;
+}
+
+export class GuestOpenDto implements GuestOpenRequest {
+  @IsString() @MaxLength(b64Max(SIZES.GUEST_PROOF)) proof!: string;
 }
 
 export class CreateTransferDto implements CreateTransferRequest {
@@ -65,6 +78,13 @@ export class CreateTransferDto implements CreateTransferRequest {
   @ValidateNested({ each: true })
   @Type(() => RecipientDto)
   recipients!: RecipientDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(SIZES.MAX_GUESTS)
+  @ValidateNested({ each: true })
+  @Type(() => GuestLinkDto)
+  guests?: GuestLinkDto[];
 }
 
 export class ClientEventDto implements ClientEventRequest {

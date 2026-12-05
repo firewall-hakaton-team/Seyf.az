@@ -18,6 +18,7 @@ import { AdminPage } from './pages/Admin';
 import { AuditPage } from './pages/Audit';
 import { ContactsPage } from './pages/Contacts';
 import { DrivePage } from './pages/Drive';
+import { GuestPage } from './pages/Guest';
 import { InboxPage } from './pages/Inbox';
 import { OnboardingPage } from './pages/Onboarding';
 import { OpenPage } from './pages/Open';
@@ -54,6 +55,13 @@ async function checkAnchor(remembered: AuditHeadMemo | undefined): Promise<Ancho
 }
 
 export function App() {
+  // A guest link is opened without an account: no sign-in, no keys, no local database.
+  const route = parseRoute(location.pathname);
+  if (route.name === 'guest') return <GuestPage linkId={route.linkId} />;
+  return <MemberApp />;
+}
+
+function MemberApp() {
   const [phase, setPhase] = useState<Phase>({ k: 'boot', msg: 'Starting…' });
   const [anchor, setAnchor] = useState<AnchorState>({ status: 'checking' });
   const [theme, toggleTheme] = useTheme();

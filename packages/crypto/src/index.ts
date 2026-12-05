@@ -13,7 +13,15 @@
 import {
   BACKUP_LEN,
   FORMAT_VERSION,
+  GUEST_CODE_BYTES,
+  GUEST_PLAIN_LEN,
+  GUEST_VERSION,
+  GUEST_WRAPPED_LEN,
   KEY_RECORD_LEN,
+  LABEL_GUEST_KEY,
+  LABEL_GUEST_PROOF,
+  LABEL_GUEST_VERIFIER,
+  LABEL_GUEST_WRAP,
   LABEL_KEYRECORD,
   OBJECT_HEADER_LEN,
   OBJECT_MAGIC,
@@ -30,6 +38,7 @@ import {
   fromUtf8,
   group,
   H,
+  Hk,
   keyCommit,
   keyRecordBytes,
   manifestSigningInput,
@@ -62,6 +71,7 @@ export type SeyfErrorCode =
   | 'BAD_SEALED_KEY'
   | 'BAD_COMMITMENT'
   | 'BAD_CIPHERTEXT'
+  | 'BAD_ACCESS_CODE'
   | 'BAD_INPUT';
 
 export class SeyfCryptoError extends Error {
@@ -341,6 +351,8 @@ export interface EncryptTransferInput {
   recipients: RecipientPublic[]; // verified + pinned by the caller (trust decision is the UI's, see sealFileKey rule)
   file: Bytes;
   meta: FileMeta;
+  /** §10: external recipients without an account; one guest link each (link ids from randomUuidV4()) */
+  guests?: { linkId: string }[];
 }
 
 export interface EncryptTransferOutput {
@@ -350,6 +362,18 @@ export interface EncryptTransferOutput {
   manifestBytes: Bytes; // canonical, fixed key order, no whitespace
   manifestSig: Bytes; // 64
   sealedKeys: { userId: string; sealedKey: Bytes /* 113 */ }[]; // same order as recipients
+  /** §10: same order as input.guests; secret and code are shown to the sender once and never sent to the server */
+  guestLinks: GuestLinkSecret[];
+}
+
+/** §10. `secret` (A, url-safe base64) goes in the link fragment; `code` (B) is read out by another channel.
+ *  Only `wrappedKey` and `verifier` are sent to the server. */
+export interface GuestLinkSecret {
+  linkId: string;
+  secret: string;
+  code: string; // "XXXX-XXXX"
+  wrappedKey: Bytes; // 153
+  verifier: Bytes; // 32, SHA3-256
 }
 
 function isIsoUtc(s: unknown): s is string {
@@ -429,6 +453,14 @@ export function encryptTransfer(input: EncryptTransferInput): EncryptTransferOut
   if (!isFileMeta({ name: meta?.name, type: meta?.type, size: meta?.size })) fail('BAD_INPUT', 'bad file metadata');
   if (meta.size !== file.length) fail('BAD_INPUT', 'meta.size must equal the file length');
   if (!Array.isArray(recipients) || recipients.length === 0) fail('BAD_INPUT', 'at least one recipient');
+  const guests = input.guests ?? [];
+  if (!Array.isArray(guests)) fail('BAD_INPUT', 'guests must be a list');
+  const seenGuests = new Set<string>();
+  for (const g of guests) {
+    uuidToBytes(g.linkId);
+    if (seenGuests.has(g.linkId)) fail('BAD_INPUT', 'duplicate guest link id');
+    seenGuests.add(g.linkId);
+  }
   const seen = new Set<string>();
   for (const r of recipients) {
     uuidToBytes(r.userId);
@@ -475,7 +507,10 @@ export function encryptTransfer(input: EncryptTransferInput): EncryptTransferOut
     const manifestBytes = serializeManifest(manifest);
     const manifestSig = s.crypto_sign_detached(manifestSigningInput(manifestBytes), sender.edSk);
 
-    return { object, ctLen: object.length, metaCt, manifestBytes, manifestSig, sealedKeys };
+    // §10: one wrapped key per guest link
+    const guestLinks = guests.map((g) => makeGuestLink(K, tid, sid, sender.edPk, g.linkId));
+
+    return { object, ctLen: object.length, metaCt, manifestBytes, manifestSig, sealedKeys, guestLinks };
   } finally {
     s.memzero(K);
     wipeSubkeys(sub);
@@ -618,32 +653,11 @@ export function openTransfer(input: OpenTransferInput): OpenTransferOutput {
   const selfUid = uuidToBytes(self.userId);
   // own public keys are derived locally from the secret keys, never taken from anywhere else
   const own = derivePublic(self);
-  for (const [name, b] of [['manifestBytes', input.manifestBytes], ['manifestSig', input.manifestSig], ['object', input.object], ['metaCt', input.metaCt], ['sealedKey', input.sealedKey]] as const) {
-    if (!(b instanceof Uint8Array)) fail('BAD_INPUT', `${name} must be bytes`);
-  }
+  requireAllBytes(input);
+  if (!(input.sealedKey instanceof Uint8Array)) fail('BAD_INPUT', 'sealedKey must be bytes');
 
-  // Step 1: signature over the stored bytes with the pinned key; sender id and key in the manifest must be the pinned ones
-  if (input.manifestSig.length !== 64 || !s.crypto_sign_verify_detached(input.manifestSig, manifestSigningInput(input.manifestBytes), input.pinnedSenderEdPk)) {
-    fail('BAD_SIGNATURE', 'manifest signature does not verify under the pinned sender key', 1);
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(fromUtf8(input.manifestBytes));
-  } catch {
-    fail('BAD_VERSION', 'manifest is not valid UTF-8 JSON', 2);
-  }
-  if (!isObj(parsed)) fail('BAD_VERSION', 'manifest is not an object', 2);
-  const psnd = parsed.sender;
-  if (!isObj(psnd) || psnd.id !== input.pinnedSenderId || psnd.ed_pk !== toB64(input.pinnedSenderEdPk)) {
-    fail('BAD_SIGNATURE', 'manifest sender is not the pinned sender', 1);
-  }
-
-  // Step 2: version and suite first, then the full schema and canonical form
-  if (parsed.v !== 1 || parsed.suite !== SUITE) fail('BAD_VERSION', 'unsupported manifest version or suite', 2);
-  const manifest = validateManifest(parsed, input.manifestBytes);
-
-  // Step 3: the transfer the user asked for
-  if (manifest.transfer_id !== input.requestedTransferId) fail('WRONG_TRANSFER', 'manifest is for a different transfer', 3);
+  // Steps 1–3
+  const manifest = checkManifest(input.manifestBytes, input.manifestSig, input.pinnedSenderId, input.pinnedSenderEdPk, input.requestedTransferId);
 
   // Step 4: own id in recipients, with x_fp equal to the locally computed own fingerprint
   const mine = manifest.recipients.find((r) => r.id === self.userId);
@@ -652,14 +666,8 @@ export function openTransfer(input: OpenTransferInput): OpenTransferOutput {
     fail('KEY_MISMATCH', 'the transfer was sealed to a different key for you', 4);
   }
 
-  // Step 5: advisory expiry by the local clock
-  const now = input.now ?? new Date();
-  if (Date.parse(manifest.expires_at) <= now.getTime()) fail('EXPIRED', 'transfer has expired', 5);
-
-  // Step 6: object length and hash, metadata hash
-  if (input.object.length !== manifest.ct_len) fail('BAD_OBJECT', 'object length does not match the manifest', 6);
-  if (!bytesEqual(H(input.object), fromB64(manifest.ct_hash))) fail('BAD_OBJECT', 'object hash does not match the manifest', 6);
-  if (!bytesEqual(H(input.metaCt), fromB64(manifest.meta_hash))) fail('BAD_OBJECT', 'metadata hash does not match the manifest', 6);
+  // Steps 5–6
+  checkExpiryAndObject(manifest, input.object, input.metaCt, input.now);
 
   // Step 7: open the sealed key; 65 bytes, version 0x01, transfer id and own id inside
   if (input.sealedKey.length !== SEALED_LEN) fail('BAD_SEALED_KEY', 'sealed key has the wrong length', 7);
@@ -684,17 +692,66 @@ export function openTransfer(input: OpenTransferInput): OpenTransferOutput {
     s.memzero(sp);
   }
 
+  try {
+    // Steps 8–9
+    return decryptWithKey(K, manifest, pinnedSid, input.metaCt, input.object);
+  } finally {
+    s.memzero(K);
+  }
+}
+
+function requireAllBytes(input: { manifestBytes: Bytes; manifestSig: Bytes; object: Bytes; metaCt: Bytes }): void {
+  for (const [name, b] of [['manifestBytes', input.manifestBytes], ['manifestSig', input.manifestSig], ['object', input.object], ['metaCt', input.metaCt]] as const) {
+    if (!(b instanceof Uint8Array)) fail('BAD_INPUT', `${name} must be bytes`);
+  }
+}
+
+/** Steps 1–3: signature over the stored bytes with the trusted sender key; sender in the manifest is that sender;
+ *  version, schema and canonical form; the transfer asked for. */
+function checkManifest(manifestBytes: Bytes, manifestSig: Bytes, senderId: string, senderEdPk: Bytes, requestedTransferId: string): Manifest {
+  const s = na();
+  if (manifestSig.length !== 64 || !s.crypto_sign_verify_detached(manifestSig, manifestSigningInput(manifestBytes), senderEdPk)) {
+    fail('BAD_SIGNATURE', 'manifest signature does not verify under the pinned sender key', 1);
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(fromUtf8(manifestBytes));
+  } catch {
+    fail('BAD_VERSION', 'manifest is not valid UTF-8 JSON', 2);
+  }
+  if (!isObj(parsed)) fail('BAD_VERSION', 'manifest is not an object', 2);
+  const psnd = parsed.sender;
+  if (!isObj(psnd) || psnd.id !== senderId || psnd.ed_pk !== toB64(senderEdPk)) {
+    fail('BAD_SIGNATURE', 'manifest sender is not the pinned sender', 1);
+  }
+  if (parsed.v !== 1 || parsed.suite !== SUITE) fail('BAD_VERSION', 'unsupported manifest version or suite', 2);
+  const manifest = validateManifest(parsed, manifestBytes);
+  if (manifest.transfer_id !== requestedTransferId) fail('WRONG_TRANSFER', 'manifest is for a different transfer', 3);
+  return manifest;
+}
+
+/** Steps 5–6: advisory expiry by the local clock; object length and hash; metadata hash. */
+function checkExpiryAndObject(manifest: Manifest, object: Bytes, metaCt: Bytes, now: Date | undefined): void {
+  if (Date.parse(manifest.expires_at) <= (now ?? new Date()).getTime()) fail('EXPIRED', 'transfer has expired', 5);
+  if (object.length !== manifest.ct_len) fail('BAD_OBJECT', 'object length does not match the manifest', 6);
+  if (!bytesEqual(H(object), fromB64(manifest.ct_hash))) fail('BAD_OBJECT', 'object hash does not match the manifest', 6);
+  if (!bytesEqual(H(metaCt), fromB64(manifest.meta_hash))) fail('BAD_OBJECT', 'metadata hash does not match the manifest', 6);
+}
+
+/** Steps 8–9 with the file key K (the caller wipes K). Plaintext only after the final tag. */
+function decryptWithKey(K: Uint8Array, manifest: Manifest, senderIdBytes: Uint8Array, metaCt: Bytes, object: Bytes): OpenTransferOutput {
+  const s = na();
   let sub: Subkeys | undefined;
   try {
     // Step 8: subkeys and ctx from the verified manifest fields; recompute key_commit
     sub = deriveSubkeys(K);
-    const ctx = transferCtx(uuidToBytes(manifest.transfer_id), pinnedSid, fromB64(manifest.sender.ed_pk), manifest.chunk_size);
+    const ctx = transferCtx(uuidToBytes(manifest.transfer_id), senderIdBytes, fromB64(manifest.sender.ed_pk), manifest.chunk_size);
     if (!bytesEqual(keyCommit(sub.kCom, ctx), fromB64(manifest.key_commit))) {
       fail('BAD_COMMITMENT', 'key commitment does not match', 8);
     }
 
     // Step 9: metadata, then every chunk; plaintext only after the final tag
-    const mc = input.metaCt;
+    const mc = metaCt;
     if (mc.length < 24 + 16) fail('BAD_CIPHERTEXT', 'metadata ciphertext too short', 9);
     let metaPt: Uint8Array;
     try {
@@ -711,15 +768,166 @@ export function openTransfer(input: OpenTransferInput): OpenTransferOutput {
       s.memzero(metaPt);
     }
     if (!isFileMeta(meta)) fail('BAD_CIPHERTEXT', 'metadata has the wrong shape', 9);
-    const file = decryptObject(input.object, sub.kFile, ctx);
+    const file = decryptObject(object, sub.kFile, ctx);
     if (file.length !== meta.size) {
       s.memzero(file);
       fail('BAD_CIPHERTEXT', 'file length does not match the metadata', 9);
     }
     return { manifest, meta: { name: meta.name, type: meta.type, size: meta.size }, file };
   } finally {
-    s.memzero(K);
     if (sub) wipeSubkeys(sub);
+  }
+}
+
+/* ---------------- 10. Guest links ---------------- */
+
+/** "XXXX-XXXX"; case-insensitive on input, I/L→1, O→0. */
+function parseGuestCode(display: string): Uint8Array {
+  if (typeof display !== 'string') fail('BAD_ACCESS_CODE', 'access code must be text');
+  const norm = display.toUpperCase().replace(/[\s-]/g, '').replace(/[IL]/g, '1').replace(/O/g, '0');
+  const b = crockfordDecode(norm, GUEST_CODE_BYTES);
+  if (!b) fail('BAD_ACCESS_CODE', 'access code has the wrong length or characters');
+  return b;
+}
+
+function parseGuestSecret(secret: string): Uint8Array {
+  const s = na();
+  if (typeof secret !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(secret)) fail('BAD_INPUT', 'link secret is malformed');
+  let a: Uint8Array;
+  try {
+    a = s.from_base64(secret, s.base64_variants.URLSAFE_NO_PADDING);
+  } catch {
+    fail('BAD_INPUT', 'link secret is malformed');
+  }
+  if (a.length !== 32) fail('BAD_INPUT', 'link secret is malformed');
+  return a;
+}
+
+function guestKeys(A: Uint8Array, linkId: Uint8Array, B: Uint8Array): { P: Uint8Array; W: Uint8Array } {
+  return {
+    P: Hk(A, concat(utf8(LABEL_GUEST_PROOF), linkId, B)),
+    W: Hk(A, concat(utf8(LABEL_GUEST_WRAP), linkId, B)),
+  };
+}
+
+function guestVerifierOf(P: Uint8Array): Uint8Array {
+  return na().crypto_hash_sha3256(concat(utf8(LABEL_GUEST_VERIFIER), P));
+}
+
+function guestAad(linkId: string): Uint8Array {
+  return utf8(LABEL_GUEST_KEY + linkId);
+}
+
+/** §10: the only place that wraps K for a guest. */
+function makeGuestLink(K: Uint8Array, tid: Uint8Array, sid: Uint8Array, senderEdPk: Uint8Array, linkId: string): GuestLinkSecret {
+  const s = na();
+  const lid = uuidToBytes(linkId);
+  const A = s.randombytes_buf(32);
+  const B = s.randombytes_buf(GUEST_CODE_BYTES);
+  const { P, W } = guestKeys(A, lid, B);
+  const plain = concat(Uint8Array.of(GUEST_VERSION), tid, lid, sid, senderEdPk, K);
+  try {
+    if (plain.length !== GUEST_PLAIN_LEN) fail('BAD_INPUT', 'internal: guest plaintext length');
+    const nonce = s.randombytes_buf(24);
+    const wrappedKey = concat(nonce, s.crypto_aead_xchacha20poly1305_ietf_encrypt(plain, guestAad(linkId), null, nonce, W));
+    if (wrappedKey.length !== GUEST_WRAPPED_LEN) fail('BAD_INPUT', 'internal: wrapped key length');
+    return {
+      linkId,
+      secret: s.to_base64(A, s.base64_variants.URLSAFE_NO_PADDING),
+      code: group(crockfordEncode(B), 4, '-'),
+      wrappedKey,
+      verifier: guestVerifierOf(P),
+    };
+  } finally {
+    s.memzero(plain);
+    s.memzero(W);
+    s.memzero(A);
+    s.memzero(B);
+  }
+}
+
+/** §10: the proof P the guest sends to open. Throws BAD_ACCESS_CODE for a malformed code. */
+export function guestProof(linkId: string, secret: string, code: string): Bytes {
+  const A = parseGuestSecret(secret);
+  const B = parseGuestCode(code);
+  const { P, W } = guestKeys(A, uuidToBytes(linkId), B);
+  na().memzero(W);
+  return P;
+}
+
+/** §10: V = SHA3-256("seyf/v1/guest-verifier" ‖ P), as the server computes it. */
+export function guestVerifier(proof: Bytes): Bytes {
+  requireBytes(proof, 32, 'proof');
+  return guestVerifierOf(proof);
+}
+
+export interface OpenGuestTransferInput {
+  requestedTransferId: string;
+  linkId: string;
+  secret: string; // from the URL fragment
+  code: string; // typed by the guest
+  manifestBytes: Bytes;
+  manifestSig: Bytes;
+  object: Bytes;
+  metaCt: Bytes;
+  wrappedKey: Bytes;
+  now?: Date;
+}
+
+export interface OpenGuestTransferOutput extends OpenTransferOutput {
+  /** the sender as bound inside the wrapped key (not taken from the server) */
+  sender: { id: string; edPk: Bytes };
+}
+
+/**
+ * §10 guest check: G1 unwrap (reported as step 7), then steps 1–3, 5–6, 8–9 of the recipient check.
+ * Any failure throws SeyfCryptoError and returns no plaintext.
+ */
+export function openGuestTransfer(input: OpenGuestTransferInput): OpenGuestTransferOutput {
+  const s = na();
+  const tid = uuidToBytes(input.requestedTransferId);
+  const lid = uuidToBytes(input.linkId);
+  const A = parseGuestSecret(input.secret);
+  const B = parseGuestCode(input.code);
+  requireAllBytes(input);
+  if (!(input.wrappedKey instanceof Uint8Array)) fail('BAD_INPUT', 'wrappedKey must be bytes');
+
+  // G1: unwrap; version, transfer id and link id inside
+  const { P, W } = guestKeys(A, lid, B);
+  s.memzero(P);
+  s.memzero(A);
+  if (input.wrappedKey.length !== GUEST_WRAPPED_LEN) {
+    s.memzero(W);
+    fail('BAD_SEALED_KEY', 'wrapped key has the wrong length', 7);
+  }
+  let gp: Uint8Array;
+  try {
+    gp = s.crypto_aead_xchacha20poly1305_ietf_decrypt(null, input.wrappedKey.subarray(24), guestAad(input.linkId), input.wrappedKey.subarray(0, 24), W);
+  } catch {
+    fail('BAD_SEALED_KEY', 'wrapped key does not open with this link and code', 7);
+  } finally {
+    s.memzero(W);
+  }
+  let K: Uint8Array;
+  let senderId: Uint8Array;
+  let senderEdPk: Uint8Array;
+  try {
+    if (gp.length !== GUEST_PLAIN_LEN || gp[0] !== GUEST_VERSION || !bytesEqual(gp.subarray(1, 17), tid) || !bytesEqual(gp.subarray(17, 33), lid)) {
+      fail('BAD_SEALED_KEY', 'wrapped key is not bound to this transfer and link', 7);
+    }
+    senderId = gp.slice(33, 49);
+    senderEdPk = gp.slice(49, 81);
+    K = gp.slice(81, 113);
+  } finally {
+    s.memzero(gp);
+  }
+  try {
+    const manifest = checkManifest(input.manifestBytes, input.manifestSig, bytesToUuid(senderId), senderEdPk, input.requestedTransferId);
+    checkExpiryAndObject(manifest, input.object, input.metaCt, input.now);
+    const out = decryptWithKey(K, manifest, senderId, input.metaCt, input.object);
+    return { ...out, sender: { id: bytesToUuid(senderId), edPk: senderEdPk } };
+  } finally {
+    s.memzero(K);
   }
 }
 

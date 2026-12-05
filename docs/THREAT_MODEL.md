@@ -22,6 +22,7 @@ Scope: Seyf as deployed by `compose.yaml` on one organisation's own host, with t
 | Outside attacker | Reaches the HTTPS origins; no account |
 | Authenticated insider | Valid Keycloak account, normal role; tries to read others' transfers |
 | Recipient | Legitimately opens a file; may try to open more than allowed or leak it |
+| Guest | External address without an account; holds a guest link and a code (crypto-spec §10) |
 | Curious or compromised server | Reads the database, object store and logs; may modify stored data |
 | Malicious server operator | Also controls the code the server delivers to browsers |
 | Network attacker | On the path between browser and server |
@@ -64,6 +65,10 @@ Browser (trusted for plaintext) ──TLS──► Caddy ──► API ──►
 | **E1** | Normal user uses admin or auditor functions | Roles read only from the verified token; checked in the service on every call | `admin.test.ts`, `audit.test.ts` (403, database unchanged) |
 | E2 | Exceed `max_opens` with parallel requests | One atomic `UPDATE … RETURNING` bound to transfer, caller, completion, revocation, expiry and counter | `open.test.ts` (parallel opens → exactly one success) |
 | E3 | SQL injection | Parameterised SQL only; DTO validation with whitelisting; UUID pipes | `transfers.dto.ts`; malformed input → 400 tests |
+| **G1** | Guess a guest's access code online | Code is 40 bits; 5 wrong proofs lock the link; `POST /api/guest/:id/open` limited to 10/min per client address; wrong codes audited (bounded by the lock) | `guest.service.ts`; `guest.test.ts` (lock after 5, 429 after 10) |
+| G2 | Server or mail system reads a guest's file | Link secret only in the URL fragment (never sent), code by another channel; server holds the wrapped key and a SHA3-256 verifier of the proof only | crypto-spec §10; web e2e (secret and code absent from every request); live blindness test for the link secret |
+| G3 | Server shows a guest a forged sender | Sender id and signing key are inside the wrapped key; the manifest signature is checked against them, not against server data | `guest.test.ts` in `packages/crypto` |
+| G4 | Anonymous caller floods the audit log | State refusals (locked, revoked, expired, used up) are not audited; wrong codes stop at the lock | `guest.test.ts` (audit count unchanged) |
 | E4 | Runtime role abuses the database | API runs as `seyf_api` with least privilege; migrations as a separate owner role | `001_init.sql` grants |
 
 ## 5. Residual risks (stated, not hidden)
@@ -77,6 +82,7 @@ Browser (trusted for plaintext) ──TLS──► Caddy ──► API ──►
 7. **Key transparency is single-log:** a server that shows different users different logs (a split view) is caught only when devices compare heads. The audit anchors can carry the log head too; gossip between clients is not built.
 7. **Lost recovery code and lost device** means the user's files cannot be recovered. By design; an admin can only reset keys, not read files.
 8. **Key verification is first-contact trust** unless users compare fingerprints out of band.
+9. **Guest links are only as strong as the two channels.** Whoever holds both the link and the code can open the file. The server together with the guest's mailbox can try all 2^40 codes offline against the stored verifier. Strictly confidential refuses guests for this reason. The sender name a guest sees comes from the server; the guest has no pinned key to compare.
 
 ## 6. Out of scope
 

@@ -74,6 +74,15 @@ function describe(e: AuditEvent, who: (id: unknown) => string): { text: ReactNod
         : { text: `Checked the chain: ${plural(num(d.checked), 'event')} intact` };
     case 'WATERMARK_LOOKUP':
       return { text: <>Looked up watermark <code>{str(d.code)}</code>{d.found ? <> (transfer <Tx id={d.transferId} />)</> : ' (no match)'}</> };
+    case 'GUEST_OPEN_GRANTED':
+      return { text: <>Guest link <code>{shortId(str(d.linkId))}</code> opened <Tx id={d.transferId} /> (open {num(d.openSeq)}, watermark <code>{str(d.watermarkCode)}</code>)</> };
+    case 'GUEST_OPEN_DENIED':
+      return {
+        text: <>Wrong code on guest link <code>{shortId(str(d.linkId))}</code> for <Tx id={d.transferId} />{d.reason === 'LOCKED' ? ': link locked' : ` (try ${num(d.attempts)})`}</>,
+        tone: d.reason === 'LOCKED' ? 'danger' : 'warn',
+      };
+    case 'GUEST_REVOKED':
+      return { text: <>Revoked guest link <code>{shortId(str(d.linkId))}</code> on <Tx id={d.transferId} /></>, tone: 'warn' };
   }
 }
 
@@ -230,8 +239,11 @@ export function AuditPage() {
             <div className="panel">
               <dl className="kv">
                 <dt>Recipient</dt>
-                <dd>{wm.recipientEmail}</dd>
-                <dt>Recipient id</dt>
+                <dd>
+                  {wm.recipientEmail}
+                  {wm.guest ? <span className="muted"> · guest link</span> : null}
+                </dd>
+                <dt>{wm.guest ? 'Guest link id' : 'Recipient id'}</dt>
                 <dd className="mono tiny">{wm.recipientId}</dd>
                 <dt>Transfer</dt>
                 <dd className="mono tiny">{wm.transferId}</dd>
@@ -323,7 +335,7 @@ export function AuditPage() {
                   return (
                     <tr key={e.seq}>
                       <td className="nowrap muted">{formatDateTime(e.ts)}</td>
-                      <td className="nowrap">{e.actor ? who(e.actor) : <span className="muted">System</span>}</td>
+                      <td className="nowrap">{e.actor ? who(e.actor) : <span className="muted">{e.action.startsWith('GUEST_OPEN') ? 'Guest' : 'System'}</span>}</td>
                       <td className={d.tone ? `tone-${d.tone}` : undefined}>{d.text}</td>
                       {raw ? (
                         <>
