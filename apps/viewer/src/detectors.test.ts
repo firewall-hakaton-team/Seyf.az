@@ -7,6 +7,7 @@ import {
   detectPhone,
   detectSecrecy,
   detectVoen,
+  voenChecksumValid,
   ibanMod97,
   luhn,
   normalizeText,
@@ -66,15 +67,30 @@ describe('FİN', () => {
 });
 
 describe('VÖEN', () => {
-  it('needs 10 digits ending in 1 or 2 near VÖEN/VOEN/TIN', () => {
-    expect(detectVoen('VÖEN: 1400057421')).toHaveLength(1);
+  it('computes the check digit like python-stdnum', () => {
+    expect(voenChecksumValid('1401555071')).toBe(true);
+    expect(voenChecksumValid('1401555081')).toBe(false);
+    expect(voenChecksumValid('1400057421')).toBe(true);
+  });
+  it('accepts real published VÖENs (banks and the customs committee)', () => {
+    for (const n of ['9900006111', '9900001881', '1301703781', '1300049571']) {
+      expect(voenChecksumValid(n)).toBe(true);
+      expect(detectVoen(`Hesab sahibi ${n}`)).toHaveLength(1); // found even without the word VÖEN
+    }
+  });
+  it('reports any 10 digits ending in 1 or 2 near VÖEN/VOEN/TIN', () => {
+    expect(detectVoen('VÖEN: 1400057421')).toEqual([{ rule: 'AZ_VOEN', index: 6, confidence: 'high' }]);
     expect(detectVoen('TIN 1400057422')).toHaveLength(1);
     expect(detectVoen('VOEN 1400057423')).toHaveLength(0); // ends in 3
-    expect(detectVoen('Sifariş nömrəsi 1400057421')).toHaveLength(0); // no context
+    expect(detectVoen('VÖEN 1234567891')[0]?.confidence).toBe('normal'); // bad check digit, still reported
   });
-  it('never rejects on the unofficial checksum', () => {
-    // Whatever the checksum says, a context-backed candidate is reported.
-    for (const n of ['1000000001', '9999999992', '1234567891']) expect(detectVoen(`VÖEN ${n}`)).toHaveLength(1);
+  it('accepts the 9-digit form with the leading zero dropped', () => {
+    expect(detectVoen('VÖEN 401555071')).toHaveLength(1);
+  });
+  it('without a context word, reports only numbers whose check digit holds', () => {
+    expect(detectVoen('Müqavilə tərəfi 1401555071')).toHaveLength(1);
+    expect(detectVoen('Sifariş nömrəsi 1401555081')).toHaveLength(0);
+    expect(detectVoen('Zəng: 0501555071')).toHaveLength(0); // leading 0 reads as a phone number
   });
 });
 

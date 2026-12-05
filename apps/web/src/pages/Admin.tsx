@@ -43,9 +43,8 @@ export function AdminPage() {
   return (
     <>
       <PageHead
-        eyebrow="Administration"
         title="Storage and transfers"
-        sub="Metadata the server already holds: sizes, owners, counts. File names, contents and keys never reach the server."
+        sub="Sizes, owners and counts. No names, content or keys."
         actions={
           <Button variant="ghost" size="sm" onClick={() => void load()}>
             <IconRefresh /> Refresh
@@ -81,7 +80,7 @@ export function AdminPage() {
           <section className="card">
             <div className="card-head">
               <h3>Usage by user</h3>
-              <span className="muted small">Reserved when an upload starts, freed when a transfer is deleted.</span>
+              
             </div>
             <div className="table-wrap">
               <table className="table">
@@ -121,7 +120,7 @@ export function AdminPage() {
           <section className="card mt-24">
             <div className="card-head">
               <h3>Live transfers</h3>
-              <span className="muted small">Newest first. Deleting one removes every recipient&rsquo;s key at once.</span>
+              <span className="muted small">Newest first</span>
             </div>
             {data.transfers.length === 0 ? (
               <p className="muted card-pad">No live transfers.</p>
@@ -190,9 +189,8 @@ export function AdminPage() {
       >
         {target ? (
           <p>
-            Transfer <span className="mono">{shortId(target.transferId)}</span> from {target.ownerEmail} will stop opening for all{' '}
-            {target.recipients} recipient{target.recipients === 1 ? '' : 's'}. Their sealed keys are erased and the ciphertext is removed.
-            This is recorded in the audit log and cannot be undone.
+            Transfer <span className="mono">{shortId(target.transferId)}</span> from {target.ownerEmail} closes for all {target.recipients}{' '}
+            recipient{target.recipients === 1 ? '' : 's'}. This cannot be undone.
           </p>
         ) : null}
       </Dialog>

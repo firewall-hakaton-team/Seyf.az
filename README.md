@@ -56,8 +56,11 @@ Requirements: Docker Desktop (Compose v2.24+), Node 24+, ports 443 and 80 free o
 ```sh
 npm ci --ignore-scripts          # once, for the tools in tools/
 infra/scripts/up.sh              # .env (if missing) -> build -> start -> wait healthy -> seed users -> URLs
-infra/scripts/trust-local-ca.sh  # prints the one sudo command that trusts Caddy's local CA (run it yourself)
+infra/scripts/trust-local-ca.sh  # prints the command that trusts Caddy's local CA on this OS (run it yourself)
 ```
+
+On Windows, run the scripts from Git Bash. If you cloned before `.gitattributes` existed, refresh the line endings once:
+`git rm -r --cached . && git reset --hard` (this discards uncommitted changes).
 
 | Origin | What |
 |---|---|
@@ -87,6 +90,8 @@ node tools/blindness/run.mjs <canary>           # canary must not appear in obje
 node tools/blindness/run.mjs <canary> --negative-control   # proves the search finds a planted canary
 node tools/smoke/oidc-login.mjs leyla           # real PKCE login through the proxy; checks iss/aud/azp/roles
 node tools/smoke/store-presign.mjs              # presigned PUT/GET through Caddy, write-once, forced headers
+npx playwright install chromium                 # once, the browser for the end-to-end test
+node tools/e2e/live.mjs                         # real logins, send, one-time open, audit, blindness; or set SEYF_BROWSER_CHANNEL=chrome|msedge
 TOKEN=$(node tools/smoke/oidc-login.mjs kamran --print-token)   # a token for tools/attack (see tools/attack/README.md)
 docker compose down                             # stop, keep data
 docker compose down -v                          # stop and DELETE all data (then gen-env.sh --force for new secrets)

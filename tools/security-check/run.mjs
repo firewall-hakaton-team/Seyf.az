@@ -20,8 +20,12 @@ const guard = async (name, fn) => {
 r.section('Secrets and configuration files');
 await guard('.env', async () => {
   const path = join(ROOT, '.env');
-  const mode = statSync(path).mode & 0o777;
-  r.check(mode === 0o600, '.env has mode 600', mode.toString(8));
+  if (process.platform === 'win32') {
+    r.skip('.env has mode 600 (no POSIX modes on NTFS)');
+  } else {
+    const mode = statSync(path).mode & 0o777;
+    r.check(mode === 0o600, '.env has mode 600', mode.toString(8));
+  }
   const env = readEnv();
   const expected = readFileSync(join(ROOT, '.env.example'), 'utf8')
     .split('\n').map((l) => /^([A-Z][A-Z0-9_]*)=/.exec(l)?.[1]).filter(Boolean);
