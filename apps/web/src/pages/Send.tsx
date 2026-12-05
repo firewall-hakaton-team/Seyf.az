@@ -228,7 +228,11 @@ export function SendPage() {
 
   const rule = LABEL_RULES[label];
   const flagged = scan.s === 'done' && scan.verdict === 'flagged';
-  const needsOverride = flagged && !rule.acceptsFlagged;
+  const notScanned = scan.s === 'done' && scan.verdict === 'not-scanned';
+  // Same rule as the server (policy.checkCreateTransfer): below Confidential, a flagged or unread file needs a stated reason.
+  const needsOverride = (flagged && !rule.acceptsFlagged) || (notScanned && !rule.acceptsNotScanned);
+  // Nothing was detected in an unread file, so "false positive" is not offered for it.
+  const reasons = notScanned ? OVERRIDE_REASONS.filter((r) => r !== 'false-positive') : OVERRIDE_REASONS;
   const blocked = recipients.some((r) => r.trust === 'changed');
   const firstContacts = recipients.filter((r) => r.trust === 'first-contact').length;
   const scanSettled = scan.s === 'done';
@@ -513,7 +517,14 @@ export function SendPage() {
             ) : null}
             {needsOverride ? (
               <div className="stack">
-                <Banner tone="warn" title={`${LABEL_INFO[label].title} does not allow flagged files`}>
+                <Banner
+                  tone="warn"
+                  title={
+                    notScanned
+                      ? `${LABEL_INFO[label].title} does not allow unchecked files`
+                      : `${LABEL_INFO[label].title} does not allow flagged files`
+                  }
+                >
                   Raise the label, or give a reason. The reason goes to the audit log.
                 </Banner>
                 <div className="row">
@@ -522,7 +533,7 @@ export function SendPage() {
                   </Button>
                 </div>
                 <div className="choices cols-1" role="radiogroup" aria-label="Override reason">
-                  {OVERRIDE_REASONS.map((r) => (
+                  {reasons.map((r) => (
                     <label className="choice" key={r}>
                       <input type="radio" name="override" value={r} checked={override === r} onChange={() => setOverride(r)} />
                       <span className="choice-title">{OVERRIDE_INFO[r]}</span>

@@ -204,12 +204,18 @@ export function checkCreateTransfer(f: CreateTransferFacts, now: Date): CreateTr
   if (new Set(f.verdictRules).size !== f.verdictRules.length) deny('duplicate verdict rule');
   if (f.verdict === 'flagged' && f.verdictRules.length === 0) deny('flagged verdict needs rule ids');
   if (f.verdict !== 'flagged' && f.verdictRules.length > 0) deny('rule ids only accompany a flagged verdict');
-  if (f.override !== undefined && f.verdict !== 'flagged') deny('override only applies to a flagged verdict');
+  if (f.override !== undefined && f.verdict === 'clean') deny('override only applies to a flagged or not-scanned verdict');
 
   let overrideUsed = false;
   if (f.verdict === 'flagged') {
     if (rule.acceptsFlagged) overrideUsed = f.override !== undefined;
     else if (f.override === undefined) deny('a flagged file needs a higher label or an override reason');
+    else overrideUsed = true;
+  } else if (f.verdict === 'not-scanned') {
+    // Nothing was detected, so "false positive" cannot be the reason; the file was simply not read.
+    if (f.override?.reason === 'false-positive') deny('false-positive does not apply to a file that was not scanned');
+    if (rule.acceptsNotScanned) overrideUsed = f.override !== undefined;
+    else if (f.override === undefined) deny('a file the policy check could not read needs a higher label or an override reason');
     else overrideUsed = true;
   }
   return { overrideUsed };

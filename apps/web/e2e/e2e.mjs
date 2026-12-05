@@ -45,7 +45,7 @@ async function onboard(page, name) {
   return groups.join('-');
 }
 
-async function sendFile(page, { name, mime, buffer, label, override, shotName }) {
+async function sendFile(page, { name, mime, buffer, label, override, shotName, onBeforeOverride }) {
   await page.goto(APP + '/send');
   await page.locator('input[type=file]').setInputFiles({ name, mimeType: mime, buffer });
   const verdict = page.locator('.verdict .strong').filter({ hasText: /^(Sensitive data found|No sensitive data found|Not scanned)$/ });
@@ -57,6 +57,7 @@ async function sendFile(page, { name, mime, buffer, label, override, shotName })
   await page.locator('.recipient-card').first().waitFor();
   const trust = await page.locator('.recipient-card .badge').first().innerText();
   if (label) await page.locator(`.choice:has(input[value="${label}"])`).click();
+  if (onBeforeOverride) await onBeforeOverride();
   if (override) await page.locator(`.choice:has(input[value="${override}"])`).click();
   if (shotName) await shot(page, shotName);
   await page.getByRole('button', { name: 'Encrypt and send' }).click();
@@ -107,8 +108,13 @@ try {
 
   /* 4. A binary file → not-scanned */
   const bin = Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4, 5]);
-  const s3 = await sendFile(L.page, { name: 'archive.zip', mime: 'application/zip', buffer: bin });
+  let blockedWithoutReason = false;
+  const s3 = await sendFile(L.page, {
+    name: 'archive.zip', mime: 'application/zip', buffer: bin, override: 'business-need-approved',
+    onBeforeOverride: async () => { blockedWithoutReason = await L.page.getByRole('button', { name: 'Encrypt and send' }).isDisabled(); },
+  });
   ok('viewer scan: zip → not-scanned (never clean)', s3.vtext === 'Not scanned', s3.vtext);
+  ok('not-scanned at Internal: send disabled until a reason is chosen, then sent', blockedWithoutReason && /^[0-9a-f-]{36}$/.test(s3.id), s3.id);
 
   /* 5. Rauf: inbox, open text, download */
   await R.page.goto(APP + '/');

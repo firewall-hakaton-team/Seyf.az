@@ -250,6 +250,7 @@ export class TransfersService {
             transferId: body.transferId,
             label: body.label,
             reason: body.override!.reason,
+            verdict: body.verdict,
             rules: body.verdictRules.join(','),
           },
         });
