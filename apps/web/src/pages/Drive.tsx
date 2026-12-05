@@ -402,7 +402,7 @@ export function DrivePage({ dirId }: { dirId: string | null }) {
             <span>Files</span>
           </div>
           <div className="card stat">
-            <b>{top ? mimeLabel(top.mime) : '—'}</b>
+            <b>{top ? mimeLabel(top.mime) : 'none'}</b>
             <span>{top ? `Most space: ${formatBytes(top.size)} in ${plural(top.count, 'file', 'files')}` : 'Most space'}</span>
           </div>
         </div>

@@ -573,7 +573,7 @@ export function SendPage() {
               <dt>Content check</dt>
               <dd>
                 {!file ? (
-                  <span className="muted">—</span>
+                  <span className="muted">not yet</span>
                 ) : !scanSettled ? (
                   'Checking…'
                 ) : scan.s === 'done' && scan.verdict === 'clean' ? (

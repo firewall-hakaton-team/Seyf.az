@@ -37,7 +37,7 @@ describe('key transparency log (#27)', () => {
     const mine = entries.filter((e) => e.userId === alice.id);
     expect(mine).toHaveLength(1);
     expect(mine[0]).toMatchObject({ kind: 'REGISTERED', krHash: createHash('sha256').update(row.key_record).digest('base64') });
-    let prev = TRANSPARENCY_GENESIS;
+    let prev: Buffer = TRANSPARENCY_GENESIS;
     for (const e of entries) {
       expect(e.prevHash).toBe(prev.toString('base64'));
       const h = transparencyHash(prev, { seq: e.seq, ts: e.ts, userId: e.userId, kind: e.kind, krHash: e.krHash });

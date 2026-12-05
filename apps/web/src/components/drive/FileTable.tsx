@@ -131,7 +131,7 @@ export function FileTable({
                     <Status item={item} upload={uploadByFile.get(item.id)} />
                   </div>
                 </td>
-                <td className="num nowrap">{dir || item.size === null ? '—' : formatBytes(item.size)}</td>
+                <td className="num nowrap">{dir || item.size === null ? '' : formatBytes(item.size)}</td>
                 <td className="nowrap muted">{mimeLabel(item.mime)}</td>
                 <td className="nowrap muted">{formatDateTime(item.fileModifiedAt)}</td>
                 <td>
