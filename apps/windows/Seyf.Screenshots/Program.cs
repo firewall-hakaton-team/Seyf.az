@@ -13,7 +13,7 @@ using Seyf.Windows.Views;
 var outDir = args.Length > 0 ? args[0] : "screenshots";
 Directory.CreateDirectory(outDir);
 Sodium.Init();
-AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).WithInterFont().SetupWithoutStarting();
+AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).WithSeyfFont().SetupWithoutStarting();
 
 var backend = new DemoBackend();
 await Run(backend.SeedAsync());
@@ -82,6 +82,24 @@ var ask = drive.NewFolderCommand.ExecuteAsync(null);
 Shot("dialog-new-folder");
 shell.Dialog!.CancelCommand.Execute(null);
 await Run(ask);
+var del = drive.DeleteCommand.ExecuteAsync(drive.Items.First(i => i.Name == "Notes.md"));
+Shot("dialog-delete");
+shell.Dialog!.CancelCommand.Execute(null);
+await Run(del);
+
+// Uploads: two local files through the same path as drag-and-drop, shown in the Transfers card.
+var tmp = Path.Combine(Path.GetTempPath(), "seyf-shots-up-" + Guid.NewGuid().ToString("N")[..8]);
+Directory.CreateDirectory(tmp);
+var a = Path.Combine(tmp, "Board minutes.pdf");
+var b = Path.Combine(tmp, "Site photos.zip");
+File.WriteAllBytes(a, new byte[300_000]);
+File.WriteAllBytes(b, new byte[2_400_000]);
+await Run(drive.UploadPaths([a, b]));
+shell.Notice = null;
+Shot("drive-uploaded");
+Directory.Delete(tmp, true);
+drive.ClearFinishedCommand.Execute(null);
+
 await Run(drive.OpenCommand.ExecuteAsync(drive.Items.First(i => i.Name == "Broken")));
 var broken = drive.Items.Single();
 var h = session.Volume!.Open(broken.Node);
@@ -91,9 +109,14 @@ await Run(session.Volume.CloseAsync(h));
 Shot("drive-tampered-file");
 shell.Notice = null;
 await Run(drive.GoToCommand.ExecuteAsync(drive.Crumbs[0]));
-drive.OpenSettingsCommand.Execute(null);
+await Run(drive.OpenCommand.ExecuteAsync(drive.Items.First(i => i.Name == "Design")));
+drive.Filter = "nothing-like-this";
+Shot("drive-no-matches");
+drive.Filter = "";
+await Run(drive.GoToCommand.ExecuteAsync(drive.Crumbs[0]));
+shell.OpenSettingsCommand.Execute(null);
 Shot("settings");
-drive.Settings!.CloseCommand.Execute(null);
+shell.Settings!.CloseCommand.Execute(null);
 
 // 4. Locked.
 await Run(drive.LockCommand.ExecuteAsync(null));
