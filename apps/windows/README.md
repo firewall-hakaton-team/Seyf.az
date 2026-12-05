@@ -1,18 +1,22 @@
 # apps/windows: Seyf for Windows
 
-This is a tray app that mounts Seyf **My files** as drive `S:`. It is built with C# and .NET 8, uses WinFsp for the
-drive and libsodium through P/Invoke. To use it, see [docs/windows-client.md](../../docs/windows-client.md).
+This is the Seyf desktop app for Windows. It is a window with sign-in, a set-up wizard, a lock screen and a file
+browser for **My files**, and it can also show My files as drive `S:` in File Explorer. It is built with C# and
+.NET 8 and Avalonia, uses WinFsp for the drive and libsodium through P/Invoke. To use it, see
+[docs/windows-client.md](../../docs/windows-client.md).
+
+To try it without a server, on any OS, run `dotnet run --project apps/windows/Seyf.Windows -- --demo`.
 
 | Project | What |
 |---|---|
 | `Seyf.Core` | Cross-platform core: `seyf-drive-v1` and identity crypto, the `/api/storage` client with scoped TLS trust, OIDC with PKCE and loopback, the key vault, and the volume logic (path map, chunked reads, buffered writes, NTSTATUS mapping) |
-| `Seyf.Core.Tests` | xUnit: known-answer tests against `packages/crypto`, the volume against a fake server, auth, and live API tests (skipped unless `SEYF_LIVE_TOKEN` is set) |
-| `Seyf.Windows` | WinFsp adapter (`SeyfFileSystem`), DPAPI vault, Credential Manager, tray UI, idle and session lock |
+| `Seyf.Core.Tests` | xUnit: known-answer tests against `packages/crypto`, the volume against the in-memory server, auth, and live API tests (skipped unless `SEYF_LIVE_TOKEN` is set) |
+| `Seyf.Windows` | The app: Avalonia views and view models (`Views/`, `ViewModels/`), the session state machine and backends (`Services/`), and the Windows parts (`Platform/`: WinFsp adapter, DPAPI vault, Credential Manager) |
+| `Seyf.Screenshots` | Drives the app headless through every screen in demo mode and saves PNGs (`docs/img/windows/`) |
 
 ## Prerequisites
 
-- **.NET 8 SDK.** It builds on Windows, and `Seyf.Windows` also builds on Linux or macOS through
-  `EnableWindowsTargeting`.
+- **.NET 8 SDK.** Everything builds on Windows, Linux and macOS. Off Windows the app runs in demo mode only.
 - **WinFsp 2.1 or later** from <https://winfsp.dev/rel/>, to run the drive. This needs admin rights once, for the
   MSI. WinFsp is GPLv3 with a FLOSS exception; proprietary distribution needs a commercial WinFsp licence.
 - **A Seyf stack** whose Keycloak has the `seyf-windows` client (`infra/keycloak/realm-seyf.json`).
@@ -21,8 +25,9 @@ drive and libsodium through P/Invoke. To use it, see [docs/windows-client.md](..
 
 ```powershell
 dotnet test apps/windows/Seyf.Core.Tests        # unit and known-answer tests (Linux too)
-dotnet build apps/windows/Seyf.Windows          # the tray app
+dotnet run --project apps/windows/Seyf.Windows -- --demo   # the app, offline, with sample files
 pwsh apps/windows/publish.ps1                   # self-contained single file: apps/windows/publish/Seyf.exe
+dotnet run --project apps/windows/Seyf.Screenshots -- docs/img/windows   # re-render the screenshots
 ```
 
 To regenerate the known-answer vectors after a change to `packages/crypto`, run

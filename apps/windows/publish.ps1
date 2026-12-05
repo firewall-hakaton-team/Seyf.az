@@ -1,4 +1,4 @@
-# Self-contained build of the Seyf tray app for 64-bit Windows.
+# Self-contained build of the Seyf desktop app for 64-bit Windows.
 #   pwsh apps/windows/publish.ps1            -> apps/windows/publish/Seyf.exe (+ native libsodium)
 # Needs the .NET 8 SDK. Running the result needs the WinFsp runtime (https://winfsp.dev/rel/), see apps/windows/README.md.
 $ErrorActionPreference = 'Stop'

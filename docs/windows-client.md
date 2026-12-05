@@ -1,10 +1,38 @@
 # Seyf for Windows
 
-Seyf for Windows is a tray app that mounts **My files** as a drive letter (`S:` by default) in File Explorer. Every
-name and file is decrypted on the PC, in memory, with the same `seyf-drive-v1` crypto the web app uses. The server
-still sees only ciphertext. For the design, see [windows-client-plan.md](windows-client-plan.md).
+Seyf for Windows is a desktop app for **My files**. It has a full file browser in its own window, and it can also
+show My files as a drive letter (`S:` by default) in File Explorer. Every name and file is decrypted on the PC, in
+memory, with the same `seyf-drive-v1` crypto the web app uses. The server still sees only ciphertext. For the
+design, see [windows-client-plan.md](windows-client-plan.md).
 
-## What works
+| Sign in | Set up this PC | Check the fingerprint |
+|---|---|---|
+| ![Sign in](img/windows/01-sign-in.png) | ![Recovery code](img/windows/03-setup-recovery-code.png) | ![Fingerprint](img/windows/05-setup-fingerprint.png) |
+| **My files** | **Tampered file refused** | **Locked** |
+| ![My files](img/windows/06-drive-my-files.png) | ![Tampered](img/windows/09-drive-tampered-file.png) | ![Locked](img/windows/11-locked.png) |
+
+## The app
+
+| Screen | What it does |
+|---|---|
+| Sign in | One button opens your browser to sign in with your organisation account (OIDC + PKCE). The app never sees your password. It continues by itself when the browser is done. |
+| Set up this PC | First run only. Paste your recovery code, or choose a `.seyfkey` file and its passphrase. Then compare the fingerprint with the web app and confirm. |
+| My files | Breadcrumbs, filter, Upload (button or drag and drop), New folder, Download, Rename, Delete, multi-select, keyboard (Enter, Backspace, F2, Delete, F5). Storage use and the account are in the sidebar. |
+| File Explorer switch | Shows or hides My files as `S:`. "Open in File Explorer" opens the drive. The browser and the drive share one volume, so a change in one shows in the other. |
+| Settings (gear) | Drive letter, mount on unlock, auto-lock minutes, server addresses, private CA file. |
+| Locked | Keys are on the PC (DPAPI) but not in memory. One click unlocks. |
+
+Closing the window while the drive is mounted keeps Seyf in the tray (Open Seyf, Open drive, Lock, Quit), so the
+drive stays available. Otherwise closing quits.
+
+### Demo mode
+
+`Seyf.exe --demo` (and any run off Windows) uses an offline server inside the app, with sample files and the
+public test identity from the known-answer vectors. The set-up screen offers its recovery code and key file.
+Nothing is sent anywhere and the demo keys live in a temp folder that is deleted on exit. The File Explorer drive
+is not available in demo mode.
+
+## What the drive does
 
 | In Explorer | What happens |
 |---|---|
@@ -53,11 +81,11 @@ The server stays zero-knowledge. This client sits inside the trust boundary, nex
 
 Also:
 
-- **Lock** (from the tray, after 15 minutes idle, or when Windows locks) saves open files, unmounts and wipes every
+- **Lock** (the lock button, the tray, after 15 minutes idle, or when Windows locks) saves open files, unmounts and wipes every
   key and plaintext byte from memory. **Unlock** reads the keys from DPAPI again. Lock protects memory and the
   mounted drive. It does not protect against malware already running as you, which could also call DPAPI. That is
   the same limit the browser has.
-- **No logs.** Seyf writes no log file. Errors appear in the tray without file names or content. Seyf excludes
+- **No logs.** Seyf writes no log file. Errors appear in the window without content. Seyf excludes
   itself from Windows Error Reporting, so a crash ships no heap.
 - **Sign-in.** Sign-in uses OIDC authorization code with PKCE (S256) in your default browser, with a loopback
   redirect to `http://127.0.0.1:47613/callback`. `seyf-windows` is a public client, so Seyf never sees your
@@ -99,19 +127,19 @@ anywhere, such as `%LOCALAPPDATA%\Programs\Seyf\`. To start it at sign-in, put a
 
 First run:
 
-1. Start `Seyf.exe`. A shield icon appears in the tray.
-2. Choose **Sign in…** and finish signing in in the browser tab that opens.
-3. Choose **Set up this PC → With my recovery code…** (or **With a key file**).
-4. Compare the fingerprint with the web app (Contacts → Your fingerprint) and confirm.
-5. `S:` appears. Double-click the tray icon to open it.
+1. Start `Seyf.exe`. The Seyf window opens.
+2. Click **Sign in with your browser** and finish signing in in the tab that opens.
+3. On **Set up this PC**, paste your recovery code (or choose the **Key file** tab).
+4. Compare the fingerprint with the web app (Contacts → Your fingerprint) and click **They match**.
+5. Your files appear. `S:` appears in File Explorer too, unless you turned that off in Settings.
 
-Later runs resume silently, using the stored refresh token. They mount after **Unlock and mount S:**, or at once if
-started with `Seyf.exe --mount`. `Seyf.exe --exit` saves, unmounts, wipes and quits the running instance.
+Later runs sign in silently with the stored refresh token and unlock with the keys DPAPI holds. Starting `Seyf.exe`
+again brings the open window to the front. `Seyf.exe --exit` saves, unmounts, wipes and quits the running instance.
 
 ### Configuration
 
 The config file is `%LOCALAPPDATA%\Seyf\config.json`. It is written with these defaults on first run and holds no
-secrets.
+secrets. Settings in the app edit it.
 
 ```json
 {
@@ -123,7 +151,8 @@ secrets.
   "caFile": null,
   "drive": "S:",
   "idleLockMinutes": 15,
-  "cacheMiB": 64
+  "cacheMiB": 64,
+  "mountOnUnlock": true
 }
 ```
 
@@ -131,7 +160,7 @@ If you change `redirectPort`, also change the redirect URI of the `seyf-windows`
 
 ### Remove
 
-To remove Seyf from this PC, choose **Sign out and remove keys from this PC…**. This unmounts the drive, revokes the
+To remove Seyf from this PC, choose **Sign out** in the account menu (or "Not you? Sign out" when locked). This unmounts the drive, revokes the
 refresh token, deletes it from Credential Manager and overwrites and deletes `keys.bin`. Then delete `Seyf.exe` and
 `%LOCALAPPDATA%\Seyf`.
 
@@ -140,7 +169,8 @@ refresh token, deletes it from Credential Manager and overwrites and deletes `ke
 | What | Where | How |
 |---|---|---|
 | Crypto known-answer tests (sealed key, names, 4 MiB, empty and multi-chunk, wrong key, flipped byte, key export) | `apps/windows/Seyf.Core.Tests/CryptoKatTests.cs`, vectors from `tools/windows-e2e/gen-kats.mjs` | `dotnet test apps/windows/Seyf.Core.Tests` (Linux or Windows) |
-| Volume logic against an in-memory server with the real API rules | `VolumeTests.cs`, `FakeStorageApi.cs` | same |
+| Volume logic against an in-memory server with the real API rules | `VolumeTests.cs`, `Seyf.Core/Api/InMemoryStorageApi.cs` | same |
+| Every screen of the app, headless, in demo mode | `apps/windows/Seyf.Screenshots` | `dotnet run --project apps/windows/Seyf.Screenshots -- <dir>` |
 | Sign-in (PKCE, loopback state) and key vault (pin, wrong user, tampered record) | `AuthTests.cs` | same |
 | Live API: the volume against the compose stack as Leyla | `LiveApiTests.cs` | `node tools/windows-e2e/seed.mjs && node tools/windows-e2e/run-live-api.mjs` |
 | Drive E2E steps 1 to 9, the plaintext scan, server blindness | `tools/windows-e2e/e2e.ps1`, `security-scan.ps1` | `pwsh tools/windows-e2e/e2e.ps1` on Windows, with the stack up and the PC set up once as Leyla |
