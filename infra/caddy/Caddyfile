@@ -123,7 +123,7 @@
 		-Via
 	}
 	request_body {
-		max_size 110MB
+		max_size 250MB
 	}
 	reverse_proxy seyf-store:9000 {
 		# do NOT rewrite Host; it is part of the SigV4 signature

@@ -5,6 +5,7 @@
 //
 // The browser ignores certificate errors for the local Caddy CA only; production uses the organisation's CA.
 import { chromium } from 'playwright';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -208,6 +209,42 @@ try {
   const gl = again.status === 200 ? JSON.parse(again.body.toString()) : null;
   ok('public guest landing counts the open and names no file', !!gl && gl.opensUsed === 1 && !JSON.stringify(gl).includes(CANARY) && !('name' in gl), `${again.status} opensUsed=${gl?.opensUsed}`);
   await G.ctx.close();
+
+  /* 5c. Several files in one transfer: one flagged file needs a reason for the whole transfer; each file comes back intact */
+  const parts = [
+    { name: 'contract.txt', mimeType: 'text/plain', buffer: Buffer.from(`Service contract\nReference ${CANARY}\n`) },
+    { name: 'annex-payments.csv', mimeType: 'text/csv', buffer: Buffer.from('payee,account\nVendor,AZ21NABZ00000000137010001944\n') },
+    { name: 'annex-scan.bin', mimeType: 'application/octet-stream', buffer: crypto.randomBytes(150_000) },
+  ];
+  await L.page.goto(APP + '/send');
+  await L.page.locator('input[type=file]').setInputFiles(parts);
+  await L.page.locator('.file-pill').nth(2).waitFor({ timeout: 30000 });
+  await L.page.locator('.verdict .strong').filter({ hasText: /^Sensitive data found$/ }).waitFor({ timeout: 60000 });
+  await L.page.getByLabel('Search recipients').fill('rauf');
+  await L.page.locator('.result', { hasText: 'rauf@seyf.local' }).click();
+  await L.page.locator('.recipient-card').first().waitFor();
+  await L.page.locator('.choice:has(input[value="internal"])').click();
+  const needsReason = await L.page.getByRole('radiogroup', { name: 'Override reason' }).isVisible();
+  ok('one flagged file among three asks for a reason for the whole transfer', needsReason && !(await L.page.getByRole('button', { name: 'Encrypt and send' }).isEnabled()));
+  await L.page.locator('.choice:has(input[value="recipient-authorised"])').click();
+  await shot(L.page, 'leyla-multi-send-form');
+  await L.page.getByRole('button', { name: 'Encrypt and send' }).click();
+  await L.page.getByText(/Encrypted for 1 recipient/).waitFor({ timeout: 60000 });
+  const multiId = (await L.page.locator('code').filter({ hasText: /^[0-9a-f-]{36}$/ }).first().innerText()).trim();
+  ok('leyla: three files sent as one transfer', /^[0-9a-f-]{36}$/.test(multiId), multiId);
+
+  await R.page.goto(`${APP}/t/${multiId}`);
+  await R.page.getByRole('button', { name: 'Open securely' }).click({ timeout: 30000 });
+  await R.page.getByRole('heading', { name: '3 files' }).waitFor({ timeout: 60000 });
+  await shot(R.page, 'rauf-multi-opened');
+  const same = [];
+  for (const [i, p] of parts.entries()) {
+    await R.page.locator('.file-choice').nth(i).click();
+    const [dl] = await Promise.all([R.page.waitForEvent('download'), R.page.getByRole('button', { name: `Download ${p.name}` }).click()]);
+    const got = fs.readFileSync(await dl.path());
+    same.push(dl.suggestedFilename() === p.name && got.equals(p.buffer));
+  }
+  ok('rauf: each of the three files opens and matches the original bytes', same.length === 3 && same.every(Boolean), same.join(','));
 
   /* 6. Auditor verifies the chain */
   const A = await loginAndEnrol(browser, 'audit');

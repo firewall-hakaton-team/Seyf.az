@@ -49,14 +49,18 @@ const NINE: { title: string; sub: string }[] = [
 
 const REASON_SET = new Set<string>(CLIENT_EVENT_REASONS);
 
-interface Result {
-  manifest: Manifest;
+interface OpenedFile {
   meta: FileMeta;
   name: string;
   /** what the isolated viewer shows (bytes and declared type agree), or null: download only */
   preview: DocKind | null;
   /** what the sender said the file is */
   declared: DocKind | null;
+}
+
+interface Result {
+  manifest: Manifest;
+  files: OpenedFile[];
   watermark: boolean;
   sender: CheckedContact;
 }
@@ -73,13 +77,14 @@ export function OpenPage({ transferId }: { transferId: string }) {
   const [running, setRunning] = useState(false);
   const [failure, setFailure] = useState<{ title: string; text: string; retryDownload?: boolean; senderChange?: CheckedContact } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
+  const [selected, setSelected] = useState(0);
   const [contacts, setContacts] = useState<Map<string, ContactPin>>(new Map());
   const [receipt, setReceipt] = useState<'idle' | 'sending' | 'sent' | 'failed'>('idle');
 
   const opened = useRef<OpenTransferResponse | null>(null);
   const openedAt = useRef<number>(0);
   const sender = useRef<CheckedContact | null>(null);
-  const plaintext = useRef<Uint8Array | null>(null);
+  const plaintext = useRef<Uint8Array[]>([]);
 
   const [channel, setChannel] = useState<ViewerChannel | null>(null);
   const [render, setRender] = useState<{ s: 'idle' | 'running' | 'done' | 'error'; pages?: number; msg?: string }>({ s: 'idle' });
@@ -87,8 +92,8 @@ export function OpenPage({ transferId }: { transferId: string }) {
   // Drop plaintext and the released key material on session wipe and when leaving the page.
   useEffect(() => {
     const drop = () => {
-      zero(plaintext.current);
-      plaintext.current = null;
+      zero(...plaintext.current);
+      plaintext.current = [];
       opened.current = null;
     };
     const un = onWipe(drop);
@@ -210,12 +215,14 @@ export function OpenPage({ transferId }: { transferId: string }) {
         now: new Date(),
       });
       setNine(Array(9).fill('ok'));
-      plaintext.current = out.file;
-      const name = sanitizeFileName(out.meta.name);
-      const preview = previewKind(out.file, out.meta.type, name);
-      const declared = declaredKind(out.meta.type, name);
+      plaintext.current = out.files.map((f) => f.file);
+      const files = out.files.map((f) => {
+        const name = sanitizeFileName(f.meta.name);
+        return { meta: f.meta, name, preview: previewKind(f.file, f.meta.type, name), declared: declaredKind(f.meta.type, name) };
+      });
       const labelRule = (LABEL_RULES as Record<string, { watermark: boolean } | undefined>)[out.manifest.label];
-      setResult({ manifest: out.manifest, meta: out.meta, name, preview, declared, watermark: o.watermarkRequired || !!labelRule?.watermark, sender: s });
+      setSelected(0);
+      setResult({ manifest: out.manifest, files, watermark: o.watermarkRequired || !!labelRule?.watermark, sender: s });
       if (o.receiptRequested) void sendReceipt();
       void db.listContacts().then((l) => setContacts(new Map(l.map((c) => [c.userId, c]))));
     } catch (e) {
@@ -268,10 +275,12 @@ export function OpenPage({ transferId }: { transferId: string }) {
   };
 
   /* ---------- rendering (PDF, DOCX, XLSX) ---------- */
+  const shown = result?.files[selected];
   useEffect(() => {
-    if (!result?.preview || !channel || render.s !== 'idle' || !plaintext.current) return;
+    const bytes = plaintext.current[selected];
+    if (!result || !shown?.preview || !channel || render.s !== 'idle' || !bytes) return;
     setRender({ s: 'running' });
-    const data = toArrayBuffer(plaintext.current);
+    const data = toArrayBuffer(bytes);
     channel
       .request({
         kind: 'render',
@@ -279,19 +288,27 @@ export function OpenPage({ transferId }: { transferId: string }) {
         watermark: { enabled: result.watermark, text: `${me.email} · ${formatUtc(new Date())}`, code: opened.current?.watermarkCode ?? '' },
       })
       .then(
-        (r) => setRender(r.kind === 'rendered' ? { s: 'done', pages: r.pages } : { s: 'error', msg: `The viewer could not render this ${DOC_KIND_LABEL[result.preview ?? 'pdf']} file.` }),
+        (r) => setRender(r.kind === 'rendered' ? { s: 'done', pages: r.pages } : { s: 'error', msg: `The viewer could not render this ${DOC_KIND_LABEL[shown.preview ?? 'pdf']} file.` }),
         () => setRender({ s: 'error', msg: 'The viewer did not respond.' }),
       );
-  }, [result, channel, render.s, me.email]);
+  }, [result, shown, selected, channel, render.s, me.email]);
 
-  const download = () => {
-    const b = plaintext.current;
-    if (!b || !result) return;
+  const select = (i: number) => {
+    if (i === selected) return;
+    setChannel(null);
+    setRender({ s: 'idle' });
+    setSelected(i);
+  };
+
+  const download = (i: number) => {
+    const b = plaintext.current[i];
+    const f = result?.files[i];
+    if (!b || !f) return;
     // Never navigate to a blob: URL (it would run in our origin). Force a download with a neutral type.
     const url = URL.createObjectURL(new Blob([b as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = result.name;
+    a.download = f.name;
     a.rel = 'noopener';
     a.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
@@ -317,12 +334,21 @@ export function OpenPage({ transferId }: { transferId: string }) {
     <>
       <PageHead
         meta={`transfer ${shortId(transferId)}`}
-        title={result ? result.name : landing.role === 'owner' ? 'Your transfer' : 'Encrypted file'}
+        title={result ? (result.files.length > 1 ? `${result.files.length} files` : result.files[0]!.name) : landing.role === 'owner' ? 'Your transfer' : 'Encrypted file'}
       />
 
       {result ? (
         <>
-          <ResultView result={result} contacts={contacts} selfId={me.userId} onDownload={download} render={render} setChannel={setChannel} />
+          <ResultView
+            result={result}
+            selected={selected}
+            onSelect={select}
+            contacts={contacts}
+            selfId={me.userId}
+            onDownload={download}
+            render={render}
+            setChannel={setChannel}
+          />
           {receipt === 'sent' ? (
             <div className="mt-16">
               <Banner tone="ok" title="Signed receipt sent">
@@ -490,6 +516,8 @@ function SenderChange({ c, onAccept }: { c: CheckedContact; onAccept: (compared:
 
 function ResultView({
   result,
+  selected,
+  onSelect,
   contacts,
   selfId,
   onDownload,
@@ -497,9 +525,11 @@ function ResultView({
   setChannel,
 }: {
   result: Result;
+  selected: number;
+  onSelect: (i: number) => void;
   contacts: Map<string, ContactPin>;
   selfId: string;
-  onDownload: () => void;
+  onDownload: (i: number) => void;
   render: { s: string; pages?: number; msg?: string };
   setChannel: (c: ViewerChannel | null) => void;
 }) {
@@ -509,6 +539,8 @@ function ResultView({
   const [verifying, setVerifying] = useState<VerifyTarget | null>(null);
   const others = m.recipients.filter((r) => r.id !== selfId);
   const label = m.label as Label;
+  const file = result.files[selected]!;
+  const many = result.files.length > 1;
   return (
     <div className="stack-lg">
       <Banner tone="accent" title="Verified and decrypted in this browser" icon={<IconShieldCheck />}>
@@ -548,15 +580,30 @@ function ResultView({
               <dd>{formatDateTime(m.expires_at)}</dd>
               <dt>Opens</dt>
               <dd>up to {m.max_opens} per recipient</dd>
-              <dt>File</dt>
+              <dt>{many ? 'Files' : 'File'}</dt>
               <dd className="break">
-                {result.name} <span className="muted">· {formatBytes(result.meta.size)}</span>
+                {many ? (
+                  <ul className="file-list">
+                    {result.files.map((f, i) => (
+                      <li key={i}>
+                        <button type="button" className={`file-choice ${i === selected ? 'active' : ''}`} aria-pressed={i === selected} onClick={() => onSelect(i)}>
+                          <span className="ellipsis">{f.name}</span> <span className="muted">· {formatBytes(f.meta.size)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <>
+                    {file.name} <span className="muted">· {formatBytes(file.meta.size)}</span>
+                  </>
+                )}
               </dd>
             </dl>
           </div>
         </section>
         <aside className="card card-pad stack sticky-side">
-          {result.preview ? (
+          {many ? <div className="strong small break">{file.name}</div> : null}
+          {file.preview ? (
             <>
               <div className="strong small">Isolated viewer</div>
               <p className="small muted">
@@ -566,7 +613,7 @@ function ResultView({
               {result.watermark ? (
                 <p className="tiny muted">Download is off for this label.</p>
               ) : (
-                <Button onClick={onDownload}>
+                <Button onClick={() => onDownload(selected)}>
                   <IconDownload /> Download
                 </Button>
               )}
@@ -574,15 +621,15 @@ function ResultView({
           ) : (
             <>
               <p className="small muted">This type is not previewed. Check the name before opening the download.</p>
-              <Button variant="primary" onClick={onDownload}>
-                <IconDownload /> Download {result.name}
+              <Button variant="primary" onClick={() => onDownload(selected)}>
+                <IconDownload /> Download {file.name}
               </Button>
             </>
           )}
           <p className="tiny muted">Leaving this page clears the file from memory.</p>
         </aside>
       </div>
-      {result.preview ? (
+      {file.preview ? (
         <section className="stack">
           {render.s === 'running' || render.s === 'idle' ? (
             <div className="row small muted">
@@ -596,11 +643,11 @@ function ResultView({
               {result.watermark ? ' · watermarked' : ''}
             </div>
           ) : null}
-          <ViewerFrame visible title="Document viewer (isolated)" onChannel={setChannel} />
+          <ViewerFrame key={selected} visible title="Document viewer (isolated)" onChannel={setChannel} />
         </section>
       ) : null}
-      {!result.preview && result.declared ? (
-        <Banner tone="warn" title={`Marked as ${DOC_KIND_LABEL[result.declared]}, but it is not one`} icon={<IconAlert />}>
+      {!file.preview && file.declared ? (
+        <Banner tone="warn" title={`Marked as ${DOC_KIND_LABEL[file.declared]}, but it is not one`} icon={<IconAlert />}>
           Not previewed. Download only if you expected it.
         </Banner>
       ) : null}

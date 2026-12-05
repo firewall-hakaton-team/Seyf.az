@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   LABEL_RULES,
   LABELS,
@@ -33,18 +33,44 @@ import { ENV } from '../lib/env';
 import { formatBytes, formatHours, isoSeconds } from '../lib/format';
 import { DOC_KIND_LABEL, declaredKind } from '../lib/doctype';
 import { extensionOf, sanitizeFileName } from '../lib/filename';
-import { LABEL_INFO, OVERRIDE_INFO, RULE_INFO, expiryChoices } from '../lib/labels';
+import { LABEL_INFO, OVERRIDE_INFO, RULE_INFO, VERDICT_INFO, expiryChoices } from '../lib/labels';
 import { navigate } from '../lib/router';
 import { acceptKeyChange, checkContact, TrustError, type CheckedContact } from '../lib/trust';
 import type { ViewerChannel } from '../lib/viewer';
 import { onWipe } from '../lib/wipe';
 
 const MAX_FILE = 100 * 1024 * 1024;
+const MAX_TOTAL = 240 * 1024 * 1024;
 
 type Scan =
   | { s: 'idle' }
   | { s: 'running' }
   | { s: 'done'; verdict: Verdict; rules: PolicyRule[]; counts: Partial<Record<PolicyRule, number>>; note?: string };
+type ScanDone = Extract<Scan, { s: 'done' }>;
+
+interface PickedFile {
+  id: string;
+  name: string;
+  type: string;
+  size: number;
+  scan: Scan;
+}
+
+function combineScans(list: PickedFile[]): Scan {
+  if (list.length === 0) return { s: 'idle' };
+  if (list.some((f) => f.scan.s !== 'done')) return { s: 'running' };
+  const done = list.map((f) => f.scan as ScanDone);
+  const verdict: Verdict = done.some((d) => d.verdict === 'flagged') ? 'flagged' : done.some((d) => d.verdict === 'not-scanned') ? 'not-scanned' : 'clean';
+  const counts: Partial<Record<PolicyRule, number>> = {};
+  for (const d of done) for (const r of d.rules) counts[r] = (counts[r] ?? 0) + (d.counts[r] ?? 1);
+  const note = done.find((d) => d.note)?.note;
+  return { s: 'done', verdict, rules: [...new Set(done.flatMap((d) => d.rules))], counts, ...(note ? { note } : {}) };
+}
+
+function filesTitle(list: { name: string }[]): string {
+  const first = sanitizeFileName(list[0]?.name ?? '');
+  return list.length > 1 ? `${first} + ${list.length - 1} more` : first;
+}
 
 type Stage = 'encrypt' | 'register' | 'upload' | 'complete';
 const STAGES: { id: Stage; title: string; sub: string }[] = [
@@ -82,8 +108,8 @@ export function SendPage() {
   const { db, keys, me } = useApp();
 
   /* file */
-  const [file, setFile] = useState<{ name: string; type: string; size: number } | null>(null);
-  const bytes = useRef<Uint8Array | null>(null);
+  const [files, setFiles] = useState<PickedFile[]>([]);
+  const bytes = useRef(new Map<string, Uint8Array>());
   const [fileError, setFileError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -91,8 +117,8 @@ export function SendPage() {
   /* policy check */
   const [channel, setChannel] = useState<ViewerChannel | null>(null);
   const [viewerBroken, setViewerBroken] = useState<string | null>(null);
-  const [scan, setScan] = useState<Scan>({ s: 'idle' });
-  const scanSeq = useRef(0);
+  const scanning = useRef(false);
+  const scan = combineScans(files);
 
   /* recipients */
   const [query, setQuery] = useState('');
@@ -126,8 +152,8 @@ export function SendPage() {
   // Plaintext is dropped on session wipe and when leaving the page.
   useEffect(() => {
     const drop = () => {
-      bytes.current?.fill(0);
-      bytes.current = null;
+      for (const b of bytes.current.values()) b.fill(0);
+      bytes.current.clear();
     };
     const un = onWipe(drop);
     return () => {
@@ -137,46 +163,71 @@ export function SendPage() {
   }, []);
 
   /* ---------- file ---------- */
-  const pick = async (f: File | undefined) => {
+  const pick = async (list: File[]) => {
     setFileError(null);
     setSent(null);
-    if (!f) return;
-    if (f.size > MAX_FILE) {
-      setFileError(`This file is ${formatBytes(f.size)}. The limit is ${formatBytes(MAX_FILE)} per transfer.`);
+    if (list.length === 0) return;
+    if (files.length + list.length > SIZES.MAX_FILES) {
+      setFileError(`At most ${SIZES.MAX_FILES} files per transfer.`);
       return;
     }
-    const buf = new Uint8Array(await f.arrayBuffer());
-    bytes.current?.fill(0);
-    bytes.current = buf;
-    setFile({ name: f.name, type: f.type || 'application/octet-stream', size: f.size });
-    setScan({ s: 'idle' });
+    const big = list.find((f) => f.size > MAX_FILE);
+    if (big) {
+      setFileError(`${sanitizeFileName(big.name)} is ${formatBytes(big.size)}. The limit is ${formatBytes(MAX_FILE)} per file.`);
+      return;
+    }
+    const total = [...files, ...list].reduce((n, f) => n + f.size, 0);
+    if (total > MAX_TOTAL) {
+      setFileError(`The files add up to ${formatBytes(total)}. The limit is ${formatBytes(MAX_TOTAL)} per transfer.`);
+      return;
+    }
+    const added: PickedFile[] = [];
+    for (const f of list) {
+      const id = randomUuidV4();
+      bytes.current.set(id, new Uint8Array(await f.arrayBuffer()));
+      added.push({ id, name: f.name, type: f.type || 'application/octet-stream', size: f.size, scan: { s: 'idle' } });
+    }
+    setFiles((l) => [...l, ...added]);
     setOverride(null);
   };
 
-  const runScan = useCallback(async () => {
-    const b = bytes.current;
-    if (!b || !file) return;
-    const seq = ++scanSeq.current;
-    if (!channel) return;
-    setScan({ s: 'running' });
-    try {
-      // A copy goes to the frame (transferred, so the frame owns it); we keep ours for encryption.
-      const res = await channel.request({ kind: 'scan', data: toArrayBuffer(b), fileName: file.name, mimeType: file.type });
-      if (seq !== scanSeq.current) return;
-      if (res.kind === 'scanned') setScan({ s: 'done', verdict: res.verdict, rules: res.rules, counts: res.counts });
-      else setScan({ s: 'done', verdict: 'not-scanned', rules: [], counts: {}, note: 'The check could not read this file.' });
-    } catch {
-      if (seq === scanSeq.current) setScan({ s: 'done', verdict: 'not-scanned', rules: [], counts: {}, note: 'The check did not finish.' });
+  const remove = (id: string) => {
+    bytes.current.get(id)?.fill(0);
+    bytes.current.delete(id);
+    setFiles((l) => l.filter((f) => f.id !== id));
+    setOverride(null);
+  };
+
+  const setFileScan = (id: string, s: Scan) => setFiles((l) => l.map((f) => (f.id === id ? { ...f, scan: s } : f)));
+
+  useEffect(() => {
+    if (!channel || scanning.current) return;
+    const next = files.find((f) => f.scan.s === 'idle');
+    const b = next ? bytes.current.get(next.id) : undefined;
+    if (!next || !b) return;
+    scanning.current = true;
+    setFileScan(next.id, { s: 'running' });
+    void (async () => {
+      let result: Scan;
+      try {
+        const res = await channel.request({ kind: 'scan', data: toArrayBuffer(b), fileName: next.name, mimeType: next.type });
+        result =
+          res.kind === 'scanned'
+            ? { s: 'done', verdict: res.verdict, rules: res.rules, counts: res.counts }
+            : { s: 'done', verdict: 'not-scanned', rules: [], counts: {}, note: 'The check could not read this file.' };
+      } catch {
+        result = { s: 'done', verdict: 'not-scanned', rules: [], counts: {}, note: 'The check did not finish.' };
+      }
+      scanning.current = false;
+      setFileScan(next.id, result);
+    })();
+  }, [files, channel]);
+
+  useEffect(() => {
+    if (viewerBroken && files.some((f) => f.scan.s !== 'done')) {
+      setFiles((l) => l.map((f) => (f.scan.s === 'done' ? f : { ...f, scan: { s: 'done', verdict: 'not-scanned', rules: [], counts: {}, note: viewerBroken } })));
     }
-  }, [channel, file]);
-
-  useEffect(() => {
-    if (file && channel && scan.s === 'idle') void runScan();
-  }, [file, channel, scan.s, runScan]);
-
-  useEffect(() => {
-    if (viewerBroken && file && scan.s !== 'done') setScan({ s: 'done', verdict: 'not-scanned', rules: [], counts: {}, note: viewerBroken });
-  }, [viewerBroken, file, scan.s]);
+  }, [viewerBroken, files]);
 
   /* ---------- recipients ---------- */
   useEffect(() => {
@@ -264,15 +315,18 @@ export function SendPage() {
   const firstContacts = recipients.filter((r) => r.trust === 'first-contact').length;
   const scanSettled = scan.s === 'done';
   // PDF, DOCX and XLSX open in the watermarking viewer; any other file is downloaded by the recipient as it is.
-  const viewerKind = file ? declaredKind(file.type, file.name) : null;
-  const watermarkMissing = rule.watermark && !!file && !viewerKind;
+  const unviewable = files.filter((f) => !declaredKind(f.type, f.name));
+  const singleKind = files.length === 1 ? declaredKind(files[0]!.type, files[0]!.name) : null;
+  const watermarkMissing = rule.watermark && unviewable.length > 0;
+  const totalSize = files.reduce((n, f) => n + f.size, 0);
+  const scanSubject = files.find((f) => f.scan.s === 'done' && f.scan.verdict === 'not-scanned') ?? files[0];
   const guestsRefused = guests.length > 0 && !rule.allowsGuests;
-  const canSend = !!file && recipients.length + guests.length > 0 && !guestsRefused && !blocked && scanSettled && (!needsOverride || override !== null) && stage === null;
+  const canSend = files.length > 0 && recipients.length + guests.length > 0 && !guestsRefused && !blocked && scanSettled && (!needsOverride || override !== null) && stage === null;
 
   /* ---------- send ---------- */
   const send = async () => {
-    const b = bytes.current;
-    if (!canSend || !b || !file || scan.s !== 'done') return;
+    const list = files.map((f) => ({ f, b: bytes.current.get(f.id) }));
+    if (!canSend || list.some((x) => !x.b) || scan.s !== 'done') return;
     setSendError(null);
     setUploadPct(0);
     const transferId = randomUuidV4();
@@ -294,8 +348,7 @@ export function SendPage() {
         label,
         // A guest-only transfer names the sender as its only member recipient (crypto-spec section 10).
         recipients: (recipients.length ? recipients : [keys]).map((r) => ({ userId: r.userId, edPk: r.edPk, xPk: r.xPk })),
-        file: b,
-        meta: { name: file.name, type: file.type, size: b.length },
+        files: list.map(({ f, b }) => ({ file: b!, meta: { name: f.name, type: f.type, size: b!.length } })),
         guests: guests.map(() => ({ linkId: randomUuidV4() })),
       });
 
@@ -339,10 +392,10 @@ export function SendPage() {
       setStage('complete');
       await api.completeTransfer(transferId);
 
-      const safeName = sanitizeFileName(file.name);
-      await db.putSent({ transferId, name: safeName, size: b.length });
-      bytes.current?.fill(0);
-      bytes.current = null;
+      const safeName = filesTitle(files);
+      await db.putSent({ transferId, name: safeName, size: totalSize });
+      for (const b of bytes.current.values()) b.fill(0);
+      bytes.current.clear();
       setSent({ transferId, name: safeName, recipients, guests: guestSecrets });
       setStage(null);
     } catch (e) {
@@ -355,11 +408,10 @@ export function SendPage() {
 
   const reset = () => {
     setSent(null);
-    setFile(null);
+    setFiles([]);
     setRecipients([]);
     setGuests([]);
     setGuestInput('');
-    setScan({ s: 'idle' });
     setOverride(null);
     chooseLabel('internal');
   };
@@ -375,21 +427,27 @@ export function SendPage() {
         <div className="stack-lg">
           <div className="card form-card">
           <section className="form-sec">
-            <div className="form-sec-label">File</div>
+            <div className="form-sec-label">Files</div>
             <div className="stack">
-            {file ? (
-              <div className="file-pill">
+            {files.map((f) => (
+              <div className="file-pill" key={f.id}>
                 <div className="spacer ellipsis">
-                  <div className="strong ellipsis">{sanitizeFileName(file.name)}</div>
+                  <div className="strong ellipsis">{sanitizeFileName(f.name)}</div>
                   <div className="muted small">
-                    {formatBytes(file.size)} · {file.type}
+                    {formatBytes(f.size)} · {f.type}
                   </div>
                 </div>
-                <Button size="sm" variant="ghost" onClick={() => input.current?.click()} disabled={stage !== null}>
-                  Replace
+                {f.scan.s === 'done' ? (
+                  <Badge tone={VERDICT_INFO[f.scan.verdict].tone}>{VERDICT_INFO[f.scan.verdict].title}</Badge>
+                ) : (
+                  <Badge>Checking</Badge>
+                )}
+                <Button size="sm" variant="ghost" onClick={() => remove(f.id)} disabled={stage !== null} aria-label={`Remove ${sanitizeFileName(f.name)}`}>
+                  Remove
                 </Button>
               </div>
-            ) : (
+            ))}
+            {files.length >= SIZES.MAX_FILES ? null : (
               <div
                 className={`dropzone ${over ? 'over' : ''}`}
                 role="button"
@@ -404,23 +462,25 @@ export function SendPage() {
                 onDrop={(e) => {
                   e.preventDefault();
                   setOver(false);
-                  if (e.dataTransfer.files.length > 1) setFileError('One file per transfer.');
-                  else void pick(e.dataTransfer.files[0]);
+                  void pick([...e.dataTransfer.files]);
                 }}
               >
                 <IconUpload className="dz-glyph" />
-                <div className="strong">Drop a file or click to choose</div>
-                <div className="muted small">One file, up to {formatBytes(MAX_FILE)}</div>
+                <div className="strong">{files.length ? 'Add more files' : 'Drop files or click to choose'}</div>
+                <div className="muted small">
+                  Up to {SIZES.MAX_FILES} files, {formatBytes(MAX_FILE)} each, {formatBytes(MAX_TOTAL)} in all
+                </div>
               </div>
             )}
             <input
               ref={input}
               type="file"
+              multiple
               className="sr-only"
               tabIndex={-1}
-              aria-label="Choose a file"
+              aria-label="Choose files"
               onChange={(e) => {
-                void pick(e.target.files?.[0]);
+                void pick([...(e.target.files ?? [])]);
                 e.target.value = '';
               }}
             />
@@ -625,10 +685,10 @@ export function SendPage() {
           <section className="form-sec">
             <div className="form-sec-label">Policy check</div>
             <div className="stack">
-            <PolicyResult scan={scan} fileName={file ? sanitizeFileName(file.name) : null} />
+            <PolicyResult scan={scan} fileName={scanSubject ? sanitizeFileName(scanSubject.name) : null} />
             {watermarkMissing ? (
               <Banner tone="warn" title="No watermark for this file type">
-                {LABEL_INFO[label].title} watermarks PDF, DOCX and XLSX files only. Recipients get this file as it is. Export it to PDF to keep the watermark.
+                {LABEL_INFO[label].title} watermarks PDF, DOCX and XLSX files only. Recipients get {unviewable.length === 1 ? sanitizeFileName(unviewable[0]!.name) : `${unviewable.length} of the files`} as it is. Export to PDF to keep the watermark.
               </Banner>
             ) : null}
             {needsOverride ? (
@@ -675,8 +735,16 @@ export function SendPage() {
               <dd>
                 <LabelChip label={label} />
               </dd>
-              <dt>File</dt>
-              <dd>{file ? sanitizeFileName(file.name) : <span className="muted">not chosen</span>}</dd>
+              <dt>Files</dt>
+              <dd>
+                {files.length === 0 ? (
+                  <span className="muted">not chosen</span>
+                ) : files.length === 1 ? (
+                  sanitizeFileName(files[0]!.name)
+                ) : (
+                  `${files.length} files, ${formatBytes(totalSize)}`
+                )}
+              </dd>
               <dt>Recipients</dt>
               <dd>
                 {recipients.length + guests.length ? (
@@ -693,10 +761,22 @@ export function SendPage() {
               <dt>Opens</dt>
               <dd>{opens} per recipient</dd>
               <dt>Watermark</dt>
-              <dd>{!rule.watermark ? 'No' : !file ? 'PDF, DOCX, XLSX' : viewerKind ? `Yes (${DOC_KIND_LABEL[viewerKind]} viewer)` : <span className="warn-text">No, type not supported</span>}</dd>
+              <dd>
+                {!rule.watermark ? (
+                  'No'
+                ) : files.length === 0 ? (
+                  'PDF, DOCX, XLSX'
+                ) : singleKind ? (
+                  `Yes (${DOC_KIND_LABEL[singleKind]} viewer)`
+                ) : unviewable.length === 0 ? (
+                  'Yes'
+                ) : (
+                  <span className="warn-text">{files.length === 1 ? 'No, type not supported' : `Not for ${unviewable.length} of ${files.length} files`}</span>
+                )}
+              </dd>
               <dt>Content check</dt>
               <dd>
-                {!file ? (
+                {files.length === 0 ? (
                   <span className="muted">not yet</span>
                 ) : !scanSettled ? (
                   'Checking…'
@@ -741,7 +821,7 @@ export function SendPage() {
             <Button variant="primary" size="lg" block disabled={!canSend} busy={stage !== null} onClick={() => void send()}>
               Encrypt and send
             </Button>
-            {!canSend && stage === null ? <p className="muted tiny">{whyDisabled(!!file, recipients.length + guests.length, blocked, scan, needsOverride && !override, guestsRefused)}</p> : null}
+            {!canSend && stage === null ? <p className="muted tiny">{whyDisabled(files.length > 0, recipients.length + guests.length, blocked, scan, needsOverride && !override, guestsRefused)}</p> : null}
           </div>
           <div className="card-foot small">
             <More label="What the server sees">

@@ -30,6 +30,10 @@ export const SIZES = {
   META_CT_MAX: 4_096,
   /** MVP single-PUT upload cap (ciphertext bytes) */
   OBJECT_MAX: 110 * 1024 * 1024,
+  /** Files per transfer (crypto-spec section 13) */
+  MAX_FILES: 10,
+  /** Ciphertext bytes per transfer, all files together */
+  TRANSFER_MAX: 250 * 1024 * 1024,
   MAX_RECIPIENTS: 50,
   /** Guest links per transfer (docs/crypto-spec.md section 10) */
   MAX_GUESTS: 10,
@@ -224,7 +228,7 @@ export interface CreateTransferRequest {
   manifest: string; // b64 of the exact manifest bytes (≤ SIZES.MANIFEST_MAX)
   manifestSig: string; // b64, 64
   metaCt: string; // b64, ≤ SIZES.META_CT_MAX
-  ctLen: number; // ciphertext object length in bytes, ≤ SIZES.OBJECT_MAX; must equal manifest.ct_len
+  ctLen: number; // ciphertext object length in bytes, ≤ SIZES.OBJECT_MAX per file and SIZES.TRANSFER_MAX in all; must equal manifest.ct_len
   label: Label; // must equal manifest.label
   expiresAt: string; // must equal manifest.expires_at and respect the label
   maxOpens: number; // must equal manifest.max_opens and respect the label
