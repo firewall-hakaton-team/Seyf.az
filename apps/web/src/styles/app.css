@@ -2624,3 +2624,59 @@ body {
   color: var(--danger);
   font-weight: 600;
 }
+
+/* Server's eye (#21): what the server holds next to what only this browser knows */
+.server-eye {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  margin-top: 10px;
+}
+@media (max-width: 900px) {
+  .server-eye {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.eye-col {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r);
+  padding: 12px 14px;
+  min-width: 0;
+}
+.eye-local {
+  border-color: var(--accent);
+}
+.eye-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.eye-rows {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+  font-size: 12.5px;
+}
+.eye-row dt {
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.eye-row dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.eye-why {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+.eye-note {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0;
+}

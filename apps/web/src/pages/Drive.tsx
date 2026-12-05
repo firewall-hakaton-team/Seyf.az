@@ -5,7 +5,9 @@ import { FileTable } from '../components/drive/FileTable';
 import { MoveDialog } from '../components/drive/MoveDialog';
 import { NameDialog } from '../components/drive/NameDialog';
 import { TransfersPanel } from '../components/drive/TransfersPanel';
-import { IconDownload, IconFolder, IconFolderMove, IconFolderPlus, IconPencil, IconRefresh, IconSearch, IconTrash, IconUpload, IconX } from '../components/Icons';
+import { IconDownload, IconEye, IconFolder, IconFolderMove, IconFolderPlus, IconPencil, IconRefresh, IconSearch, IconTrash, IconUpload, IconX } from '../components/Icons';
+import { ServerEye, b64Preview } from '../components/ServerEye';
+import { formatDateTime } from '../lib/format';
 import { Banner, Button, Dialog, Empty, Loading, PageHead } from '../components/ui';
 import { useApp } from '../lib/context';
 import { DEFAULT_SORT, drivePath, isDir, mimeLabel, selectRange, sortItems, toggleSort, type DriveSort, type SortKey } from '../lib/drive';
@@ -96,6 +98,7 @@ export function DrivePage({ dirId }: { dirId: string | null }) {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
+  const [inspecting, setInspecting] = useState<DriveItem | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const loadSeq = useRef(0);
 
@@ -528,6 +531,7 @@ export function DrivePage({ dirId }: { dirId: string | null }) {
               onDownload={(item) => download([item])}
               onRename={setRenaming}
               onMove={(item) => setMoving([item])}
+              onInspect={setInspecting}
               onDelete={(item) => {
                 setDeleteError(null);
                 setRemoving([item]);
@@ -561,6 +565,32 @@ export function DrivePage({ dirId }: { dirId: string | null }) {
         onClose={() => setRenaming(null)}
         onSubmit={doRename}
       />
+      <Dialog
+        open={inspecting !== null}
+        onClose={() => setInspecting(null)}
+        title="Server's eye"
+        icon={<IconEye />}
+        footer={<Button onClick={() => setInspecting(null)}>Close</Button>}
+      >
+        {inspecting ? (
+          <ServerEye
+            server={[
+              { label: 'Item id', value: inspecting.id, mono: true, why: 'A random number; it names nothing.' },
+              { label: 'Encrypted name', value: b64Preview(inspecting.encryptedName), mono: true, why: 'Encrypted with this file’s key.' },
+              { label: 'Name hash', value: inspecting.nameHash.length > 32 ? `${inspecting.nameHash.slice(0, 32)}…` : inspecting.nameHash, mono: true, why: 'Keyed hash for "same name in this folder" checks; the key never leaves your browser.' },
+              { label: 'Sealed file key', value: b64Preview(inspecting.encryptedKey), mono: true, why: 'Sealed to your X25519 key; only your private key opens it.' },
+              { label: 'Type', value: inspecting.mime, why: 'Visible to the server: the drive keeps the declared type in the clear (known limitation).' },
+              { label: 'Size and chunks', value: inspecting.size === null ? '—' : `${inspecting.size} bytes · ${inspecting.chunks ?? 0} chunk(s)`, why: 'The file’s real size is visible to the server; nothing about what it says.' },
+              { label: 'Format and dates', value: `${inspecting.cipher} · created ${formatDateTime(inspecting.createdAt)}`, why: 'Needed to store and list the item.' },
+            ]}
+            local={[
+              { label: 'Name', value: inspecting.name || '(cannot decrypt with your keys)', why: 'Decrypted from the encrypted name above.' },
+              { label: 'File key', value: inspecting.key ? 'opened in memory' : 'not opened', why: 'Opened from the sealed key with your private key; never sent back.' },
+              { label: 'Content', value: 'Decrypted only when you download', why: 'Each chunk is decrypted in this browser.' },
+            ]}
+          />
+        ) : null}
+      </Dialog>
       <MoveDialog items={moving} fromDirId={moving ? (search ? commonParent(moving) : dirId) : undefined} onClose={() => setMoving(null)} onMove={doMove} />
       <Dialog
         open={removing !== null}

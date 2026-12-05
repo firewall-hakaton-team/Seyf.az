@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { SentGuest, SentItem, SentRecipient } from '@seyf/contracts';
 import { IconBan, IconOutbox, IconRefresh } from '../components/Icons';
-import { Badge, Banner, Button, CopyButton, Countdown, Dialog, Empty, LabelChip, Loading, PageHead, useNow, type Tone } from '../components/ui';
+import { ServerEye } from '../components/ServerEye';
+import { Badge, Banner, Button, CopyButton, Countdown, Dialog, Empty, LabelChip, Loading, More, PageHead, useNow, type Tone } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { useApp } from '../lib/context';
 import type { SentNote } from '../lib/db';
@@ -247,6 +248,30 @@ export function SentPage() {
                       </div>
                     );
                   })}
+                  <More label="Server's eye">
+                    <ServerEye
+                      server={[
+                        { label: 'Transfer id', value: t.transferId, mono: true, why: 'A random number; it names nothing.' },
+                        { label: 'Label and expiry', value: `${t.label} · until ${formatDateTime(t.expiresAt)}`, why: 'Policy the server enforces. Visible by design.' },
+                        {
+                          label: 'Recipients',
+                          value: t.recipients.map((r) => `${r.userId} (${r.opensUsed}/${r.maxOpens})`).join(', ') || '—',
+                          mono: true,
+                          why: 'Ids and open counters, needed to release one sealed key per open.',
+                        },
+                        ...(t.guests?.length
+                          ? [{ label: 'Guest links', value: t.guests.map((g) => `${g.linkId} (${g.opensUsed}/${g.maxOpens})`).join(', '), mono: true, why: 'The server keeps a wrapped key and a verifier; the link secret and code never reach it.' }]
+                          : []),
+                        { label: 'Policy verdict', value: v.title, why: 'Reported by your browser; the file itself was never scanned on the server.' },
+                        { label: 'Upload', value: t.completed ? 'complete' : 'incomplete', why: 'The object store holds ciphertext only.' },
+                      ]}
+                      local={[
+                        { label: 'File name', value: note ? note.name : 'not on this device', why: 'Kept in this browser’s local store; the server has it only encrypted.' },
+                        { label: 'Size', value: note ? formatBytes(note.size) : '—' },
+                        { label: 'Content and file key', value: 'Not kept after sending', why: 'The file key was sealed to each recipient and wiped here.' },
+                      ]}
+                    />
+                  </More>
                 </div>
               </section>
             );

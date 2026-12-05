@@ -12,6 +12,7 @@ import { fromB64, openRequestUpload, openTransfer, SeyfCryptoError, signReceipt,
 import { IconAlert, IconCheck, IconClock, IconDownload, IconEye, IconFileLock, IconLock, IconRefresh, IconShieldCheck, IconX } from '../components/Icons';
 import { TrustBadge } from '../components/Trust';
 import { VerifyDialog, type VerifyTarget } from '../components/VerifyDialog';
+import { ServerEye, b64Preview, bytesPreview, contentPreview, sha256Fingerprint, type EyeRow } from '../components/ServerEye';
 import { ViewerFrame } from '../components/ViewerFrame';
 import { Badge, Banner, Button, Countdown, Fingerprint, LabelChip, Loading, PageHead, useNow, More } from '../components/ui';
 import { api, ApiError, downloadObject } from '../lib/api';
@@ -65,6 +66,8 @@ interface Result {
   /** null for an upload through a file request: no directory identity, see `external` */
   sender: CheckedContact | null;
   external: { email: string } | null;
+  /** for the Server's eye panel (#21): what the server sent, and a look at what only this browser derived */
+  eye: { server: EyeRow[]; local: EyeRow[] };
 }
 
 export function OpenPage({ transferId }: { transferId: string }) {
@@ -231,8 +234,46 @@ export function OpenPage({ transferId }: { transferId: string }) {
         return { meta: f.meta, name, preview: previewKind(f.file, f.meta.type, name), declared: declaredKind(f.meta.type, name) };
       });
       const labelRule = (LABEL_RULES as Record<string, { watermark: boolean } | undefined>)[out.manifest.label];
+      const self = landing?.self;
+      const local: EyeRow[] = [];
+      for (const [i, f] of files.entries()) {
+        const n = files.length > 1 ? ` ${i + 1}` : '';
+        const bytes = out.files[i]!.file;
+        local.push(
+          { label: `File name${n}`, value: f.name, why: i === 0 ? 'Decrypted from the encrypted name above.' : undefined },
+          { label: `Type and size${n}`, value: `${f.meta.type || 'unknown'} · ${formatBytes(f.meta.size)}` },
+          { label: `Content${n}`, value: contentPreview(bytes), why: i === 0 ? 'Decrypted here; never sent anywhere.' : undefined },
+          {
+            label: `Content fingerprint${n}`,
+            value: await sha256Fingerprint(bytes),
+            mono: true,
+            why: i === 0 ? 'SHA-256 of the plaintext, computed here. The server has no way to compute it.' : undefined,
+          },
+        );
+      }
+      local.push({ label: 'Your private keys', value: 'In this browser, wrapped by your device key', why: 'Never uploaded except as the backup that only your recovery code opens.' });
+      const eye = {
+        server: [
+          { label: 'Transfer id', value: transferId, mono: true, why: 'A random number; it names nothing.' },
+          {
+            label: 'Sender and recipients',
+            value: [out.manifest.sender.id, ...out.manifest.recipients.map((r) => r.id)].join(', '),
+            mono: true,
+            why: ext ? 'Ids only. The sender id is the request id: a one-time key, no account.' : 'Ids only. Needed to deliver and to enforce who may open.',
+          },
+          ...(ext ? [{ label: 'Uploader e-mail', value: ext.email, why: 'The address that passed the e-mail code. The server knows it; it cannot read the file.' }] : []),
+          { label: 'Label, expiry, opens', value: `${out.manifest.label} · until ${formatDateTime(out.manifest.expires_at)} · ${self ? `${self.opensUsed} of ${self.maxOpens} used` : '—'}`, why: 'Policy the server enforces. Visible by design.' },
+          { label: 'Ciphertext size', value: `${formatBytes(out.manifest.ct_len)}${files.length > 1 ? ` in ${files.length} parts` : ''}`, why: 'Size leaks roughly how big the files are; nothing about what they say.' },
+          { label: 'Stored object', value: bytesPreview(object.subarray(0, 32)), mono: true, why: 'XChaCha20-Poly1305 ciphertext. Without the file key it is noise.' },
+          { label: files.length > 1 ? 'Encrypted names and types' : 'Encrypted name and type', value: b64Preview(o.metaCt), mono: true, why: 'Encrypted with a key derived from the file key.' },
+          { label: 'Your sealed file key', value: b64Preview(o.sealedKey), mono: true, why: 'Sealed to your X25519 key; only your private key opens it, and the server never has it.' },
+          { label: 'Signed manifest', value: b64Preview(o.manifest), mono: true, why: 'Signed by the sender; the server cannot change it without the check failing.' },
+          { label: 'Watermark code', value: o.watermarkCode, mono: true, why: 'Issued for this open so a leaked page can be traced.' },
+        ],
+        local,
+      };
       setSelected(0);
-      setResult({ manifest: out.manifest, files, watermark: o.watermarkRequired || !!labelRule?.watermark, sender: s, external: ext ? { email: ext.email } : null });
+      setResult({ manifest: out.manifest, files, watermark: o.watermarkRequired || !!labelRule?.watermark, sender: s, external: ext ? { email: ext.email } : null, eye });
       if (o.receiptRequested) void sendReceipt();
       void db.listContacts().then((l) => setContacts(new Map(l.map((c) => [c.userId, c]))));
     } catch (e) {
@@ -691,6 +732,9 @@ function ResultView({
           Not previewed. Download only if you expected it.
         </Banner>
       ) : null}
+      <More label="Server's eye: what the server holds for this transfer">
+        <ServerEye server={result.eye.server} local={result.eye.local} />
+      </More>
       <VerifyDialog target={verifying} onClose={() => setVerifying(null)} onVerified={() => setSenderTrust('verified')} />
     </div>
   );

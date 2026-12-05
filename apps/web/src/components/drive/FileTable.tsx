@@ -2,7 +2,7 @@ import type { ChangeEvent, ReactNode } from 'react';
 import { isDir, mimeLabel, type DriveSort, type SortKey } from '../../lib/drive';
 import { formatBytes, formatDateTime } from '../../lib/format';
 import { isFinished, type DriveItem, type UploadTask } from '../../lib/storage';
-import { IconChevronDown, IconChevronUp, IconDownload, IconFile, IconFolder, IconFolderMove, IconPencil, IconTrash } from '../Icons';
+import { IconChevronDown, IconChevronUp, IconDownload, IconEye, IconFile, IconFolder, IconFolderMove, IconPencil, IconTrash } from '../Icons';
 import { Badge } from '../ui';
 
 function shiftOf(e: ChangeEvent<HTMLInputElement>): boolean {
@@ -52,6 +52,7 @@ export function FileTable({
   onRename,
   onMove,
   onDelete,
+  onInspect,
   uploads,
   highlight,
 }: {
@@ -67,6 +68,8 @@ export function FileTable({
   onRename: (item: DriveItem) => void;
   onMove: (item: DriveItem) => void;
   onDelete: (item: DriveItem) => void;
+  /** Server's eye (#21) */
+  onInspect?: (item: DriveItem) => void;
   uploads: readonly UploadTask[];
   highlight: string | null;
 }) {
@@ -144,6 +147,11 @@ export function FileTable({
                     {readable ? (
                       <ActionButton label={`Rename ${label}`} onClick={() => onRename(item)}>
                         <IconPencil />
+                      </ActionButton>
+                    ) : null}
+                    {onInspect ? (
+                      <ActionButton label={`Server's eye: ${label}`} onClick={() => onInspect(item)}>
+                        <IconEye />
                       </ActionButton>
                     ) : null}
                     <ActionButton label={`Move ${label}`} onClick={() => onMove(item)}>
