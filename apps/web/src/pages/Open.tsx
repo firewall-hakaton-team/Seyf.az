@@ -8,7 +8,7 @@ import {
   type OpenTransferResponse,
   type TransferLanding,
 } from '@seyf/contracts';
-import { fromB64, openTransfer, SeyfCryptoError, type FileMeta, type Manifest } from '@seyf/crypto';
+import { fromB64, openRequestUpload, openTransfer, SeyfCryptoError, type FileMeta, type Manifest } from '@seyf/crypto';
 import { IconAlert, IconCheck, IconClock, IconDownload, IconEye, IconFileLock, IconLock, IconRefresh, IconShieldCheck, IconX } from '../components/Icons';
 import { TrustBadge } from '../components/Trust';
 import { VerifyDialog, type VerifyTarget } from '../components/VerifyDialog';
@@ -58,7 +58,9 @@ interface Result {
   /** what the sender said the file is */
   declared: DocKind | null;
   watermark: boolean;
-  sender: CheckedContact;
+  /** null for an upload through a file request: no directory identity, see `external` */
+  sender: CheckedContact | null;
+  external: { email: string } | null;
 }
 
 export function OpenPage({ transferId }: { transferId: string }) {
@@ -139,6 +141,12 @@ export function OpenPage({ transferId }: { transferId: string }) {
   const fromSender = async () => {
     if (!landing) return;
     setRunning(true);
+    if (landing.external) {
+      // No directory key: the upload is bound to this member's request link by a tag only they can check (step 1).
+      setP('sender', 'ok');
+      await fromDownload(opened.current?.downloadUrl ?? '');
+      return;
+    }
     setP('sender', 'running');
     try {
       const rec = await api.userKey(landing.senderId);
@@ -174,7 +182,8 @@ export function OpenPage({ transferId }: { transferId: string }) {
   const fromDownload = async (url: string) => {
     const o = opened.current;
     const s = sender.current;
-    if (!o || !s) return;
+    const ext = landing?.external ?? null;
+    if (!o || (!s && !ext)) return;
     setRunning(true);
     setFailure(null);
     setP('download', 'running');
@@ -196,25 +205,26 @@ export function OpenPage({ transferId }: { transferId: string }) {
 
     // The nine-step check. One call; it either returns verified plaintext or throws with the step.
     try {
-      const out = openTransfer({
+      const common = {
         requestedTransferId: transferId,
         self: keys,
-        pinnedSenderId: s.userId,
-        pinnedSenderEdPk: s.edPk,
         manifestBytes: fromB64(o.manifest),
         manifestSig: fromB64(o.manifestSig),
         object,
         metaCt: fromB64(o.metaCt),
         sealedKey: fromB64(o.sealedKey),
         now: new Date(),
-      });
+      };
+      const out = ext
+        ? openRequestUpload({ ...common, requestId: ext.requestId, senderEdPk: fromB64(ext.senderEdPk), senderTag: fromB64(ext.senderTag) })
+        : openTransfer({ ...common, pinnedSenderId: s!.userId, pinnedSenderEdPk: s!.edPk });
       setNine(Array(9).fill('ok'));
       plaintext.current = out.file;
       const name = sanitizeFileName(out.meta.name);
       const preview = previewKind(out.file, out.meta.type, name);
       const declared = declaredKind(out.meta.type, name);
       const labelRule = (LABEL_RULES as Record<string, { watermark: boolean } | undefined>)[out.manifest.label];
-      setResult({ manifest: out.manifest, meta: out.meta, name, preview, declared, watermark: o.watermarkRequired || !!labelRule?.watermark, sender: s });
+      setResult({ manifest: out.manifest, meta: out.meta, name, preview, declared, watermark: o.watermarkRequired || !!labelRule?.watermark, sender: s, external: ext ? { email: ext.email } : null });
       void db.listContacts().then((l) => setContacts(new Map(l.map((c) => [c.userId, c]))));
     } catch (e) {
       const step = e instanceof SeyfCryptoError && e.step ? e.step : null;
@@ -313,8 +323,17 @@ export function OpenPage({ transferId }: { transferId: string }) {
             <section className="card">
               <div className="card-head">
                 <div>
-                  <div className="strong">From {landing.senderDisplayName || landing.senderEmail}</div>
-                  <div className="muted small">{landing.senderEmail} · verified on open</div>
+                  {landing.external ? (
+                    <>
+                      <div className="strong">From {landing.external.email}</div>
+                      <div className="muted small">External, through your file request · e-mail checked by code, not an identity</div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="strong">From {landing.senderDisplayName || landing.senderEmail}</div>
+                      <div className="muted small">{landing.senderEmail} · verified on open</div>
+                    </>
+                  )}
                 </div>
                 <LabelChip label={landing.label} />
               </div>
@@ -352,7 +371,18 @@ export function OpenPage({ transferId }: { transferId: string }) {
                 <div className="section-title">Verification</div>
                 <ol className="steps">
                   {PRE.map((s) => (
-                    <Step key={s.id} state={pre[s.id]} title={s.title} sub={s.id === 'download' && pre.download === 'running' ? `${Math.round(dlPct * 100)}%` : s.sub} />
+                    <Step
+                      key={s.id}
+                      state={pre[s.id]}
+                      title={s.id === 'sender' && landing.external ? 'External sender: no directory key' : s.title}
+                      sub={
+                        s.id === 'download' && pre.download === 'running'
+                          ? `${Math.round(dlPct * 100)}%`
+                          : s.id === 'sender' && landing.external
+                            ? 'A one-time key bound to your request link signs it; the link tag is checked at step 1'
+                            : s.sub
+                      }
+                    />
                   ))}
                   {NINE.map((s, i) => (
                     <Step key={i} no={i + 1} state={nine[i] ?? 'pending'} title={s.title} sub={s.sub} />
@@ -465,7 +495,7 @@ function ResultView({
 }) {
   const m = result.manifest;
   const s = result.sender;
-  const [senderTrust, setSenderTrust] = useState<TrustState>(s.trust);
+  const [senderTrust, setSenderTrust] = useState<TrustState>(s?.trust ?? 'pinned');
   const [verifying, setVerifying] = useState<VerifyTarget | null>(null);
   const others = m.recipients.filter((r) => r.id !== selfId);
   const label = m.label as Label;
@@ -484,14 +514,24 @@ function ResultView({
             <dl className="kv">
               <dt>Sender</dt>
               <dd>
-                <div className="row wrap">
-                  <span className="strong">{s.displayName || s.email}</span>
-                  <span className="muted">{s.email}</span>
-                  <TrustBadge trust={senderTrust} onVerify={() => setVerifying(s)} />
-                </div>
-                <div className="mt-8">
-                  <Fingerprint value={s.fpText} />
-                </div>
+                {s ? (
+                  <>
+                    <div className="row wrap">
+                      <span className="strong">{s.displayName || s.email}</span>
+                      <span className="muted">{s.email}</span>
+                      <TrustBadge trust={senderTrust} onVerify={() => setVerifying(s)} />
+                    </div>
+                    <div className="mt-8">
+                      <Fingerprint value={s.fpText} />
+                    </div>
+                  </>
+                ) : (
+                  <div className="row wrap">
+                    <span className="strong">{result.external?.email}</span>
+                    <Badge tone="warn">External</Badge>
+                    <span className="muted small">Came through your file request link. The e-mail was checked with a code; it is not a verified identity.</span>
+                  </div>
+                )}
               </dd>
               <dt>Recipients</dt>
               <dd>

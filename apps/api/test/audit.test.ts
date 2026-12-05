@@ -127,6 +127,8 @@ describe('audit chain (A15)', () => {
       drive_token: 'DELETE,INSERT,SELECT',
       guest_link: 'INSERT,SELECT', // plus column-level UPDATE on the counters and the wrapped key
       recipient: 'INSERT,SELECT,UPDATE',
+      request_challenge: 'INSERT,SELECT', // plus column-level UPDATE on attempts, token and transfer
+      request_link: 'INSERT,SELECT', // plus column-level UPDATE on uploads_used and revoked_at
       transfer: 'INSERT,SELECT,UPDATE',
       user_key: 'DELETE,INSERT,SELECT,UPDATE',
       key_transparency: 'INSERT,SELECT',

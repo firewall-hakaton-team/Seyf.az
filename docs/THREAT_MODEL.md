@@ -69,6 +69,10 @@ Browser (trusted for plaintext) ──TLS──► Caddy ──► API ──►
 | G2 | Server or mail system reads a guest's file | Link secret only in the URL fragment (never sent), code by another channel; server holds the wrapped key and a SHA3-256 verifier of the proof only | crypto-spec §10; web e2e (secret and code absent from every request); live blindness test for the link secret |
 | G3 | Server shows a guest a forged sender | Sender id and signing key are inside the wrapped key; the manifest signature is checked against them, not against server data | `guest.test.ts` in `packages/crypto` |
 | G4 | Anonymous caller floods the audit log | State refusals (locked, revoked, expired, used up) are not audited; wrong codes stop at the lock | `guest.test.ts` (audit count unchanged) |
+| F1 | Server reads a file uploaded through a file request | Sealed to the member's X25519 key in the uploader's browser; the server never has `x_sk` | crypto-spec §11; web e2e (file text absent from every request); live blindness test |
+| F2 | Server injects a fake upload into a member's inbox | Upload is valid only with `tag = H_R(...)`; `R` comes from the member's `x_sk` and lives only in the link fragment | `request.test.ts` in `packages/crypto` (forged R refused at step 1) |
+| F3 | Server swaps the member's key on the landing page | Fragment carries the member's fingerprint; the uploader's browser refuses a key that does not match (`KEY_MISMATCH`) | `request.test.ts` (key swap) |
+| F4 | Anonymous caller spams uploads or mail | E-mail code before any upload; per-link upload limit; 3 codes per address per window; per-IP throttling on every public route; codes and tokens stored as SHA-256 only | `requests.test.ts` in `apps/api` |
 | E4 | Runtime role abuses the database | API runs as `seyf_api` with least privilege; migrations as a separate owner role | `001_init.sql` grants |
 
 ## 5. Residual risks (stated, not hidden)
@@ -83,6 +87,7 @@ Browser (trusted for plaintext) ──TLS──► Caddy ──► API ──►
 7. **Lost recovery code and lost device** means the user's files cannot be recovered. By design; an admin can only reset keys, not read files.
 8. **Key verification is first-contact trust** unless users compare fingerprints out of band.
 9. **Guest links are only as strong as the two channels.** Whoever holds both the link and the code can open the file. The server together with the guest's mailbox can try all 2^40 codes offline against the stored verifier. Strictly confidential refuses guests for this reason. The sender name a guest sees comes from the server; the guest has no pinned key to compare.
+10. **A file-request link lets anyone who holds it upload.** The e-mail code proves only that the uploader reads that mailbox; it is not an identity. Members see such files as external. The policy verdict comes from the uploader's browser and can be faked.
 
 ## 6. Out of scope
 

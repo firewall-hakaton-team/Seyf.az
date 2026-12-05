@@ -81,6 +81,15 @@ function describe(e: AuditEvent, who: (id: unknown) => string): { text: ReactNod
         text: <>Wrong code on guest link <code>{shortId(str(d.linkId))}</code> for <Tx id={d.transferId} />{d.reason === 'LOCKED' ? ': link locked' : ` (try ${num(d.attempts)})`}</>,
         tone: d.reason === 'LOCKED' ? 'danger' : 'warn',
       };
+    case 'REQUEST_LINK_CREATED':
+      return { text: <>Created file request <code>{shortId(str(d.requestId))}</code> ({LABEL_INFO[d.label as Label]?.title ?? str(d.label)}, up to {num(d.maxUploads)} uploads)</> };
+    case 'REQUEST_LINK_REVOKED':
+      return { text: <>Closed file request <code>{shortId(str(d.requestId))}</code></>, tone: 'warn' };
+    case 'REQUEST_UPLOAD':
+      return {
+        text: <>External upload <Tx id={d.transferId} /> through file request <code>{shortId(str(d.requestId))}</code>, {(VERDICT_INFO[d.verdict as Verdict]?.title ?? str(d.verdict)).toLowerCase()}</>,
+        tone: d.verdict === 'flagged' ? 'warn' : undefined,
+      };
     case 'GUEST_REVOKED':
       return { text: <>Revoked guest link <code>{shortId(str(d.linkId))}</code> on <Tx id={d.transferId} /></>, tone: 'warn' };
   }
@@ -335,7 +344,7 @@ export function AuditPage() {
                   return (
                     <tr key={e.seq}>
                       <td className="nowrap muted">{formatDateTime(e.ts)}</td>
-                      <td className="nowrap">{e.actor ? who(e.actor) : <span className="muted">{e.action.startsWith('GUEST_OPEN') ? 'Guest' : 'System'}</span>}</td>
+                      <td className="nowrap">{e.actor ? who(e.actor) : <span className="muted">{e.action.startsWith('GUEST_OPEN') ? 'Guest' : e.action === 'REQUEST_UPLOAD' ? 'External' : 'System'}</span>}</td>
                       <td className={d.tone ? `tone-${d.tone}` : undefined}>{d.text}</td>
                       {raw ? (
                         <>

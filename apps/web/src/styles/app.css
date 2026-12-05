@@ -1287,6 +1287,16 @@ a.list-row:hover .title {
 .guest-secret .link-box span {
   word-break: break-all;
 }
+/* file request link (crypto-spec section 11): long fragment, narrow side card */
+.link-box.request-link {
+  flex-wrap: wrap;
+}
+.link-box.request-link span {
+  flex-basis: 100%;
+  white-space: normal;
+  word-break: break-all;
+  padding-top: 4px;
+}
 .guest-code {
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 20px;

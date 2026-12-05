@@ -25,6 +25,12 @@ import {
   type DownloadUrlResponse,
   type GuestLanding,
   type GuestOpenResponse,
+  type CreateRequestLinkRequest,
+  type RequestLanding,
+  type RequestLinkItem,
+  type RequestLinkListResponse,
+  type RequestUploadRequest,
+  type RequestVerifyResponse,
   type InboxResponse,
   type MeResponse,
   type MoveManyRequest,
@@ -176,6 +182,9 @@ export const api = {
   downloadUrl: (id: string) => call<DownloadUrlResponse>('POST', `/transfers/${enc(id)}/download-url`),
   deleteTransfer: (id: string) => call<void>('DELETE', `/transfers/${enc(id)}`),
   revoke: (id: string, userId: string) => call<void>('DELETE', `/transfers/${enc(id)}/recipients/${enc(userId)}`),
+  createRequest: (b: CreateRequestLinkRequest) => call<RequestLinkItem>('POST', '/requests', b),
+  requests: () => call<RequestLinkListResponse>('GET', '/requests'),
+  revokeRequest: (id: string) => call<void>('DELETE', `/requests/${enc(id)}`),
   revokeGuest: (id: string, linkId: string) => call<void>('DELETE', `/transfers/${enc(id)}/guests/${enc(linkId)}`),
   reportEvent: (id: string, b: ClientEventRequest) => call<void>('POST', `/transfers/${enc(id)}/events`, b),
 
@@ -246,12 +255,23 @@ async function publicCall<T>(method: string, path: string, body?: unknown): Prom
     }
     throw new ApiError(res.status, code, message);
   }
+  if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
 
 export const guestApi = {
   landing: (linkId: string) => publicCall<GuestLanding>('GET', `/guest/${enc(linkId)}`),
   open: (linkId: string, proof: string) => publicCall<GuestOpenResponse>('POST', `/guest/${enc(linkId)}/open`, { proof }),
+};
+
+/** File-request links (crypto-spec section 11): public, no token. */
+export const requestApi = {
+  landing: (id: string) => publicCall<RequestLanding>('GET', `/request/${enc(id)}`),
+  email: (id: string, email: string) => publicCall<void>('POST', `/request/${enc(id)}/email`, { email }),
+  verify: (id: string, email: string, code: string) => publicCall<RequestVerifyResponse>('POST', `/request/${enc(id)}/verify`, { email, code }),
+  upload: (id: string, b: RequestUploadRequest) => publicCall<CreateTransferResponse>('POST', `/request/${enc(id)}/uploads`, b),
+  complete: (id: string, transferId: string, uploadToken: string) =>
+    publicCall<CompleteTransferResponse>('POST', `/request/${enc(id)}/uploads/${enc(transferId)}/complete`, { uploadToken }),
 };
 
 export interface StorageListQuery {

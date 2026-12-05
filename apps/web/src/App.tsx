@@ -19,6 +19,8 @@ import { AuditPage } from './pages/Audit';
 import { ContactsPage } from './pages/Contacts';
 import { DrivePage } from './pages/Drive';
 import { GuestPage } from './pages/Guest';
+import { RequestUploadPage } from './pages/RequestUpload';
+import { RequestsPage } from './pages/Requests';
 import { InboxPage } from './pages/Inbox';
 import { OnboardingPage } from './pages/Onboarding';
 import { OpenPage } from './pages/Open';
@@ -58,6 +60,7 @@ export function App() {
   // A guest link is opened without an account: no sign-in, no keys, no local database.
   const route = parseRoute(location.pathname);
   if (route.name === 'guest') return <GuestPage linkId={route.linkId} />;
+  if (route.name === 'request-upload') return <RequestUploadPage requestId={route.requestId} />;
   return <MemberApp />;
 }
 
@@ -237,6 +240,9 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
       break;
     case 'transfer':
       page = <OpenPage key={route.id} transferId={route.id} />;
+      break;
+    case 'requests':
+      page = <RequestsPage />;
       break;
     case 'contacts':
       page = <ContactsPage />;

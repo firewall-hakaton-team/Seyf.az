@@ -23,8 +23,11 @@ import {
   LABEL_GUEST_VERIFIER,
   LABEL_GUEST_WRAP,
   LABEL_KEYRECORD,
+  LABEL_REQUEST_SECRET,
+  LABEL_REQUEST_SENDER,
   OBJECT_HEADER_LEN,
   OBJECT_MAGIC,
+  REQUEST_FRAGMENT_BYTES,
   SEALED_LEN,
   SEALED_PLAIN_LEN,
   STREAM_ABYTES,
@@ -929,6 +932,116 @@ export function openGuestTransfer(input: OpenGuestTransferInput): OpenGuestTrans
   } finally {
     s.memzero(K);
   }
+}
+
+/* ------------------------------ §11 file-request links ------------------------------ */
+
+/** R = Hk(x_sk, "seyf/v1/request-secret" ‖ request_id). Only the member can compute it, on any device holding their keys. */
+export function requestLinkSecret(self: IdentityKeys, requestId: string): Bytes {
+  requireBytes(self.xSk, 32, 'xSk');
+  return Hk(self.xSk, concat(utf8(LABEL_REQUEST_SECRET), uuidToBytes(requestId)));
+}
+
+/** The URL fragment of a request link: url-safe base64 (no padding) of fingerprint(member) ‖ R. Never sent to the server. */
+export function requestLinkFragment(self: IdentityKeys, requestId: string): string {
+  checkIdentity(self);
+  const s = na();
+  const fp = fingerprintBytes(uuidToBytes(self.userId), self.edPk, self.xPk);
+  return s.to_base64(concat(fp, requestLinkSecret(self, requestId)), s.base64_variants.URLSAFE_NO_PADDING);
+}
+
+function parseRequestFragment(fragment: string): { fp: Uint8Array; R: Uint8Array } {
+  const s = na();
+  if (typeof fragment !== 'string' || !/^[A-Za-z0-9_-]{86}$/.test(fragment)) fail('BAD_INPUT', 'request link is malformed');
+  let b: Uint8Array;
+  try {
+    b = s.from_base64(fragment, s.base64_variants.URLSAFE_NO_PADDING);
+  } catch {
+    fail('BAD_INPUT', 'request link is malformed');
+  }
+  if (b.length !== REQUEST_FRAGMENT_BYTES) fail('BAD_INPUT', 'request link is malformed');
+  return { fp: b.subarray(0, 32), R: b.subarray(32, 64) };
+}
+
+function requestTag(R: Uint8Array, requestId: string, transferId: string, senderEdPk: Uint8Array): Uint8Array {
+  return Hk(R, concat(utf8(LABEL_REQUEST_SENDER), uuidToBytes(requestId), uuidToBytes(transferId), senderEdPk));
+}
+
+export interface EncryptRequestUploadInput {
+  requestId: string;
+  /** the fragment of the request link, as the uploader received it */
+  fragment: string;
+  /** the member's public keys as the server reports them; checked against the fingerprint in the fragment */
+  member: RecipientPublic;
+  transferId: string;
+  createdAt: string;
+  expiresAt: string;
+  maxOpens: number;
+  label: string;
+  file: Bytes;
+  meta: FileMeta;
+}
+
+export interface EncryptRequestUploadOutput extends Omit<EncryptTransferOutput, 'guestLinks'> {
+  /** the one-time signing key of this upload (manifest sender.ed_pk) */
+  senderEdPk: Bytes; // 32
+  /** Hk(R, "seyf/v1/request-sender" ‖ request_id ‖ transfer_id ‖ senderEdPk): proves the uploader held the link */
+  senderTag: Bytes; // 32
+}
+
+/**
+ * §11 upload through a request link. A fresh, one-time identity (sender id = request id) signs the manifest;
+ * the file key is sealed to the member exactly as in §6. The server can neither read the file (no x_sk)
+ * nor forge an upload the member accepts (no R).
+ */
+export function encryptRequestUpload(input: EncryptRequestUploadInput): EncryptRequestUploadOutput {
+  const { fp, R } = parseRequestFragment(input.fragment);
+  const m = input.member;
+  requireBytes(m.edPk, 32, 'member.edPk');
+  requireBytes(m.xPk, 32, 'member.xPk');
+  if (!bytesEqual(fp, fingerprintBytes(uuidToBytes(m.userId), m.edPk, m.xPk))) {
+    fail('KEY_MISMATCH', 'the member key from the server does not match the link');
+  }
+  const eph = generateIdentity(input.requestId).keys;
+  try {
+    const out = encryptTransfer({
+      transferId: input.transferId,
+      sender: eph,
+      createdAt: input.createdAt,
+      expiresAt: input.expiresAt,
+      maxOpens: input.maxOpens,
+      label: input.label,
+      recipients: [m],
+      file: input.file,
+      meta: input.meta,
+    });
+    const { guestLinks: _none, ...rest } = out;
+    return { ...rest, senderEdPk: eph.edPk, senderTag: requestTag(R, input.requestId, input.transferId, eph.edPk) };
+  } finally {
+    na().memzero(eph.edSk);
+    na().memzero(eph.xSk);
+  }
+}
+
+export interface OpenRequestUploadInput extends Omit<OpenTransferInput, 'pinnedSenderId' | 'pinnedSenderEdPk'> {
+  requestId: string;
+  /** from the server; trusted only after the tag check */
+  senderEdPk: Bytes;
+  senderTag: Bytes;
+}
+
+/** §11 member side: the tag must verify under R (reported as step 1), then the normal nine-step check runs with the one-time key. */
+export function openRequestUpload(input: OpenRequestUploadInput): OpenTransferOutput {
+  requireBytes(input.senderEdPk, 32, 'senderEdPk');
+  requireBytes(input.senderTag, 32, 'senderTag');
+  const s = na();
+  const R = requestLinkSecret(input.self, input.requestId);
+  const want = requestTag(R, input.requestId, input.requestedTransferId, input.senderEdPk);
+  const ok = s.memcmp(want, input.senderTag);
+  s.memzero(R);
+  if (!ok) fail('BAD_SIGNATURE', 'the upload is not bound to your request link', 1);
+  const { requestId, senderEdPk, senderTag: _t, ...rest } = input;
+  return openTransfer({ ...rest, pinnedSenderId: requestId, pinnedSenderEdPk: senderEdPk });
 }
 
 /** Parse manifest bytes WITHOUT trusting them — only for showing "who sent this" before a pin exists. Do not use for decisions. */

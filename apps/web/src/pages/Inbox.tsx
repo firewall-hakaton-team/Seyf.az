@@ -72,8 +72,17 @@ export function InboxPage() {
               return (
                 <Link key={i.transferId} to={`/t/${i.transferId}`} className="dl-row">
                   <span className="dl-main">
-                    <span className="title">{i.senderDisplayName || i.senderEmail}</span>
-                    <span className="sub">{i.senderEmail}</span>
+                    {i.external ? (
+                      <>
+                        <span className="title">{i.external.email}</span>
+                        <span className="sub">External · through your file request</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="title">{i.senderDisplayName || i.senderEmail}</span>
+                        <span className="sub">{i.senderEmail}</span>
+                      </>
+                    )}
                   </span>
                   <span>
                     <LabelChip label={i.label} />

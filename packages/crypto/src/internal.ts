@@ -22,6 +22,9 @@ export const GUEST_VERSION = 0x02;
 export const GUEST_PLAIN_LEN = 1 + 16 + 16 + 16 + 32 + 32; // 113
 export const GUEST_WRAPPED_LEN = 24 + GUEST_PLAIN_LEN + 16; // 153
 export const GUEST_CODE_BYTES = 5; // 8 Crockford base32 characters
+export const LABEL_REQUEST_SECRET = 'seyf/v1/request-secret'; // §11
+export const LABEL_REQUEST_SENDER = 'seyf/v1/request-sender'; // §11
+export const REQUEST_FRAGMENT_BYTES = 64; // fingerprint(32) ‖ R(32)
 export const OBJECT_MAGIC = 'SEYF'; // §4
 
 export const FORMAT_VERSION = 0x01;

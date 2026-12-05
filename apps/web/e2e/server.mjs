@@ -38,6 +38,9 @@ function ktAppend(userId, kind, keyRecordB64) {
   const hash = crypto.createHash('sha256').update('seyf-transparency-v1\n').update(prev).update(jcs(e)).digest();
   kt.push({ ...e, prevHash: prev.toString('base64'), hash: hash.toString('base64'), sig: crypto.sign(null, hash, ktKey.privateKey).toString('base64') });
 } const transfers = new Map(); const objects = new Map(); const audit = []; const wm = new Map();
+const requestLinks = new Map(); // requestId -> { owner, label, maxUploads, uploadsUsed, createdAt, expiresAt, revokedAt }
+const requestChallenges = new Map(); // `${requestId}|${email}` -> { code, attempts, token, transferId }
+let lastRequestCode = null;
 const guestLinks = new Map(); // linkId -> { transferId, email, wrappedKey, verifier, maxOpens, opensUsed, failed, lockedAt, lastOpenAt, revokedAt }
 const LABEL_RULES = { public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false, acceptsNotScanned: false }, internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false, acceptsNotScanned: false }, confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true, acceptsNotScanned: true }, 'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true, acceptsNotScanned: true } };
 export const log = [];
@@ -52,6 +55,7 @@ function append(actor, action, detail) {
 append(null, 'AUDIT_VERIFIED', { boot: true });
 
 const pub = (id) => { const u = USERS[id]; const k = keys.get(id); return { userId: id, email: u.email, displayName: u.displayName, keyRecord: k.keyRecord, krSig: k.krSig }; };
+const reqItem = (id) => { const l = requestLinks.get(id); return { requestId: id, label: l.label, createdAt: l.createdAt, expiresAt: l.expiresAt, maxUploads: l.maxUploads, uploadsUsed: l.uploadsUsed, revokedAt: l.revokedAt, open: !l.revokedAt && new Date(l.expiresAt) > new Date() && l.uploadsUsed < l.maxUploads, uploads: [...transfers].filter(([, t]) => t.request?.requestId === id).map(([tid, t]) => ({ transferId: tid, email: t.request.email, createdAt: t.createdAt, completed: t.completed })) }; };
 function body(req) { return new Promise((r) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => { try { r(c.length ? JSON.parse(Buffer.concat(c).toString()) : undefined); } catch { r(undefined); } }); }); }
 
 async function api(req, res) {
@@ -82,6 +86,37 @@ async function api(req, res) {
       return send(200, { transferId: gl.transferId, manifest: t.manifest, manifestSig: t.manifestSig, metaCt: t.metaCt, wrappedKey: gl.wrappedKey, downloadUrl: `${S3}/seyf-objects/${gl.transferId}?X-Amz-Signature=guest`, watermarkCode: code, watermarkRequired: LABEL_RULES[t.label].watermark, guestEmail: gl.email });
     }
   }
+  // File-request links: public, no token (crypto-spec section 11).
+  {
+    const ru = new URL(req.url, 'http://x'); const rp = ru.pathname.replace(/^\/api/, ''); let q;
+    if ((q = /^\/request\/([^/]+)(\/email|\/verify|\/uploads|\/uploads\/([^/]+)\/complete)?$/.exec(rp))) {
+      log.push(`${req.method} ${rp}`);
+      const rl = requestLinks.get(q[1]); if (!rl) return send(404, { error: 'NOT_FOUND' });
+      const open = !rl.revokedAt && new Date(rl.expiresAt) > new Date() && rl.uploadsUsed < rl.maxUploads;
+      if (req.method === 'GET' && !q[2]) { const o = USERS[rl.owner]; const k = keys.get(rl.owner); return send(200, { requestId: q[1], memberId: rl.owner, memberEmail: o.email, memberDisplayName: o.displayName, memberKeyRecord: k.keyRecord, memberKrSig: k.krSig, label: rl.label, expiresAt: rl.expiresAt, open }); }
+      if (req.method !== 'POST' || !q[2]) return send(405, { error: 'METHOD_NOT_ALLOWED' });
+      const b = (await body(req)) ?? {};
+      if (q[2] === '/email') { if (!open) return send(410, { error: 'GONE' }); const code = String(crypto.randomInt(0, 1e6)).padStart(6, '0'); lastRequestCode = code; requestChallenges.set(`${q[1]}|${String(b.email).toLowerCase()}`, { code, attempts: 0, token: null, email: b.email }); return send(204); }
+      if (q[2] === '/verify') {
+        const ch = requestChallenges.get(`${q[1]}|${String(b.email).toLowerCase()}`); if (!ch || !open || ch.attempts >= 5) return send(410, { error: 'GONE' });
+        if (ch.code !== b.code) { ch.attempts++; return send(422, { error: 'UNPROCESSABLE', message: ch.attempts >= 5 ? 'wrong code; ask for a new one' : `wrong code; ${5 - ch.attempts} attempt(s) left` }); }
+        ch.token = crypto.randomBytes(32).toString('base64url'); ch.attempts = 5; return send(200, { uploadToken: ch.token, expiresAt: new Date(Date.now() + 1_800_000).toISOString() });
+      }
+      const ch = [...requestChallenges.values()].find((c) => c.token && c.token === b.uploadToken);
+      if (q[2] === '/uploads') {
+        if (!ch || ch.transferId || !open) return send(410, { error: 'GONE' });
+        const man = JSON.parse(Buffer.from(b.manifest, 'base64').toString());
+        if (man.transfer_id !== b.transferId || man.sender.id !== q[1] || man.ct_len !== b.ctLen || man.label !== rl.label || man.sender.ed_pk !== b.senderEdPk) return send(400, { error: 'VALIDATION', message: 'manifest mismatch' });
+        ch.transferId = b.transferId; rl.uploadsUsed++;
+        transfers.set(b.transferId, { ...b, label: rl.label, owner: rl.owner, createdAt: man.created_at, completed: false, request: { requestId: q[1], email: ch.email, senderEdPk: b.senderEdPk, senderTag: b.senderTag, verdict: b.verdict }, recipients: [{ userId: rl.owner, sealedKey: b.sealedKey, maxOpens: b.maxOpens, opensUsed: 0, lastOpenAt: null, revokedAt: null }] });
+        append(null, 'REQUEST_UPLOAD', { requestId: q[1], transferId: b.transferId, verdict: b.verdict });
+        return send(201, { transferId: b.transferId, upload: { url: `${S3}/seyf-objects/${b.transferId}?X-Amz-Signature=request`, method: 'PUT', headers: { 'content-type': 'application/octet-stream', 'if-none-match': '*' } } });
+      }
+      const t = transfers.get(q[3]); if (!ch || ch.transferId !== q[3] || !t) return send(410, { error: 'GONE' });
+      const o = objects.get(q[3]); if (!o || o.length !== t.ctLen) return send(409, { error: 'CONFLICT' });
+      t.completed = true; append(null, 'TRANSFER_COMPLETED', { transferId: q[3] }); return send(200, { transferId: q[3], completedAt: new Date().toISOString() });
+    }
+  }
   const tok = (req.headers.authorization ?? '').replace(/^Bearer /, '');
   let me = tok.startsWith('harness:') ? tok.slice(8) : null;
   if (!me && tok.split('.').length === 3) { try { me = JSON.parse(Buffer.from(tok.split('.')[1], 'base64url').toString()).sub; } catch {} }
@@ -95,6 +130,9 @@ async function api(req, res) {
   if (m === 'GET' && p === '/keys/me') return keys.has(me) ? send(200, keys.get(me)) : send(404, { error: 'NOT_FOUND' });
   if (m === 'GET' && p === '/users') { const q = (u.searchParams.get('search') ?? '').toLowerCase(); if (q.length < 3) return send(400, { error: 'VALIDATION' }); return send(200, [...keys.keys()].filter((id) => USERS[id].email.includes(q) || USERS[id].displayName.toLowerCase().includes(q)).map(pub)); }
   if (m === 'GET' && (r = /^\/users\/([^/]+)\/key$/.exec(p))) return keys.has(r[1]) ? send(200, pub(r[1])) : send(404, { error: 'NOT_FOUND' });
+  if (m === 'POST' && p === '/requests') { const b = await body(req); requestLinks.set(b.requestId, { owner: me, label: b.label, maxUploads: b.maxUploads, uploadsUsed: 0, createdAt: new Date().toISOString(), expiresAt: b.expiresAt, revokedAt: null }); append(me, 'REQUEST_LINK_CREATED', { requestId: b.requestId, label: b.label, maxUploads: b.maxUploads }); return send(201, reqItem(b.requestId)); }
+  if (m === 'GET' && p === '/requests') return send(200, [...requestLinks].filter(([, l]) => l.owner === me).map(([id]) => reqItem(id)));
+  if (m === 'DELETE' && (r = /^\/requests\/([^/]+)$/.exec(p))) { const l = requestLinks.get(r[1]); if (!l || l.owner !== me) return send(404, { error: 'NOT_FOUND' }); l.revokedAt = new Date().toISOString(); append(me, 'REQUEST_LINK_REVOKED', { requestId: r[1] }); return send(204); }
   if (m === 'POST' && p === '/transfers') {
     const b = await body(req); const man = JSON.parse(Buffer.from(b.manifest, 'base64').toString());
     if (man.transfer_id !== b.transferId || man.sender.id !== me || man.ct_len !== b.ctLen || man.label !== b.label) return send(400, { error: 'VALIDATION', message: 'manifest mismatch' });
@@ -108,14 +146,14 @@ async function api(req, res) {
     return send(201, { transferId: b.transferId, upload: { url: `${S3}/seyf-objects/${b.transferId}?X-Amz-Signature=fake`, method: 'PUT', headers: { 'content-type': 'application/octet-stream', 'if-none-match': '*' } } });
   }
   if (m === 'POST' && (r = /^\/transfers\/([^/]+)\/complete$/.exec(p))) { const t = transfers.get(r[1]); if (!t || t.owner !== me) return send(404, { error: 'NOT_FOUND' }); const o = objects.get(r[1]); if (!o || o.length !== t.ctLen) return send(409, { error: 'CONFLICT' }); t.completed = true; append(me, 'TRANSFER_COMPLETED', { transferId: r[1] }); return send(200, { transferId: r[1], completedAt: new Date().toISOString() }); }
-  const view = (id, t) => { const s = USERS[t.owner]; return { transferId: id, senderId: t.owner, senderEmail: s.email, senderDisplayName: s.displayName, label: t.label, createdAt: t.createdAt, expiresAt: t.expiresAt }; };
+  const view = (id, t) => { const s = USERS[t.owner]; return { transferId: id, senderId: t.owner, senderEmail: s.email, senderDisplayName: s.displayName, label: t.label, createdAt: t.createdAt, expiresAt: t.expiresAt, ...(t.request ? { external: { requestId: t.request.requestId, email: t.request.email } } : {}) }; };
   const openable = (t, rr) => t.completed && !rr.revokedAt && new Date(t.expiresAt) > new Date() && rr.opensUsed < rr.maxOpens;
-  if (m === 'GET' && p === '/transfers/inbox') return send(200, [...transfers].filter(([, t]) => t.owner !== me).flatMap(([id, t]) => t.recipients.filter((x) => x.userId === me).map((rr) => ({ ...view(id, t), maxOpens: rr.maxOpens, opensUsed: rr.opensUsed, revoked: !!rr.revokedAt, openable: openable(t, rr) }))));
-  if (m === 'GET' && p === '/transfers/sent') return send(200, [...transfers].filter(([, t]) => t.owner === me).map(([id, t]) => ({ transferId: id, label: t.label, createdAt: t.createdAt, expiresAt: t.expiresAt, completed: t.completed, verdict: t.verdict, recipients: t.recipients.map((x) => ({ userId: x.userId, email: USERS[x.userId].email, displayName: USERS[x.userId].displayName, maxOpens: x.maxOpens, opensUsed: x.opensUsed, lastOpenAt: x.lastOpenAt, revokedAt: x.revokedAt })), guests: [...guestLinks].filter(([, gl]) => gl.transferId === id).map(([linkId, gl]) => ({ linkId, email: gl.email, maxOpens: gl.maxOpens, opensUsed: gl.opensUsed, lastOpenAt: gl.lastOpenAt, revokedAt: gl.revokedAt, lockedAt: gl.lockedAt })) })));
+  if (m === 'GET' && p === '/transfers/inbox') return send(200, [...transfers].filter(([, t]) => t.owner !== me || t.request).flatMap(([id, t]) => t.recipients.filter((x) => x.userId === me).map((rr) => ({ ...view(id, t), maxOpens: rr.maxOpens, opensUsed: rr.opensUsed, revoked: !!rr.revokedAt, openable: openable(t, rr) }))));
+  if (m === 'GET' && p === '/transfers/sent') return send(200, [...transfers].filter(([, t]) => t.owner === me && !t.request).map(([id, t]) => ({ transferId: id, label: t.label, createdAt: t.createdAt, expiresAt: t.expiresAt, completed: t.completed, verdict: t.verdict, recipients: t.recipients.map((x) => ({ userId: x.userId, email: USERS[x.userId].email, displayName: USERS[x.userId].displayName, maxOpens: x.maxOpens, opensUsed: x.opensUsed, lastOpenAt: x.lastOpenAt, revokedAt: x.revokedAt })), guests: [...guestLinks].filter(([, gl]) => gl.transferId === id).map(([linkId, gl]) => ({ linkId, email: gl.email, maxOpens: gl.maxOpens, opensUsed: gl.opensUsed, lastOpenAt: gl.lastOpenAt, revokedAt: gl.revokedAt, lockedAt: gl.lockedAt })) })));
   if ((r = /^\/transfers\/([^/]+)(\/.*)?$/.exec(p))) {
     const id = r[1]; const sub = r[2] ?? ''; const t = transfers.get(id); const rr = t?.recipients.find((x) => x.userId === me);
     if (!t || (t.owner !== me && !rr)) return send(sub === '/open' || sub === '/download-url' ? 410 : 404, { error: sub === '/open' || sub === '/download-url' ? 'GONE' : 'NOT_FOUND' });
-    if (m === 'GET' && sub === '') return send(200, { ...view(id, t), role: t.owner === me ? 'owner' : 'recipient', completed: t.completed, ...(rr ? { self: { maxOpens: rr.maxOpens, opensUsed: rr.opensUsed, revoked: !!rr.revokedAt, openable: openable(t, rr) } } : { recipients: [] }) });
+    if (m === 'GET' && sub === '') return send(200, { ...view(id, t), role: t.owner === me && !t.request ? 'owner' : 'recipient', completed: t.completed, ...(t.request ? { external: { ...t.request } } : {}), ...(rr ? { self: { maxOpens: rr.maxOpens, opensUsed: rr.opensUsed, revoked: !!rr.revokedAt, openable: openable(t, rr) } } : { recipients: [] }) });
     if (m === 'POST' && sub === '/open') {
       if (!rr || !openable(t, rr)) { append(me, 'OPEN_DENIED', { transferId: id }); return send(410, { error: 'GONE' }); }
       rr.opensUsed++; rr.lastOpenAt = new Date().toISOString();
@@ -191,6 +229,7 @@ http.createServer(async (req, res) => { if (req.url === '/log') { res.end(JSON.s
   else if (req.url.startsWith('/set-user/')) { oidcUser = req.url.split('/')[2]; res.end('ok'); }
   else if (req.url === '/force-401') { force401 = true; res.end('ok'); }
   else if (req.url === '/auth-hits') { res.end(JSON.stringify(authHits)); }
+  else if (req.url === '/request-code') { res.end(String(lastRequestCode)); }
   else if (req.url === '/wm') { res.end(JSON.stringify([...wm.keys()])); }
   else if (req.url.startsWith('/swap-key/')) { const id = req.url.split('/')[2]; const c = await import('@seyf/crypto'); await c.ready(); const g = c.generateIdentity(id); const k = keys.get(id); keys.set(id, { ...k, keyRecord: c.toB64(g.keyRecord), krSig: c.toB64(g.krSig) }); if (!req.url.includes('unlogged')) ktAppend(id, 'REGISTERED', c.toB64(g.keyRecord)); res.end('swapped'); } else res.end('?'); }).listen(5178, '127.0.0.1');
 console.log('rig up');
