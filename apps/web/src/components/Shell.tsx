@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from 'react';
 import { signOut } from '../lib/auth';
 import { useApp } from '../lib/context';
 import { usePath } from '../lib/router';
-import { IconAlert, IconChain, IconCheck, IconDevice, IconDrive, IconInbox, IconUpload, IconLedger, IconLock, IconLogout, IconOutbox, IconSend, IconShield, IconShieldCheck, IconUsers } from './Icons';
+import { IconAlert, IconChain, IconCheck, IconDevice, IconDrive, IconFolder, IconInbox, IconUpload, IconLedger, IconLock, IconLogout, IconOutbox, IconSend, IconShield, IconShieldCheck, IconUsers } from './Icons';
 import { useReveal, useShellIntro } from './reveal';
 import { Link, initials } from './ui';
 
@@ -22,6 +22,7 @@ function NavItem({ to, icon, label, path }: { to: string; icon: ReactNode; label
 }
 
 const TITLES: [string, string][] = [
+  ['/explorer', 'Explorer'],
   ['/drive', 'My files'],
   ['/sent', 'Sent'],
   ['/send', 'New transfer'],
@@ -91,6 +92,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <hr className="sidenav-hr" />
         <nav className="sidenav-nav" aria-label="Main">
           <NavItem to="/" icon={<IconInbox />} label="Inbox" path={path} />
+          <NavItem to="/explorer" icon={<IconFolder />} label="Explorer" path={path} />
           <NavItem to="/drive" icon={<IconDrive />} label="My files" path={path} />
           <NavItem to="/sent" icon={<IconOutbox />} label="Sent" path={path} />
           <NavItem to="/send" icon={<IconSend />} label="New transfer" path={path} />

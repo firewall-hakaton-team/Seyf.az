@@ -19,6 +19,7 @@ import { ApprovalsPage } from './pages/Approvals';
 import { AuditPage } from './pages/Audit';
 import { ContactsPage } from './pages/Contacts';
 import { DrivePage } from './pages/Drive';
+import { ExplorerPage } from './pages/Explorer';
 import { GuestPage } from './pages/Guest';
 import { RequestUploadPage } from './pages/RequestUpload';
 import { RequestsPage } from './pages/Requests';
@@ -251,6 +252,9 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
       break;
     case 'drive':
       page = <DrivePage dirId={route.dirId} />;
+      break;
+    case 'explorer':
+      page = <ExplorerPage />;
       break;
     case 'audit':
       page = ctx.isAuditor ? <AuditPage /> : <NotFound title="Auditors only" text="The audit log is available to users with the auditor role." />;
