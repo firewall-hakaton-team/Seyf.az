@@ -9,6 +9,8 @@
 // every entry verifies, 1 at the first entry that does not (its seq is printed).
 import { createHash, createPrivateKey, createPublicKey, verify } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const args = process.argv.slice(2);
 const opt = (name) => {
@@ -58,7 +60,8 @@ async function fromDatabase() {
   return JSON.parse(out.trim());
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// Run as a script (not imported). pathToFileURL gives file:///C:/... on Windows and encodes spaces.
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const file = opt('--file');
   const entries = file ? JSON.parse(readFileSync(file, 'utf8')) : await fromDatabase();
   if (opt('--export')) writeFileSync(opt('--export'), JSON.stringify(entries, null, 1));

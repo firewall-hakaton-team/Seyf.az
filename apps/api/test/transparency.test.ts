@@ -91,7 +91,9 @@ describe('offline verifier (tools/transparency/verify.mjs)', () => {
         return spawnSync(process.execPath, [tool, '--file', f, '--public-key', r.body.publicKey], { encoding: 'utf8' });
       };
       const clean = run(r.body.entries);
-      expect(clean.status).toBe(0);
+      expect(clean.status, clean.stderr).toBe(0);
+      // The tool must actually have run (a script that never reaches its main block also exits 0).
+      expect(clean.stdout).toMatch(/key transparency log verified: \d+ entries/);
       const edited = structuredClone(r.body.entries) as Entry[];
       // Give the first entry to someone else: a fresh id always differs from the logged one.
       const other = randomUUID();

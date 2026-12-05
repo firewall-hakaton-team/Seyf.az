@@ -131,7 +131,8 @@
 		-Via
 	}
 	request_body {
-		max_size 250MB
+		# binary units: equal to SIZES.TRANSFER_MAX (250 * 1024 * 1024); MB would be 250,000,000
+		max_size 250MiB
 	}
 	reverse_proxy seyf-store:9000 {
 		# do NOT rewrite Host; it is part of the SigV4 signature

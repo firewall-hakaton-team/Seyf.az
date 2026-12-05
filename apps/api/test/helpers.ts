@@ -273,6 +273,10 @@ const TABLES = [
   'receipt',
   'request_link',
   'request_challenge',
+  'recovery_setup',
+  'recovery_share',
+  'recovery_request',
+  'recovery_approval',
 ] as const;
 
 /** A digest of every row of every table: equal digests mean the database did not change. */
