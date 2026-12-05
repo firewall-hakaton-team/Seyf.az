@@ -1,6 +1,7 @@
 import { chromium } from 'playwright';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 
 const APP = 'http://127.0.0.1:5173', NOWASM = 'http://127.0.0.1:5176', HOOK = 'http://127.0.0.1:5178';
 const SHOTS = process.env.SEYF_SHOTS ?? fileURLToPath(new URL('./shots/', import.meta.url)); fs.mkdirSync(SHOTS, { recursive: true });
@@ -20,6 +21,54 @@ function makePdf(lines) {
   const x = out.length;
   out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + offs.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('') + `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${x}\n%%EOF\n`;
   return Buffer.from(out, 'latin1');
+}
+
+/** Minimal ZIP (deflate) writer, for DOCX/XLSX fixtures. */
+function makeZip(files) {
+  const local = []; const central = []; let off = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const raw = Buffer.from(text, 'utf8'); const body = zlib.deflateRawSync(raw); const nb = Buffer.from(name, 'utf8'); const crc = zlib.crc32(raw);
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(8, 8); lh.writeUInt32LE(crc, 14); lh.writeUInt32LE(body.length, 18); lh.writeUInt32LE(raw.length, 22); lh.writeUInt16LE(nb.length, 26);
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(8, 10); ch.writeUInt32LE(crc, 16); ch.writeUInt32LE(body.length, 20); ch.writeUInt32LE(raw.length, 24); ch.writeUInt16LE(nb.length, 28); ch.writeUInt32LE(off, 42);
+    local.push(lh, nb, body); central.push(ch, nb); off += 30 + nb.length + body.length;
+  }
+  const cd = Buffer.concat(central); const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(central.length / 2, 8); end.writeUInt16LE(central.length / 2, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+  return Buffer.concat([...local, cd, end]);
+}
+const CT_XML = '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>';
+function makeDocx(paras) {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const body = paras.map((p, i) => `<w:p>${i === 0 ? '<w:pPr><w:pStyle w:val="Title"/></w:pPr>' : ''}<w:r><w:t xml:space="preserve">${p}</w:t></w:r></w:p>`).join('');
+  return makeZip({ '[Content_Types].xml': CT_XML, 'word/document.xml': `<?xml version="1.0" encoding="UTF-8"?><w:document ${W}><w:body>${body}</w:body></w:document>` });
+}
+function makeXlsx(rows) {
+  const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+  const shared = []; const idx = (t) => (shared.includes(t) ? shared.indexOf(t) : shared.push(t) - 1);
+  const col = (i) => String.fromCharCode(65 + i);
+  const data = rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => typeof v === 'number' ? `<c r="${col(ci)}${ri + 1}"><v>${v}</v></c>` : `<c r="${col(ci)}${ri + 1}" t="s"><v>${idx(v)}</v></c>`).join('')}</row>`).join('');
+  return makeZip({
+    '[Content_Types].xml': CT_XML,
+    'xl/workbook.xml': `<workbook ${NS} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Hesablar" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/sharedStrings.xml': `<sst ${NS}>${shared.map((t) => `<si><t>${t}</t></si>`).join('')}</sst>`,
+    'xl/worksheets/sheet1.xml': `<worksheet ${NS}><sheetData>${data}</sheetData></worksheet>`,
+  });
+}
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+/** Inspect the viewer frame's canvases: count, footer band, ink, no text layer. */
+async function viewerInfo(page) {
+  const vf = page.frames().find((f) => f.url().startsWith('http://127.0.0.1:5174'));
+  return vf.evaluate(() => {
+    const all = [...document.querySelectorAll('canvas')];
+    const c = all[0]; const ctx = c.getContext('2d');
+    const px = ctx.getImageData(4, c.height - 4, 1, 1).data;
+    const mid = ctx.getImageData(0, 0, c.width, c.height).data;
+    let nonWhite = 0; for (let i = 0; i < mid.length; i += 4 * 97) if (mid[i] < 240) nonWhite++;
+    return { origin: self.origin, canvases: all.length, footer: [px[0], px[1], px[2]], nonWhite, textLayer: !!document.querySelector('.textLayer, .annotationLayer'), domText: document.getElementById('pages').innerText.trim().length, w: c.width, h: c.height };
+  });
 }
 
 async function ctxFor(browser, user, tag) {
@@ -153,6 +202,44 @@ try {
   const probe = consoleLog.filter((c) => /csp-probe/.test(c.text));
   ok('sanity: CSP violations inside the viewer frame are captured (connect-src none)', probe.length > 0, probe[0]?.text.slice(0, 120));
   ok('watermarked PDF: no download button', (await R.page.getByRole('button', { name: /^Download/ }).count()) === 0);
+
+  /* 6b. DOCX and XLSX: scanned in the frame, rendered view-only with the watermark */
+  const IBAN = 'AZ21 NABZ 0000 0000 1370 1000 1944';
+  const docxFlagged = makeDocx(['Ödəniş tapşırığı', 'Alan: Rauf Əliyev', `Hesab: ${IBAN}`, 'Məbləğ: 12 500 AZN']);
+  const s5 = await sendFile(L.page, { name: 'ödəniş.docx', mime: DOCX_MIME, buffer: docxFlagged, label: 'confidential', shotName: 'leyla-05b-send-docx-flagged' });
+  ok('viewer scan: DOCX with IBAN → flagged with AZ_IBAN', s5.vtext === 'Sensitive data found' && s5.rules.includes('AZ_IBAN'), `${s5.vtext} [${s5.rules}]`);
+  const xlsxFlagged = makeXlsx([['Ad', 'Hesab', 'Məbləğ'], ['Rauf Əliyev', IBAN.replace(/ /g, ''), 12500], ['Leyla Məmmədova', 'nağd', 300]]);
+  const s6 = await sendFile(L.page, { name: 'hesablar.xlsx', mime: XLSX_MIME, buffer: xlsxFlagged, label: 'confidential' });
+  ok('viewer scan: XLSX with IBAN in a cell → flagged with AZ_IBAN', s6.vtext === 'Sensitive data found' && s6.rules.includes('AZ_IBAN'), `${s6.vtext} [${s6.rules}]`);
+  const s7 = await sendFile(L.page, { name: 'qeydlər.docx', mime: DOCX_MIME, buffer: makeDocx(['Görüş qeydləri', 'Sabah saat 10:00, ikinci mərtəbə.']) });
+  ok('viewer scan: clean DOCX → clean', s7.vtext === 'No sensitive data found', s7.vtext);
+  const s8 = await sendFile(L.page, { name: 'plan.xlsx', mime: XLSX_MIME, buffer: makeXlsx([['Ay', 'Plan'], ['Yanvar', 120], ['Fevral', 135]]) });
+  ok('viewer scan: clean XLSX → clean', s8.vtext === 'No sensitive data found', s8.vtext);
+  const fake = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.from('not really a word document')]);
+  const s9 = await sendFile(L.page, { name: 'fake.docx', mime: DOCX_MIME, buffer: fake, override: 'business-need-approved' });
+  ok('viewer scan: broken DOCX → not-scanned (never clean)', s9.vtext === 'Not scanned', s9.vtext);
+
+  for (const [s, kind] of [[s5, 'docx'], [s6, 'xlsx']]) {
+    await R.page.goto(`${APP}/t/${s.id}`);
+    await R.page.getByRole('button', { name: 'Open securely' }).click();
+    await R.page.getByText(/\d+ pages? · watermarked/).waitFor({ timeout: 30000 });
+    const vi = await viewerInfo(R.page);
+    ok(`viewer: ${kind.toUpperCase()} rendered to canvas in the opaque-origin frame, footer band drawn, no text in the DOM`, vi.origin === 'null' && vi.canvases >= 1 && vi.footer[0] < 60 && !vi.textLayer && vi.domText === 0 && vi.nonWhite > 50, JSON.stringify(vi));
+    ok(`watermarked ${kind.toUpperCase()}: no download button`, (await R.page.getByRole('button', { name: /^Download/ }).count()) === 0);
+    await R.page.locator('iframe.viewer-frame').scrollIntoViewIfNeeded();
+    await shot(R.page, `rauf-05${kind === 'docx' ? 'b' : 'c'}-${kind}-watermarked`);
+  }
+  // A clean DOCX at Internal (no watermark label): previewed, and the download stays available.
+  await R.page.goto(`${APP}/t/${s7.id}`);
+  await R.page.getByRole('button', { name: 'Open securely' }).click();
+  await R.page.getByText(/\d+ pages?$/).first().waitFor({ timeout: 30000 });
+  const [dl2] = await Promise.all([R.page.waitForEvent('download'), R.page.getByRole('button', { name: /^Download/ }).click()]);
+  ok('internal DOCX: previewed without watermark, download equals the original bytes', fs.readFileSync(await dl2.path()).equals(makeDocx(['Görüş qeydləri', 'Sabah saat 10:00, ikinci mərtəbə.'])));
+  // Declared DOCX that is not one: never handed to the viewer.
+  await R.page.goto(`${APP}/t/${s9.id}`);
+  await R.page.getByRole('button', { name: 'Open securely' }).click();
+  await R.page.getByText('Marked as DOCX, but it is not one').waitFor({ timeout: 30000 });
+  ok('fake DOCX: warning banner, no viewer frame', (await R.page.locator('iframe.viewer-frame').count()) === 0);
 
   /* 7. Tampered object → step 6 fails, DECRYPT_FAILED reported */
   const s4 = await sendFile(L.page, { name: 'notes.md', mime: 'text/markdown', buffer: Buffer.from('# Görüş qeydləri\nSabah 10:00.\n') });

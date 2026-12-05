@@ -19,7 +19,8 @@ import { toArrayBuffer, zero } from '../lib/bytes';
 import { useApp } from '../lib/context';
 import type { ContactPin } from '../lib/db';
 import { formatBytes, formatDateTime, formatUtc, shortId } from '../lib/format';
-import { extensionOf, sanitizeFileName } from '../lib/filename';
+import { DOC_KIND_LABEL, declaredKind, previewKind, type DocKind } from '../lib/doctype';
+import { sanitizeFileName } from '../lib/filename';
 import { navigate } from '../lib/router';
 import { acceptKeyChange, checkContact, TrustError, type CheckedContact, type TrustState } from '../lib/trust';
 import type { ViewerChannel } from '../lib/viewer';
@@ -52,7 +53,10 @@ interface Result {
   manifest: Manifest;
   meta: FileMeta;
   name: string;
-  isPdf: boolean;
+  /** what the isolated viewer shows (bytes and declared type agree), or null: download only */
+  preview: DocKind | null;
+  /** what the sender said the file is */
+  declared: DocKind | null;
   watermark: boolean;
   sender: CheckedContact;
 }
@@ -207,10 +211,10 @@ export function OpenPage({ transferId }: { transferId: string }) {
       setNine(Array(9).fill('ok'));
       plaintext.current = out.file;
       const name = sanitizeFileName(out.meta.name);
-      const pdfMagic = out.file.length >= 5 && out.file[0] === 0x25 && out.file[1] === 0x50 && out.file[2] === 0x44 && out.file[3] === 0x46 && out.file[4] === 0x2d;
-      const isPdf = pdfMagic && (out.meta.type === 'application/pdf' || extensionOf(name) === 'pdf');
+      const preview = previewKind(out.file, out.meta.type, name);
+      const declared = declaredKind(out.meta.type, name);
       const labelRule = (LABEL_RULES as Record<string, { watermark: boolean } | undefined>)[out.manifest.label];
-      setResult({ manifest: out.manifest, meta: out.meta, name, isPdf, watermark: o.watermarkRequired || !!labelRule?.watermark, sender: s });
+      setResult({ manifest: out.manifest, meta: out.meta, name, preview, declared, watermark: o.watermarkRequired || !!labelRule?.watermark, sender: s });
       void db.listContacts().then((l) => setContacts(new Map(l.map((c) => [c.userId, c]))));
     } catch (e) {
       const step = e instanceof SeyfCryptoError && e.step ? e.step : null;
@@ -248,9 +252,9 @@ export function OpenPage({ transferId }: { transferId: string }) {
     await fromDownload(opened.current?.downloadUrl ?? '');
   };
 
-  /* ---------- PDF rendering ---------- */
+  /* ---------- rendering (PDF, DOCX, XLSX) ---------- */
   useEffect(() => {
-    if (!result?.isPdf || !channel || render.s !== 'idle' || !plaintext.current) return;
+    if (!result?.preview || !channel || render.s !== 'idle' || !plaintext.current) return;
     setRender({ s: 'running' });
     const data = toArrayBuffer(plaintext.current);
     channel
@@ -260,7 +264,7 @@ export function OpenPage({ transferId }: { transferId: string }) {
         watermark: { enabled: result.watermark, text: `${me.email} · ${formatUtc(new Date())}`, code: opened.current?.watermarkCode ?? '' },
       })
       .then(
-        (r) => setRender(r.kind === 'rendered' ? { s: 'done', pages: r.pages } : { s: 'error', msg: 'The viewer could not render this PDF.' }),
+        (r) => setRender(r.kind === 'rendered' ? { s: 'done', pages: r.pages } : { s: 'error', msg: `The viewer could not render this ${DOC_KIND_LABEL[result.preview ?? 'pdf']} file.` }),
         () => setRender({ s: 'error', msg: 'The viewer did not respond.' }),
       );
   }, [result, channel, render.s, me.email]);
@@ -512,7 +516,7 @@ function ResultView({
           </div>
         </section>
         <aside className="card card-pad stack sticky-side">
-          {result.isPdf ? (
+          {result.preview ? (
             <>
               <div className="strong small">Isolated viewer</div>
               <p className="small muted">
@@ -538,7 +542,7 @@ function ResultView({
           <p className="tiny muted">Leaving this page clears the file from memory.</p>
         </aside>
       </div>
-      {result.isPdf ? (
+      {result.preview ? (
         <section className="stack">
           {render.s === 'running' || render.s === 'idle' ? (
             <div className="row small muted">
@@ -555,8 +559,8 @@ function ResultView({
           <ViewerFrame visible title="Document viewer (isolated)" onChannel={setChannel} />
         </section>
       ) : null}
-      {!result.isPdf && result.meta.type === 'application/pdf' ? (
-        <Banner tone="warn" title="Marked as PDF, but it is not one" icon={<IconAlert />}>
+      {!result.preview && result.declared ? (
+        <Banner tone="warn" title={`Marked as ${DOC_KIND_LABEL[result.declared]}, but it is not one`} icon={<IconAlert />}>
           Not previewed. Download only if you expected it.
         </Banner>
       ) : null}

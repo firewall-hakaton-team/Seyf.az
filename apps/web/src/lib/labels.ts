@@ -20,7 +20,7 @@ export function labelImplications(label: Label): string[] {
   return [
     `Expires within ${formatHours(r.maxExpiryHours)}`,
     r.maxOpensMax === 1 ? 'Opened once per recipient' : `Up to ${r.maxOpensMax} opens per recipient`,
-    r.watermark ? 'PDFs watermarked with the viewer’s identity' : 'No watermark',
+    r.watermark ? 'PDF, DOCX and XLSX watermarked with the viewer’s identity' : 'No watermark',
     r.acceptsFlagged && r.acceptsNotScanned
       ? 'Accepts files the policy check flagged or could not read'
       : !r.acceptsFlagged && !r.acceptsNotScanned

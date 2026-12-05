@@ -1,13 +1,17 @@
 /**
  * Text extraction for the policy check. Three outcomes, and "not scanned" is never reported as clean:
  *  - PDF with a usable text layer → scanned;
+ *  - DOCX / XLSX (detected from the ZIP content, not the name) → text of the XML parts → scanned;
+ *    a package that cannot be read completely (limits, damage, embedded objects) → not scanned;
  *  - text/* and .txt/.csv/.json/.md → decoded as UTF-8 (UTF-16 if a BOM says so) → scanned;
  *  - anything else, an image-only PDF, or a text too long to scan completely → not scanned
  *    (unless something was already found, in which case it is flagged).
  */
 import type { PolicyRule, Verdict } from '@seyf/contracts';
 import { detectAll, summarize } from './detectors';
+import { readOffice } from './office';
 import { looksLikePdf, openPdf } from './pdf';
+import { isZip } from './zip';
 
 export interface ScanOutcome {
   verdict: Verdict;
@@ -75,6 +79,16 @@ export async function scanFile(data: ArrayBuffer, fileName: string, mimeType: st
     const r = await pdfText(bytes);
     if (!r) return { verdict: 'not-scanned', rules: [], counts: {} };
     ({ text, complete } = r);
+  } else if (isZip(bytes)) {
+    let doc;
+    try {
+      doc = await readOffice(bytes);
+    } catch {
+      return { verdict: 'not-scanned', rules: [], counts: {} };
+    }
+    if (!doc) return { verdict: 'not-scanned', rules: [], counts: {} };
+    text = doc.scanText;
+    complete = doc.complete;
   } else if (isTextual(fileName, mimeType)) {
     text = decodeText(bytes);
     complete = true;

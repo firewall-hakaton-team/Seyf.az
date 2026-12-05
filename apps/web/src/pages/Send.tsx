@@ -31,6 +31,7 @@ import { toArrayBuffer } from '../lib/bytes';
 import { useApp } from '../lib/context';
 import { ENV } from '../lib/env';
 import { formatBytes, formatHours, isoSeconds } from '../lib/format';
+import { DOC_KIND_LABEL, declaredKind } from '../lib/doctype';
 import { extensionOf, sanitizeFileName } from '../lib/filename';
 import { LABEL_INFO, OVERRIDE_INFO, RULE_INFO, expiryChoices } from '../lib/labels';
 import { navigate } from '../lib/router';
@@ -236,9 +237,9 @@ export function SendPage() {
   const blocked = recipients.some((r) => r.trust === 'changed');
   const firstContacts = recipients.filter((r) => r.trust === 'first-contact').length;
   const scanSettled = scan.s === 'done';
-  // Only PDFs open in the watermarking viewer; any other file is downloaded by the recipient as it is.
-  const isPdfFile = !!file && (file.type === 'application/pdf' || extensionOf(file.name) === 'pdf');
-  const watermarkMissing = rule.watermark && !!file && !isPdfFile;
+  // PDF, DOCX and XLSX open in the watermarking viewer; any other file is downloaded by the recipient as it is.
+  const viewerKind = file ? declaredKind(file.type, file.name) : null;
+  const watermarkMissing = rule.watermark && !!file && !viewerKind;
   const canSend = !!file && recipients.length > 0 && !blocked && scanSettled && (!needsOverride || override !== null) && stage === null;
 
   /* ---------- send ---------- */
@@ -512,7 +513,7 @@ export function SendPage() {
             <PolicyResult scan={scan} fileName={file ? sanitizeFileName(file.name) : null} />
             {watermarkMissing ? (
               <Banner tone="warn" title="No watermark for this file type">
-                {LABEL_INFO[label].title} watermarks PDFs only. Recipients get this file as it is. Export it to PDF to keep the watermark.
+                {LABEL_INFO[label].title} watermarks PDF, DOCX and XLSX files only. Recipients get this file as it is. Export it to PDF to keep the watermark.
               </Banner>
             ) : null}
             {needsOverride ? (
@@ -568,7 +569,7 @@ export function SendPage() {
               <dt>Opens</dt>
               <dd>{opens} per recipient</dd>
               <dt>Watermark</dt>
-              <dd>{!rule.watermark ? 'No' : !file ? 'PDFs only' : isPdfFile ? 'Yes (PDF viewer)' : <span className="warn-text">No — not a PDF</span>}</dd>
+              <dd>{!rule.watermark ? 'No' : !file ? 'PDF, DOCX, XLSX' : viewerKind ? `Yes (${DOC_KIND_LABEL[viewerKind]} viewer)` : <span className="warn-text">No, type not supported</span>}</dd>
               <dt>Content check</dt>
               <dd>
                 {!file ? (
@@ -755,7 +756,9 @@ function PolicyResult({ scan, fileName }: { scan: Scan; fileName: string | null 
         <div className="strong">Not scanned</div>
         <div className="muted small">
           {scan.note ??
-            `${extensionOf(fileName) ? `.${extensionOf(fileName)} files are` : 'This file type is'} not checked. Only PDFs with text and plain text files (.txt, .csv, .json, .md) are checked.`}
+            (fileName && declaredKind('', fileName)
+              ? 'The check could not read all of this file (scanned pages, embedded objects or damage).'
+              : `${extensionOf(fileName) ? `.${extensionOf(fileName)} files are` : 'This file type is'} not checked. Checked types: PDF with text, DOCX, XLSX and plain text (.txt, .csv, .json, .md).`)}
         </div>
       </div>
     </div>
