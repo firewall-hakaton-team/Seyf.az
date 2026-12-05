@@ -13,6 +13,7 @@ import { KeysModule } from './keys/keys.module.js';
 import { ApiExceptionFilter } from './platform/exception.filter.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { RecoveryModule } from './recovery/recovery.module.js';
+import { SandboxModule } from './sandbox/sandbox.module.js';
 import { StorageModule } from './storage/storage.module.js';
 import { FallbackModule, SystemModule } from './system/system.module.js';
 import { TransfersModule } from './transfers/transfers.module.js';
@@ -30,6 +31,7 @@ import { UsersModule } from './users/users.module.js';
     KeysModule,
     TransfersModule,
     CanaryModule,
+    SandboxModule,
     RecoveryModule,
     StorageModule,
     AdminModule,
