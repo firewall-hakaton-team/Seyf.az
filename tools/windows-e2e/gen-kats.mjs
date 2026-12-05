@@ -29,6 +29,8 @@ const id = c.generateIdentity(userId, 1_765_000_000);
 const rc = c.generateRecoveryCode();
 const backup = c.wrapBackup(id.keys, rc.code);
 const fp = c.fingerprint(userId, id.keys.edPk, id.keys.xPk);
+// Same user after a key reset: a different, validly signed record (the desktop's pin must stop on it).
+const rotated = c.generateIdentity(userId, 1_765_100_000);
 const search = c.driveSearchKey(id.keys);
 
 const fileId = c.randomUuidV4();
@@ -84,6 +86,8 @@ const kats = {
     fingerprintHex: hex(fp),
     fingerprintText: c.formatFingerprint(fp),
     searchKey: hex(search.key),
+    rotatedKeyRecord: b64(rotated.keyRecord),
+    rotatedKrSig: b64(rotated.krSig),
   },
   file: { fileId, fileKey: b64(fileKey), otherKey: b64(otherKey), encryptedKey: c.sealDriveFileKey(fileKey, fileId, id.keys.xPk) },
   names,
