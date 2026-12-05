@@ -1,9 +1,9 @@
 :root {
   color-scheme: dark;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; min-height: 100%; background: #1a1f26; color: #c9d3de; }
+html, body { margin: 0; min-height: 100%; background: #15181a; color: #dde9ec; }
 #pages {
   display: flex;
   flex-direction: column;
@@ -26,6 +26,6 @@ canvas.page {
   padding: 12px 16px;
   font-size: 13px;
   text-align: center;
-  color: #8b96a5;
+  color: rgba(221, 233, 236, 0.54);
 }
 .status[hidden] { display: none; }

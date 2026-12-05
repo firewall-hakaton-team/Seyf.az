@@ -4,7 +4,7 @@ import type { AuditService } from '../audit/audit.service.js';
 import type { Db } from '../platform/db.js';
 import type { ObjectStore } from '../platform/object-store.js';
 
-export type ManualDeletionReason = 'ADMIN' | 'OWNER';
+export type ManualDeletionReason = 'ADMIN' | 'OWNER' | 'REJECTED';
 
 /**
  * Marks a live transfer deleted and nulls every sealed key in the caller's transaction, audited as
@@ -27,6 +27,7 @@ export async function markTransferDeleted(
   const n = await c.query('UPDATE recipient SET sealed_key = NULL WHERE transfer_id = $1 AND sealed_key IS NOT NULL', [
     input.transferId,
   ]);
+  await c.query('UPDATE guest_link SET wrapped_key = NULL WHERE transfer_id = $1 AND wrapped_key IS NOT NULL', [input.transferId]);
   await audit.append(c, {
     actor: input.actor,
     action: 'TRANSFER_DELETED',

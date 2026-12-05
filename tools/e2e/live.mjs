@@ -5,11 +5,14 @@
 //
 // The browser ignores certificate errors for the local Caddy CA only; production uses the organisation's CA.
 import { chromium } from 'playwright';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { ORIGINS, readEnv, request } from '../lib/common.mjs';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const APP = 'https://seyf.localhost';
 const SHOTS = process.env.SEYF_SHOTS ?? path.join(ROOT, 'infra/data/e2e-shots');
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -79,10 +82,7 @@ async function onboard(page, name) {
     await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1].toLowerCase());
   }
   await page.getByRole('button', { name: 'Register my keys' }).click();
-  await page.getByText('Your keys are ready').waitFor({ timeout: 30000 });
-  await shot(page, `${name}-keys-ready`);
-  await page.getByRole('button', { name: 'Open Seyf' }).click();
-  await page.getByText('Files sent to you').waitFor({ timeout: 30000 });
+  await page.getByRole('heading', { name: 'Inbox' }).waitFor({ timeout: 30000 });
 }
 
 async function loginAndEnrol(browser, user) {
@@ -90,23 +90,24 @@ async function loginAndEnrol(browser, user) {
   await login(u.page, user);
   // Wait until the app has decided: first-time onboarding, or the inbox of an enrolled device.
   const create = u.page.getByRole('button', { name: 'Create keys' });
-  const inbox = u.page.getByText('Files sent to you');
-  const restore = u.page.getByText('This device has no keys yet');
+  const inbox = u.page.getByRole('heading', { name: 'Inbox' });
+  const restore = u.page.getByText('Your keys are not in this browser');
   await create.or(inbox).or(restore).first().waitFor({ timeout: 30000 });
   if (await create.isVisible()) await onboard(u.page, user);
   else if (await restore.isVisible()) {
     if (!codes[user]) throw new Error(`${user} has keys on the server but no saved recovery code; reset the stack volumes`);
     await u.page.getByPlaceholder('XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX').fill(codes[user]);
     await u.page.getByPlaceholder('XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX').press('Enter');
-    await u.page.getByText('Keys restored on this device').waitFor({ timeout: 30000 });
     recovered.push(user);
-    await u.page.getByRole('button', { name: 'Open Seyf' }).click();
     await inbox.waitFor({ timeout: 30000 });
   }
   return u;
 }
 
-const browser = await chromium.launch();
+// SEYF_BROWSER_CHANNEL=chrome|msedge uses an installed browser instead of Playwright's own Chromium.
+let guestLink = '';
+let requestLink = '';
+const browser = await chromium.launch(process.env.SEYF_BROWSER_CHANNEL ? { channel: process.env.SEYF_BROWSER_CHANNEL } : {});
 try {
   /* 1. Real logins and key enrolment for the recipient and the sender */
   const R = await loginAndEnrol(browser, 'rauf');
@@ -135,6 +136,26 @@ try {
   const transferId = (await L.page.locator('code').filter({ hasText: /^[0-9a-f-]{36}$/ }).first().innerText()).trim();
   await shot(L.page, 'leyla-sent');
   ok('leyla: encrypt → create → presigned PUT → complete', /^[0-9a-f-]{36}$/.test(transferId), transferId);
+
+  /* 2b. Rauf gets a content-free notification mail (demo mail catcher) */
+  if (env.MAIL_UI_PASSWORD) {
+    const authz = 'Basic ' + Buffer.from(`demo:${env.MAIL_UI_PASSWORD}`).toString('base64');
+    const mailApi = async (p) => {
+      const res = await request(`${ORIGINS.mail}${p}`, { headers: { authorization: authz } });
+      return { json: async () => JSON.parse(res.body.toString()), text: async () => res.body.toString() };
+    };
+    let mail;
+    for (let i = 0; i < 20 && !mail; i++) {
+      const list = await (await mailApi('/api/v1/search?query=' + encodeURIComponent(`to:rauf@seyf.local`))).json();
+      for (const m of list.messages ?? []) {
+        const text = (await (await mailApi(`/api/v1/message/${m.ID}`)).json()).Text ?? '';
+        if (text.includes(`/t/${transferId}`)) mail = { subject: m.Subject, raw: await (await mailApi(`/api/v1/message/${m.ID}/raw`)).text() };
+      }
+      if (!mail) await L.page.waitForTimeout(500);
+    }
+    ok('rauf: notification mail names the sender and links the transfer', !!mail && /^New file from .+ in Seyf$/.test(mail.subject), mail?.subject ?? 'no mail');
+    ok('notification mail holds no file name or content (canary absent)', !!mail && !mail.raw.includes(CANARY) && !/loan-|\.pdf|IBAN|FIN:/i.test(mail.raw));
+  }
 
   /* 3. A third user cannot see it */
   const K = await loginAndEnrol(browser, 'kamran');
@@ -165,6 +186,122 @@ try {
   await shot(R.page, 'rauf-second-open-refused');
   ok('rauf: second open refused (one-time)', true, canOpenAgain ? 'button shown, server answered 410' : 'landing shows no remaining opens');
 
+  /* 5b. Guest link: an external address without an account opens a copy with link + code */
+  await L.page.goto(APP + '/send');
+  await L.page.locator('input[type=file]').setInputFiles({ name: `guest-${CANARY}.pdf`, mimeType: 'application/pdf', buffer: makePdf(['For the external auditor', `Reference ${CANARY}`]) });
+  await L.page.locator('.verdict .strong').filter({ hasText: /^(Sensitive data found|No sensitive data found|Not scanned)$/ }).waitFor({ timeout: 30000 });
+  await L.page.locator('.choice:has(input[value="confidential"])').click();
+  await L.page.getByLabel('Guest e-mail').fill('auditor@external.test');
+  await L.page.getByRole('button', { name: 'Add guest' }).click();
+  await L.page.getByRole('button', { name: 'Encrypt and send' }).click();
+  await L.page.getByText(/Encrypted for 1 guest/).waitFor({ timeout: 60000 });
+  guestLink = (await L.page.locator('.guest-secret .link-box span').innerText()).trim();
+  const guestCode = (await L.page.locator('.guest-code').innerText()).trim();
+  await shot(L.page, 'leyla-guest-link');
+  ok('leyla: guest-only transfer sent; link and code shown once', /\/g\/[0-9a-f-]{36}#[A-Za-z0-9_-]{43}$/.test(guestLink));
+  const G = await userContext(browser, 'guest');
+  await G.page.goto(guestLink);
+  await G.page.getByLabel('Access code').fill(guestCode);
+  await G.page.getByRole('button', { name: 'Open securely' }).click();
+  await G.page.getByText(/watermarked/).first().waitFor({ timeout: 60000 });
+  await shot(G.page, 'guest-opened-watermarked');
+  ok('guest (no account): code → verified, decrypted, watermarked render', !G.page.url().includes('#'));
+  const again = await request(`${ORIGINS.app}/api/guest/${guestLink.split('/g/')[1].split('#')[0]}`);
+  const gl = again.status === 200 ? JSON.parse(again.body.toString()) : null;
+  ok('public guest landing counts the open and names no file', !!gl && gl.opensUsed === 1 && !JSON.stringify(gl).includes(CANARY) && !('name' in gl), `${again.status} opensUsed=${gl?.opensUsed}`);
+  await G.ctx.close();
+
+  /* 5c. Several files in one transfer: one flagged file needs a reason for the whole transfer; each file comes back intact */
+  const parts = [
+    { name: 'contract.txt', mimeType: 'text/plain', buffer: Buffer.from(`Service contract\nReference ${CANARY}\n`) },
+    { name: 'annex-payments.csv', mimeType: 'text/csv', buffer: Buffer.from('payee,account\nVendor,AZ21NABZ00000000137010001944\n') },
+    { name: 'annex-scan.bin', mimeType: 'application/octet-stream', buffer: crypto.randomBytes(150_000) },
+  ];
+  await L.page.goto(APP + '/send');
+  await L.page.locator('input[type=file]').setInputFiles(parts);
+  await L.page.locator('.file-pill').nth(2).waitFor({ timeout: 30000 });
+  await L.page.locator('.verdict .strong').filter({ hasText: /^Sensitive data found$/ }).waitFor({ timeout: 60000 });
+  await L.page.getByLabel('Search recipients').fill('rauf');
+  await L.page.locator('.result', { hasText: 'rauf@seyf.local' }).click();
+  await L.page.locator('.recipient-card').first().waitFor();
+  await L.page.locator('.choice:has(input[value="internal"])').click();
+  const needsReason = await L.page.getByRole('radiogroup', { name: 'Override reason' }).isVisible();
+  ok('one flagged file among three asks for a reason for the whole transfer', needsReason && !(await L.page.getByRole('button', { name: 'Encrypt and send' }).isEnabled()));
+  await L.page.locator('.choice:has(input[value="recipient-authorised"])').click();
+  await shot(L.page, 'leyla-multi-send-form');
+  await L.page.getByRole('button', { name: 'Encrypt and send' }).click();
+  await L.page.getByText(/Encrypted for 1 recipient/).waitFor({ timeout: 60000 });
+  const multiId = (await L.page.locator('code').filter({ hasText: /^[0-9a-f-]{36}$/ }).first().innerText()).trim();
+  ok('leyla: three files sent as one transfer', /^[0-9a-f-]{36}$/.test(multiId), multiId);
+
+  await R.page.goto(`${APP}/t/${multiId}`);
+  await R.page.getByRole('button', { name: 'Open securely' }).click({ timeout: 30000 });
+  await R.page.getByRole('heading', { name: '3 files' }).waitFor({ timeout: 60000 });
+  await shot(R.page, 'rauf-multi-opened');
+  const same = [];
+  for (const [i, p] of parts.entries()) {
+    await R.page.locator('.file-choice').nth(i).click();
+    const [dl] = await Promise.all([R.page.waitForEvent('download'), R.page.getByRole('button', { name: `Download ${p.name}` }).click()]);
+    const got = fs.readFileSync(await dl.path());
+    same.push(dl.suggestedFilename() === p.name && got.equals(p.buffer));
+  }
+  ok('rauf: each of the three files opens and matches the original bytes', same.length === 3 && same.every(Boolean), same.join(','));
+
+  /* 5e. File request: an external address without an account uploads a file encrypted to Leyla */
+  await L.page.goto(APP + '/requests');
+  await L.page.getByRole('heading', { name: 'File requests', exact: true }).waitFor();
+  await L.page.getByLabel('Label', { exact: true }).selectOption('confidential');
+  await L.page.getByLabel('Uploads allowed').fill('1');
+  await L.page.getByRole('button', { name: 'Make link' }).click();
+  requestLink = (await L.page.locator('.request-link span').first().innerText()).trim();
+  ok('leyla: file request link made; fingerprint and secret only in the fragment', /\/r\/[0-9a-f-]{36}#[A-Za-z0-9_-]{86}$/.test(requestLink));
+  const supplier = `supplier-${Date.now().toString(36)}@external.test`;
+  const X = await userContext(browser, 'external');
+  await X.page.goto(requestLink);
+  await X.page.getByLabel('Your e-mail').fill(supplier);
+  await X.page.getByRole('button', { name: 'Send code' }).click();
+  await X.page.getByLabel('Code').waitFor();
+  const mailAuth = { authorization: `Basic ${Buffer.from(`demo:${readEnv().MAIL_UI_PASSWORD ?? ''}`).toString('base64')}` };
+  let otp = '';
+  for (let i = 0; i < 20 && !otp; i++) {
+    const found = await request(`${ORIGINS.mail}/api/v1/search?query=${encodeURIComponent(`to:"${supplier}"`)}`, { headers: mailAuth });
+    const id = found.status === 200 ? JSON.parse(found.body.toString()).messages?.[0]?.ID : undefined;
+    if (id) otp = /\b(\d{6})\b/.exec(JSON.parse((await request(`${ORIGINS.mail}/api/v1/message/${encodeURIComponent(id)}`, { headers: mailAuth })).body.toString()).Text ?? '')?.[1] ?? '';
+    if (!otp) await new Promise((r) => setTimeout(r, 500));
+  }
+  ok('external: the one-time code arrived by mail', /^\d{6}$/.test(otp));
+  await X.page.getByLabel('Code').fill(otp);
+  await X.page.getByRole('button', { name: 'Check code' }).click();
+  await X.page.getByLabel('File').setInputFiles({ name: `invoice-${CANARY}.pdf`, mimeType: 'application/pdf', buffer: makePdf(['Supplier invoice', `Reference ${CANARY}`, 'IBAN AZ21NABZ00000000137010001944']) });
+  await X.page.waitForSelector('button:has-text("Encrypt and send"):not([disabled])', { timeout: 60000 });
+  await X.page.getByRole('button', { name: 'Encrypt and send' }).click();
+  await X.page.getByText('Sent, encrypted').waitFor({ timeout: 60000 });
+  await shot(X.page, 'external-request-sent');
+  ok('external (no account): e-mail code → file encrypted to Leyla and uploaded', !X.page.url().includes('#'));
+  await X.ctx.close();
+  await L.page.reload();
+  await L.page.locator('[data-request]').first().getByRole('button', { name: 'Open' }).click({ timeout: 30000 });
+  await L.page.getByRole('button', { name: 'Open securely' }).click();
+  await L.page.getByText('Verified and decrypted in this browser').waitFor({ timeout: 60000 });
+  await shot(L.page, 'leyla-request-upload-opened');
+  ok('leyla: the request upload passes the link tag and nine checks; sender shown as external', (await L.page.getByText(supplier).count()) >= 1);
+
+  /* 5d. Server's eye on a Drive file (#21): the dialog shows ciphertext fields; the name only on the local side */
+  {
+    const driveName = `eye-${Date.now().toString(36)}.txt`;
+    await L.page.goto(APP + '/drive');
+    await L.page.getByLabel('Choose files to upload').setInputFiles({ name: driveName, mimeType: 'text/plain', buffer: Buffer.from(`Drive note ${CANARY}`) });
+    await L.page.getByRole('button', { name: `Server's eye: ${driveName}` }).click({ timeout: 60000 });
+    const eye = L.page.locator('.server-eye');
+    await eye.waitFor();
+    await shot(L.page, 'leyla-drive-server-eye');
+    const srv = await eye.locator('.eye-server').innerText();
+    const loc = await eye.locator('.eye-local').innerText();
+    ok("server's eye on Drive: sealed key and encrypted name on the server side, the name only locally", /Sealed file key/.test(srv) && !srv.includes(driveName) && loc.includes(driveName));
+    await L.page.keyboard.press('Escape');
+    await eye.waitFor({ state: 'detached' });
+  }
+
   /* 6. Auditor verifies the chain */
   const A = await loginAndEnrol(browser, 'audit');
   await A.page.goto(APP + '/audit');
@@ -182,12 +319,32 @@ try {
   await browser.close();
 }
 
-/* 7. Blindness: the canary must not appear in the store, the database dump or any log */
+/* 7. Blindness: the canary must not appear in the store, the database dump, any log or any mail */
 try {
   execFileSync('node', [path.join(ROOT, 'tools/blindness/run.mjs'), CANARY], { stdio: 'inherit' });
-  ok(`blindness test: canary ${CANARY} absent from store, pg_dump and all logs`, true);
+  ok(`blindness test: canary ${CANARY} absent from store, pg_dump, all logs and all mail`, true);
 } catch {
-  ok(`blindness test: canary ${CANARY} absent from store, pg_dump and all logs`, false);
+  ok(`blindness test: canary ${CANARY} absent from store, pg_dump, all logs and all mail`, false);
+}
+
+/* 7b. Blindness for the guest link secret: it lives only in the URL fragment, never on the server */
+if (guestLink) {
+  try {
+    execFileSync('node', [path.join(ROOT, 'tools/blindness/run.mjs'), guestLink.split('#')[1]], { stdio: 'inherit' });
+    ok('blindness test: guest link secret absent from store, pg_dump, all logs and all mail', true);
+  } catch {
+    ok('blindness test: guest link secret absent from store, pg_dump, all logs and all mail', false);
+  }
+}
+
+/* 7c. Blindness for the file-request link: fingerprint and secret live only in the URL fragment */
+if (requestLink) {
+  try {
+    execFileSync('node', [path.join(ROOT, 'tools/blindness/run.mjs'), requestLink.split('#')[1]], { stdio: 'inherit' });
+    ok('blindness test: file-request link fragment absent from store, pg_dump, all logs and all mail', true);
+  } catch {
+    ok('blindness test: file-request link fragment absent from store, pg_dump, all logs and all mail', false);
+  }
 }
 
 const failed = results.filter((r) => !r.pass).length;

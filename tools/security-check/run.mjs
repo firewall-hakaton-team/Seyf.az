@@ -8,6 +8,7 @@ import http from 'node:http';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { ROOT, ORIGINS, BUCKET, readEnv, compose, psql, request, s3Client, reporter } from '../lib/common.mjs';
+import { publicRouteChecks } from './public-routes.mjs';
 
 const staticOnly = process.argv.includes('--static');
 const r = reporter('Seyf security self-check' + (staticOnly ? ' (static)' : ''));
@@ -20,8 +21,12 @@ const guard = async (name, fn) => {
 r.section('Secrets and configuration files');
 await guard('.env', async () => {
   const path = join(ROOT, '.env');
-  const mode = statSync(path).mode & 0o777;
-  r.check(mode === 0o600, '.env has mode 600', mode.toString(8));
+  if (process.platform === 'win32') {
+    r.skip('.env has mode 600 (no POSIX modes on NTFS)');
+  } else {
+    const mode = statSync(path).mode & 0o777;
+    r.check(mode === 0o600, '.env has mode 600', mode.toString(8));
+  }
   const env = readEnv();
   const expected = readFileSync(join(ROOT, '.env.example'), 'utf8')
     .split('\n').map((l) => /^([A-Z][A-Z0-9_]*)=/.exec(l)?.[1]).filter(Boolean);
@@ -134,7 +139,7 @@ await guard('route walk', async () => {
 });
 
 /* ------------------------------------------------------------ headers */
-r.section('Response headers on the four origins');
+r.section('Response headers on the four origins and the demo mail UI');
 const TARGETS = [
   ['app /', `${ORIGINS.app}/`],
   ['app /api/healthz', `${ORIGINS.app}/api/healthz`],
@@ -142,6 +147,7 @@ const TARGETS = [
   ['auth discovery', `${ORIGINS.auth}/realms/seyf/.well-known/openid-configuration`],
   ['auth 404', `${ORIGINS.auth}/admin/`],
   ['viewer /', `${ORIGINS.view}/`],
+  ['mail / (no credentials)', `${ORIGINS.mail}/`],
 ];
 for (const [name, url] of TARGETS) {
   await guard(name, async () => {
@@ -172,6 +178,9 @@ for (const [name, url] of TARGETS) {
     if (name === 'store /') {
       r.check(h['content-type'] === 'application/octet-stream' && h['content-disposition'] === 'attachment'
         && /^sandbox/.test(csp), 'store: forced octet-stream, attachment, CSP sandbox', `${h['content-type']} | ${h['content-disposition']} | ${csp}`);
+    }
+    if (name === 'mail / (no credentials)') {
+      r.check(res.status === 401, 'mail catcher UI asks for credentials', `HTTP ${res.status}`);
     }
     if (name === 'auth discovery') {
       const issuer = res.status === 200 ? JSON.parse(res.body.toString()).issuer : `HTTP ${res.status}`;
@@ -256,5 +265,8 @@ await guard('db', async () => {
   const su = psql("SELECT string_agg(rolname, ',') FROM pg_roles WHERE rolname IN ('seyf_api','seyf_owner','keycloak') AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolbypassrls);");
   r.check(su.out === '', 'application roles have no superuser/createrole/createdb/bypassrls', su.out);
 });
+
+/* ------------------------------------------------------- public routes */
+await publicRouteChecks(r, guard);
 
 r.done();

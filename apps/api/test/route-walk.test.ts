@@ -3,8 +3,24 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { auth, createTestApp, dbDigest, makeUser, type TestCtx } from './helpers';
 
-/** The only routes that may answer without a token. */
-const PUBLIC_ALLOWLIST = new Set(['GET /api/healthz']);
+/** The only routes that may answer without a token, with the status they give to a random id and an empty body.
+ *  The guest routes are public by design (crypto-spec section 10): an unknown link is 404, a missing proof is 400,
+ *  and GET/HEAD on /open are 405. None of them changes the database. */
+const PUBLIC_ALLOWLIST = new Map<string, number>([
+  ['GET /api/healthz', 200],
+  ['GET /api/guest/:linkId', 404],
+  ['POST /api/guest/:linkId/open', 400],
+  ['GET /api/guest/:linkId/open', 405],
+  ['HEAD /api/guest/:linkId/open', 405],
+  // File-request links (crypto-spec section 14): unknown link 404, missing body 400, scanners 405.
+  ['GET /api/request/:id', 404],
+  ['POST /api/request/:id/email', 400],
+  ['POST /api/request/:id/verify', 400],
+  ['POST /api/request/:id/uploads', 400],
+  ['POST /api/request/:id/uploads/:transferId/complete', 400],
+  ['GET /api/request/:id/email', 405],
+  ['HEAD /api/request/:id/email', 405],
+]);
 
 /** Every route the frozen contract defines (plus 405 handlers on /open and the 404 catch-all). */
 const CONTRACT_ROUTES = [
@@ -29,11 +45,46 @@ const CONTRACT_ROUTES = [
   'POST /api/transfers/:id/download-url',
   'DELETE /api/transfers/:id',
   'DELETE /api/transfers/:id/recipients/:userId',
+  'DELETE /api/transfers/:id/guests/:linkId',
+  'GET /api/guest/:linkId',
+  'POST /api/guest/:linkId/open',
+  'GET /api/guest/:linkId/open',
+  'HEAD /api/guest/:linkId/open',
+  'POST /api/requests',
+  'GET /api/requests',
+  'DELETE /api/requests/:id',
+  'GET /api/request/:id',
+  'POST /api/request/:id/email',
+  'POST /api/request/:id/verify',
+  'POST /api/request/:id/uploads',
+  'POST /api/request/:id/uploads/:transferId/complete',
+  'GET /api/request/:id/email',
+  'HEAD /api/request/:id/email',
   'POST /api/transfers/:id/events',
+  'POST /api/transfers/:id/receipt',
+  'GET /api/transfers/:id/receipts',
+  'GET /api/approvals',
+  'POST /api/approvals/:id/approve',
+  'POST /api/approvals/:id/reject',
   'GET /api/audit',
   'GET /api/audit/verify',
   'GET /api/audit/head',
+  'GET /api/audit/anchors',
+  'POST /api/audit/anchors',
+  'GET /api/transparency',
   'GET /api/watermark/:code',
+  'POST /api/storage',
+  'GET /api/storage',
+  'POST /api/storage/move-many',
+  'POST /api/storage/delete-many',
+  'POST /api/storage/stats',
+  'POST /api/storage/search',
+  'GET /api/storage/:id/metadata',
+  'GET /api/storage/:nameHash/name-hash',
+  'POST /api/storage/:id',
+  'GET /api/storage/:id',
+  'PUT /api/storage/:id',
+  'DELETE /api/storage/:id',
 ];
 
 interface Layer {
@@ -91,7 +142,7 @@ describe('route walk (A1, A14)', () => {
         const name = `${m} ${r.path}`;
         const res = await request(ctx.http)[m.toLowerCase() as 'get'](fill(r.path)).send(m === 'GET' || m === 'HEAD' ? undefined : {});
         if (PUBLIC_ALLOWLIST.has(name)) {
-          expect(res.status, name).toBe(200);
+          expect(res.status, name).toBe(PUBLIC_ALLOWLIST.get(name));
         } else {
           expect(res.status, name).toBe(401);
           if (m !== 'HEAD') expect(res.body, name).toEqual({ error: 'UNAUTHENTICATED' });

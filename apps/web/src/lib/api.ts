@@ -8,23 +8,48 @@ import {
   AUDIT_HEAD_HEADER,
   type AdminDeleteTransferResponse,
   type AdminOverviewResponse,
+  type AppFile,
+  type ApprovalsResponse,
   type ApiError as ApiErrorBody,
   type AuditHeadResponse,
   type AuditListResponse,
+  type AuditAnchorsResponse,
+  type TransparencyResponse,
   type AuditVerifyResponse,
   type ClientEventRequest,
   type CompleteTransferResponse,
+  type CountResponse,
+  type CreateStorageRequest,
   type CreateTransferRequest,
   type CreateTransferResponse,
+  type DeleteManyRequest,
   type DownloadUrlResponse,
+  type GuestLanding,
+  type GuestOpenResponse,
+  type CreateRequestLinkRequest,
+  type RequestLanding,
+  type RequestLinkItem,
+  type RequestLinkListResponse,
+  type RequestUploadRequest,
+  type RequestVerifyResponse,
   type InboxResponse,
   type MeResponse,
+  type MoveManyRequest,
   type MyKeysResponse,
   type OpenTransferResponse,
   type RegisterKeysRequest,
+  type RejectTransferRequest,
   type RegisterKeysResponse,
+  type RenameStorageRequest,
   type SentResponse,
+  type StorageListResponse,
+  type StorageOrder,
+  type StorageOrderBy,
+  type StorageSearchRequest,
+  type StorageStatsResponse,
+  type SubmitReceiptRequest,
   type TransferLanding,
+  type TransferReceiptsResponse,
   type UploadTarget,
   type UploadUrlResponse,
   type UserKeyResponse,
@@ -78,27 +103,36 @@ function observeHead(res: Response): void {
 
 /* ---------------- core ---------------- */
 
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+interface RequestOptions {
+  body?: BodyInit;
+  contentType?: string;
+  accept: string;
+  signal?: AbortSignal;
+}
+
+async function request(method: string, path: string, init: RequestOptions): Promise<Response> {
   const token = accessToken();
   if (!token) {
     endSession('unauthorized');
     throw new ApiError(401, 'UNAUTHENTICATED');
   }
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: init.accept };
+  if (init.contentType) headers['Content-Type'] = init.contentType;
 
   let res: Response;
   try {
     res = await fetch(`${API_PREFIX}${path}`, {
       method,
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: init.body,
+      signal: init.signal,
       credentials: 'omit',
       cache: 'no-store',
       redirect: 'error',
       referrerPolicy: 'no-referrer',
     });
-  } catch {
+  } catch (e) {
+    if (init.signal?.aborted) throw e;
     throw new ApiError(0, 'NETWORK', 'The server could not be reached.');
   }
   observeHead(res);
@@ -119,6 +153,15 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     }
     throw new ApiError(res.status, code, message);
   }
+  return res;
+}
+
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const res = await request(method, path, {
+    body: body === undefined ? undefined : JSON.stringify(body),
+    contentType: body === undefined ? undefined : 'application/json',
+    accept: 'application/json',
+  });
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
@@ -143,17 +186,120 @@ export const api = {
   downloadUrl: (id: string) => call<DownloadUrlResponse>('POST', `/transfers/${enc(id)}/download-url`),
   deleteTransfer: (id: string) => call<void>('DELETE', `/transfers/${enc(id)}`),
   revoke: (id: string, userId: string) => call<void>('DELETE', `/transfers/${enc(id)}/recipients/${enc(userId)}`),
+  createRequest: (b: CreateRequestLinkRequest) => call<RequestLinkItem>('POST', '/requests', b),
+  requests: () => call<RequestLinkListResponse>('GET', '/requests'),
+  revokeRequest: (id: string) => call<void>('DELETE', `/requests/${enc(id)}`),
+  revokeGuest: (id: string, linkId: string) => call<void>('DELETE', `/transfers/${enc(id)}/guests/${enc(linkId)}`),
   reportEvent: (id: string, b: ClientEventRequest) => call<void>('POST', `/transfers/${enc(id)}/events`, b),
+  submitReceipt: (id: string, b: SubmitReceiptRequest) => call<void>('POST', `/transfers/${enc(id)}/receipt`, b),
+  receipts: (id: string) => call<TransferReceiptsResponse>('GET', `/transfers/${enc(id)}/receipts`),
+
+  approvals: () => call<ApprovalsResponse>('GET', '/approvals'),
+  approve: (id: string) => call<void>('POST', `/approvals/${enc(id)}/approve`),
+  reject: (id: string, b: RejectTransferRequest) => call<void>('POST', `/approvals/${enc(id)}/reject`, b),
 
   auditList: (beforeSeq?: number, limit = 50) =>
     call<AuditListResponse>('GET', `/audit?limit=${limit}${beforeSeq !== undefined ? `&beforeSeq=${beforeSeq}` : ''}`),
   auditVerify: () => call<AuditVerifyResponse>('GET', '/audit/verify'),
+  auditAnchors: () => call<AuditAnchorsResponse>('GET', '/audit/anchors'),
+  transparency: (after: number) => call<TransparencyResponse>('GET', `/transparency?after=${after}&limit=1000`),
+  auditAnchorNow: () => call<AuditAnchorsResponse>('POST', '/audit/anchors'),
   auditHead: (seq: number) => call<AuditHeadResponse>('GET', `/audit/head?seq=${seq}`),
   watermark: (code: string) => call<WatermarkLookupResponse>('GET', `/watermark/${enc(code)}`),
 
   adminOverview: () => call<AdminOverviewResponse>('GET', '/admin/overview'),
   adminDeleteTransfer: (id: string) => call<AdminDeleteTransferResponse>('DELETE', `/admin/transfers/${enc(id)}`),
+
+  storageCreate: (b: CreateStorageRequest & { id: string }) => call<AppFile>('POST', '/storage', b),
+  storageList: (q: StorageListQuery = {}) => call<StorageListResponse>('GET', `/storage${listQuery(q)}`),
+  storageMetadata: (id: string) => call<AppFile>('GET', `/storage/${enc(id)}/metadata`),
+  storageByNameHash: (nameHash: string, dirId: string | null) =>
+    call<AppFile>('GET', `/storage/${enc(nameHash)}/name-hash${dirId ? `?dirId=${enc(dirId)}` : ''}`),
+  storageRename: (id: string, b: RenameStorageRequest) => call<AppFile>('PUT', `/storage/${enc(id)}`, b),
+  storageMoveMany: (b: MoveManyRequest) => call<CountResponse>('POST', '/storage/move-many', b),
+  storageDelete: (id: string) => call<CountResponse>('DELETE', `/storage/${enc(id)}`),
+  storageDeleteMany: (b: DeleteManyRequest) => call<CountResponse>('POST', '/storage/delete-many', b),
+  storageStats: () => call<StorageStatsResponse>('POST', '/storage/stats'),
+  storageSearch: (b: StorageSearchRequest) => call<AppFile[]>('POST', '/storage/search', b),
+  storageUploadChunk: async (id: string, chunk: number, checksum: string, body: Uint8Array, signal?: AbortSignal) => {
+    const res = await request('POST', `/storage/${enc(id)}?chunk=${chunk}&checksum=${enc(checksum)}`, {
+      body: new Blob([body as Uint8Array<ArrayBuffer>]),
+      contentType: 'application/octet-stream',
+      accept: 'application/json',
+      signal,
+    });
+    return (await res.json()) as AppFile;
+  },
+  storageDownloadChunk: async (id: string, chunk: number, signal?: AbortSignal) => {
+    const res = await request('GET', `/storage/${enc(id)}?chunk=${chunk}`, { accept: 'application/octet-stream', signal });
+    return new Uint8Array(await res.arrayBuffer());
+  },
 };
+
+/* ---------------- guest links (no account, no token; crypto-spec section 10) ---------------- */
+
+async function publicCall<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_PREFIX}${path}`, {
+      method,
+      headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+    });
+  } catch {
+    throw new ApiError(0, 'NETWORK', 'The server could not be reached.');
+  }
+  if (!res.ok) {
+    let code: ApiErrorCode = 'INTERNAL';
+    let message: string | undefined;
+    try {
+      const j = (await res.json()) as Partial<ApiErrorBody>;
+      if (typeof j.error === 'string') code = j.error;
+      if (typeof j.message === 'string') message = j.message;
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(res.status, code, message);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+export const guestApi = {
+  landing: (linkId: string) => publicCall<GuestLanding>('GET', `/guest/${enc(linkId)}`),
+  open: (linkId: string, proof: string) => publicCall<GuestOpenResponse>('POST', `/guest/${enc(linkId)}/open`, { proof }),
+};
+
+/** File-request links (crypto-spec section 14): public, no token. */
+export const requestApi = {
+  landing: (id: string) => publicCall<RequestLanding>('GET', `/request/${enc(id)}`),
+  email: (id: string, email: string) => publicCall<void>('POST', `/request/${enc(id)}/email`, { email }),
+  verify: (id: string, email: string, code: string) => publicCall<RequestVerifyResponse>('POST', `/request/${enc(id)}/verify`, { email, code }),
+  upload: (id: string, b: RequestUploadRequest) => publicCall<CreateTransferResponse>('POST', `/request/${enc(id)}/uploads`, b),
+  complete: (id: string, transferId: string, uploadToken: string) =>
+    publicCall<CompleteTransferResponse>('POST', `/request/${enc(id)}/uploads/${enc(transferId)}/complete`, { uploadToken }),
+};
+
+export interface StorageListQuery {
+  dirId?: string | null;
+  order?: StorageOrder;
+  orderBy?: StorageOrderBy;
+  dirsOnly?: boolean;
+}
+
+function listQuery(q: StorageListQuery): string {
+  const p = new URLSearchParams();
+  if (q.dirId) p.set('dirId', q.dirId);
+  if (q.order) p.set('order', q.order);
+  if (q.orderBy) p.set('orderBy', q.orderBy);
+  if (q.dirsOnly) p.set('dirsOnly', 'true');
+  const s = p.toString();
+  return s ? `?${s}` : '';
+}
 
 /* ---------------- object store (presigned URLs; no Authorization header, ever) ---------------- */
 

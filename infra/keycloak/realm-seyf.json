@@ -42,12 +42,13 @@
   "roles": {
     "realm": [
       { "name": "seyf-auditor", "description": "Reads and verifies the audit chain; resolves watermark codes" },
-      { "name": "seyf-admin", "description": "Resets a user's key record; sees storage usage and deletes transfers" }
+      { "name": "seyf-admin", "description": "Resets a user's key record; sees storage usage and deletes transfers" },
+      { "name": "seyf-approver", "description": "Approves or rejects strictly-confidential transfers sent by others" }
     ]
   },
 
   "scopeMappings": [
-    { "client": "seyf-web", "roles": ["seyf-auditor", "seyf-admin"] }
+    { "client": "seyf-web", "roles": ["seyf-auditor", "seyf-admin", "seyf-approver"] }
   ],
 
   "clients": [

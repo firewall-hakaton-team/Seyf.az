@@ -227,14 +227,63 @@ export const IconChain = (p: P) => (
   </Svg>
 );
 
+export const IconFolder = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+  </Svg>
+);
+export const IconFolderPlus = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    <path d="M12 11v6M9 14h6" />
+  </Svg>
+);
+export const IconFolderMove = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    <path d="M8 14h7" />
+    <path d="m12.5 11 3 3-3 3" />
+  </Svg>
+);
+export const IconTrash = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 7h16" />
+    <path d="M9.5 7V4.5h5V7" />
+    <path d="M6 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h7a1.5 1.5 0 0 0 1.5-1.5L18 7" />
+    <path d="M10 11v6M14 11v6" />
+  </Svg>
+);
+export const IconPencil = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z" />
+    <path d="m13.5 6.5 4 4" />
+  </Svg>
+);
+export const IconChevronUp = (p: P) => (
+  <Svg {...p}>
+    <path d="m6 15 6-6 6 6" />
+  </Svg>
+);
+export const IconChevronDown = (p: P) => (
+  <Svg {...p}>
+    <path d="m6 9 6 6 6-6" />
+  </Svg>
+);
+export const IconDrive = (p: P) => (
+  <Svg {...p}>
+    <rect x="3" y="13" width="18" height="7" rx="2" />
+    <path d="M5.5 13 8 5.5A2 2 0 0 1 9.9 4h4.2a2 2 0 0 1 1.9 1.5L18.5 13" />
+    <path d="M7 16.5h.01M10.5 16.5h.01" />
+  </Svg>
+);
+
 /** The Seyf mark: a vault dial. */
 export function BrandMark({ className }: { className?: string }) {
+  // The landing page's mark: a block S on an ember square.
   return (
-    <svg viewBox="0 0 32 32" className={className} aria-hidden="true" focusable="false">
-      <rect x="2.75" y="2.75" width="26.5" height="26.5" rx="7.25" fill="currentColor" fillOpacity="0.1" stroke="currentColor" strokeWidth="1.5" />
-      <circle cx="16" cy="16" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
-      <circle cx="16" cy="16" r="2" fill="currentColor" />
-      <path d="M16 9v3M16 20v3M9 16h3M20 16h3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <svg viewBox="0 0 16 16" className={className} aria-hidden="true" focusable="false">
+      <rect className="bm-bg" width="16" height="16" rx="2" />
+      <path className="bm-s" d="M4 3h8v2H6v2h6v6H4v-2h6V9H4z" />
     </svg>
   );
 }

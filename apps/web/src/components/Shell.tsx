@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from 'react';
 import { signOut } from '../lib/auth';
 import { useApp } from '../lib/context';
 import { usePath } from '../lib/router';
-import { IconAlert, IconChain, IconDevice, IconInbox, IconLedger, IconLock, IconLogout, IconOutbox, IconSend, IconShield, IconShieldCheck, IconUsers } from './Icons';
+import { IconAlert, IconChain, IconCheck, IconDevice, IconDrive, IconInbox, IconUpload, IconLedger, IconLock, IconLogout, IconOutbox, IconSend, IconShield, IconShieldCheck, IconUsers } from './Icons';
 import { useReveal, useShellIntro } from './reveal';
 import { Link, initials } from './ui';
 
@@ -22,8 +22,11 @@ function NavItem({ to, icon, label, path }: { to: string; icon: ReactNode; label
 }
 
 const TITLES: [string, string][] = [
+  ['/drive', 'My files'],
   ['/sent', 'Sent'],
   ['/send', 'New transfer'],
+  ['/requests', 'File requests'],
+  ['/approvals', 'Approvals'],
   ['/contacts', 'Contacts & keys'],
   ['/audit', 'Audit log'],
   ['/admin', 'Administration'],
@@ -68,7 +71,7 @@ function AnchorStatus() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { me, ownFp, isAuditor, isAdmin, anchor } = useApp();
+  const { me, ownFp, isAuditor, isAdmin, isApprover, anchor } = useApp();
   const path = usePath();
   const name = me.displayName || me.email;
   const title = pageTitle(path);
@@ -88,10 +91,13 @@ export function Shell({ children }: { children: ReactNode }) {
         <hr className="sidenav-hr" />
         <nav className="sidenav-nav" aria-label="Main">
           <NavItem to="/" icon={<IconInbox />} label="Inbox" path={path} />
+          <NavItem to="/drive" icon={<IconDrive />} label="My files" path={path} />
           <NavItem to="/sent" icon={<IconOutbox />} label="Sent" path={path} />
           <NavItem to="/send" icon={<IconSend />} label="New transfer" path={path} />
+          <NavItem to="/requests" icon={<IconUpload />} label="File requests" path={path} />
           <div className="nav-section">Trust</div>
           <NavItem to="/contacts" icon={<IconUsers />} label="Contacts & keys" path={path} />
+          {isApprover ? <NavItem to="/approvals" icon={<IconCheck />} label="Approvals" path={path} /> : null}
           {isAuditor ? <NavItem to="/audit" icon={<IconLedger />} label="Audit log" path={path} /> : null}
           {isAdmin ? <NavItem to="/admin" icon={<IconShield />} label="Administration" path={path} /> : null}
         </nav>

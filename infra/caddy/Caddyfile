@@ -1,4 +1,8 @@
-# Seyf edge: four origins, TLS from Caddy's local CA, nothing else published.
+# Seyf edge: four origins plus the demo mail catcher, TLS from Caddy's local CA, nothing else published.
+#
+# The domain comes from SEYF_DOMAIN (default seyf.localhost). Behind another TLS proxy (the server
+# deployment, infra/deploy/) set SEYF_SCHEME=http:// and SEYF_TLS=proxy: the sites are then plain HTTP
+# on the private network and the front proxy terminates TLS.
 # Base: the tested Caddyfile from docs/plan.md section 3. Additions are marked.
 #
 # Never add `header_up Host ...` to the store block: Host is part of the SigV4
@@ -11,7 +15,15 @@
 	skip_install_trust
 	servers {
 		protocols h1 h2
+		# Only the front proxy on the private network may set X-Forwarded-*.
+		trusted_proxies static private_ranges
 	}
+}
+
+(tls_internal) {
+	tls internal
+}
+(tls_proxy) {
 }
 
 (sec_headers) {
@@ -65,12 +77,12 @@
 }
 
 # ---------------------------------------------------------------- app origin
-seyf.localhost {
-	tls internal
+{$SEYF_SCHEME}{$SEYF_DOMAIN:seyf.localhost} {
+	import tls_{$SEYF_TLS:internal}
 	import errors
 	import sec_headers
 	import safe_log
-	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://s3.seyf.localhost https://auth.seyf.localhost; frame-src https://view.seyf.localhost; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' https://s3.{$SEYF_DOMAIN:seyf.localhost} https://auth.{$SEYF_DOMAIN:seyf.localhost}; frame-src https://view.{$SEYF_DOMAIN:seyf.localhost}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
 
 	# Addition: explicit types for module scripts and WebAssembly
 	@mjs path *.mjs
@@ -87,7 +99,12 @@ seyf.localhost {
 			Cache-Control "no-store"
 			defer
 		}
-		reverse_proxy api:3000
+		reverse_proxy seyf-api:3000 {
+			# One X-Forwarded-For entry: the real client (resolved through trusted_proxies when a front
+			# proxy sits before this Caddy). The API trusts one hop, so per-address rate limits on the
+			# public routes see each client, not the proxy.
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 	handle {
 		root * /srv/app
@@ -97,8 +114,8 @@ seyf.localhost {
 }
 
 # -------------------------------------------------------------- store origin
-s3.seyf.localhost {
-	tls internal
+{$SEYF_SCHEME}s3.{$SEYF_DOMAIN:seyf.localhost} {
+	import tls_{$SEYF_TLS:internal}
 	import errors
 	import safe_log
 	header {
@@ -111,9 +128,9 @@ s3.seyf.localhost {
 		-Via
 	}
 	request_body {
-		max_size 110MB
+		max_size 250MB
 	}
-	reverse_proxy store:9000 {
+	reverse_proxy seyf-store:9000 {
 		# do NOT rewrite Host; it is part of the SigV4 signature
 		header_up -X-Forwarded-Host
 		# Forced safe types on every object response (finding F2)
@@ -130,8 +147,8 @@ s3.seyf.localhost {
 # Only the seyf realm and static resources are routed. /admin, /realms/master,
 # /metrics and /health answer 404 here; health is on the management port,
 # reachable only on the internal network.
-auth.seyf.localhost {
-	tls internal
+{$SEYF_SCHEME}auth.{$SEYF_DOMAIN:seyf.localhost} {
+	import tls_{$SEYF_TLS:internal}
 	import errors
 	import safe_log
 	header {
@@ -147,7 +164,7 @@ auth.seyf.localhost {
 	}
 	@public path /realms/seyf/* /resources/*
 	handle @public {
-		reverse_proxy keycloak:8080 {
+		reverse_proxy seyf-keycloak:8080 {
 			header_down -Server
 			header_down -Via
 		}
@@ -162,8 +179,8 @@ auth.seyf.localhost {
 # so its module scripts and worker are cross-origin (CORS) fetches: static
 # assets carry Access-Control-Allow-Origin: * and a cross-origin CORP.
 # The viewer holds no credentials and serves only public build output.
-view.seyf.localhost {
-	tls internal
+{$SEYF_SCHEME}view.{$SEYF_DOMAIN:seyf.localhost} {
+	import tls_{$SEYF_TLS:internal}
 	import errors
 	import safe_log
 	header {
@@ -173,7 +190,7 @@ view.seyf.localhost {
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 		Cross-Origin-Resource-Policy "cross-origin"
 		Access-Control-Allow-Origin "*"
-		Content-Security-Policy "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors https://seyf.localhost"
+		Content-Security-Policy "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors https://{$SEYF_DOMAIN:seyf.localhost}"
 		-Server
 		-Via
 	}
@@ -186,6 +203,31 @@ view.seyf.localhost {
 
 	root * /srv/viewer
 	file_server
+}
+
+# ---------------------------------------------------------- mail origin (demo)
+# Addition: the local mail catcher's UI, so the demo can show the notification
+# mail. Mailpit asks for basic auth itself and sends its own CSP; Authorization
+# is dropped from the access log by safe_log.
+{$SEYF_SCHEME}mail.{$SEYF_DOMAIN:seyf.localhost} {
+	import tls_{$SEYF_TLS:internal}
+	import errors
+	import safe_log
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Cache-Control "no-store"
+		# Mailpit's own CSP wins on its pages; this only covers replies that carry none (the 401).
+		?Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		-Server
+		-Via
+	}
+	reverse_proxy seyf-mail:8025 {
+		header_down -Server
+		header_down -Via
+	}
 }
 
 # ------------------------------------------------- container health (local)

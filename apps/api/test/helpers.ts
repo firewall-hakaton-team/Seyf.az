@@ -11,7 +11,9 @@ import { configureApp } from '../src/bootstrap';
 import { TokenRejected, TokenVerifier, type VerifiedClaims } from '../src/identity/token-verifier';
 import { APP_CONFIG, type AppConfig } from '../src/platform/config';
 import { SafeLogger } from '../src/platform/logger';
+import { InMemoryMailer, Mailer } from '../src/platform/mailer';
 import { InMemoryObjectStore, ObjectStore } from '../src/platform/object-store';
+import { AnchorStore, InMemoryAnchorStore } from '../src/platform/anchor-store';
 
 /** Issues opaque test tokens for given claims; accepts nothing else. */
 export class FakeTokenVerifier extends TokenVerifier {
@@ -33,6 +35,8 @@ export interface TestCtx {
   http: ReturnType<INestApplication['getHttpServer']>;
   verifier: FakeTokenVerifier;
   store: InMemoryObjectStore;
+  anchors: InMemoryAnchorStore;
+  mailer: InMemoryMailer;
   owner: pg.Pool;
   api: pg.Pool;
   logs: string[];
@@ -55,8 +59,12 @@ export function testConfig(): AppConfig {
     },
     appOrigin: 'https://seyf.test',
     watermarkKey: randomBytes(32),
+    // One key for every test app: test files share the database, so the log spans them.
+    transparencyKey: Buffer.alloc(32, 7),
     sweepIntervalMs: 0,
     userQuotaBytes: 2 * 1024 * 1024 * 1024,
+    smtp: null,
+    anchor: { bucket: 'seyf-anchors', intervalMs: 0, mailTo: 'compliance@seyf.test' },
   };
 }
 
@@ -64,6 +72,8 @@ export async function createTestApp(): Promise<TestCtx> {
   await sodium.ready;
   const verifier = new FakeTokenVerifier();
   const store = new InMemoryObjectStore();
+  const anchors = new InMemoryAnchorStore();
+  const mailer = new InMemoryMailer();
   const logs: string[] = [];
   const config = testConfig();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
@@ -73,6 +83,10 @@ export async function createTestApp(): Promise<TestCtx> {
     .useValue(verifier)
     .overrideProvider(ObjectStore)
     .useValue(store)
+    .overrideProvider(AnchorStore)
+    .useValue(anchors)
+    .overrideProvider(Mailer)
+    .useValue(mailer)
     .compile();
   const app = moduleRef.createNestApplication({
     bodyParser: false,
@@ -87,6 +101,8 @@ export async function createTestApp(): Promise<TestCtx> {
     http: app.getHttpServer(),
     verifier,
     store,
+    anchors,
+    mailer,
     owner,
     api,
     logs,
@@ -160,6 +176,8 @@ export interface TransferOpts {
   /** mutate the manifest object before it is serialised and signed */
   mutateManifest?: (m: Record<string, unknown>) => void;
   signer?: Uint8Array;
+  requestReceipt?: boolean;
+  parts?: number[];
 }
 
 export function isoIn(ms: number): string {
@@ -171,10 +189,10 @@ export function buildTransfer(sender: TestUser, recipients: TestUser[], o: Trans
   const label = o.label ?? 'confidential';
   const maxOpens = o.maxOpens ?? 1;
   const expiresAt = o.expiresAt ?? isoIn(3_600_000);
-  const ctLen = o.ctLen ?? 1024;
+  const ctLen = o.ctLen ?? (o.parts ? o.parts.reduce((a, b) => a + b, 0) : 1024);
   const K = sodium.randombytes_buf(32);
   const manifestObj: Record<string, unknown> = {
-    v: 1,
+    v: o.parts ? 2 : 1,
     suite: 'seyf-v1',
     transfer_id: transferId,
     created_at: isoIn(0),
@@ -185,6 +203,7 @@ export function buildTransfer(sender: TestUser, recipients: TestUser[], o: Trans
     recipients: recipients.map((r) => ({ id: r.id, x_fp: b64(sodium.randombytes_buf(32)) })),
     chunk_size: 65536,
     ct_len: ctLen,
+    ...(o.parts ? { parts: o.parts } : {}),
     ct_hash: b64(sodium.randombytes_buf(32)),
     meta_hash: b64(sodium.randombytes_buf(32)),
     key_commit: b64(sodium.randombytes_buf(32)),
@@ -204,6 +223,7 @@ export function buildTransfer(sender: TestUser, recipients: TestUser[], o: Trans
     verdict: o.verdict ?? 'clean',
     verdictRules: o.verdictRules ?? [],
     ...(o.override ? { override: o.override } : {}),
+    ...(o.requestReceipt !== undefined ? { requestReceipt: o.requestReceipt } : {}),
     recipients: recipients.map((r) => ({
       userId: r.id,
       sealedKey: b64(
@@ -231,9 +251,29 @@ export async function sendTransfer(ctx: TestCtx, sender: TestUser, recipients: T
   return { transferId: body.transferId, objectKey, body };
 }
 
+export async function approveTransfer(ctx: TestCtx, approver: TestUser, transferId: string) {
+  const r = await request(ctx.http).post(`/api/approvals/${transferId}/approve`).set(auth(approver));
+  if (r.status !== 204) throw new Error(`approve failed ${r.status} ${JSON.stringify(r.body)}`);
+}
+
 /* ------------------------------ database snapshots ------------------------------ */
 
-const TABLES = ['app_user', 'user_key', 'transfer', 'recipient', 'audit_event', 'watermark_code'] as const;
+const TABLES = [
+  'app_user',
+  'user_key',
+  'key_transparency',
+  'transfer',
+  'recipient',
+  'audit_event',
+  'watermark_code',
+  'drive_file',
+  'drive_chunk',
+  'drive_token',
+  'guest_link',
+  'receipt',
+  'request_link',
+  'request_challenge',
+] as const;
 
 /** A digest of every row of every table: equal digests mean the database did not change. */
 export async function dbDigest(ctx: TestCtx): Promise<Record<string, string>> {

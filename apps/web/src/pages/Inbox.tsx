@@ -10,6 +10,7 @@ import { navigate } from '../lib/router';
 
 export function inboxState(i: InboxItem, now: number): { text: string; tone: Tone } {
   if (i.revoked) return { text: 'Revoked', tone: 'danger' };
+  if (i.approval === 'pending') return { text: 'Waiting for approval', tone: 'warn' };
   if (new Date(i.expiresAt).getTime() <= now) return { text: 'Expired', tone: 'neutral' };
   if (i.opensUsed >= i.maxOpens) return { text: 'Used', tone: 'neutral' };
   if (i.openable) return { text: 'Ready to open', tone: 'accent' };
@@ -51,7 +52,7 @@ export function InboxPage() {
   const opensLeft = openable.reduce((n, i) => n + Math.max(0, i.maxOpens - i.opensUsed), 0);
   const expiringSoon = openable.filter((i) => new Date(i.expiresAt).getTime() - now < DAY).length;
   const thisWeek = all.filter((i) => now - new Date(i.createdAt).getTime() < 7 * DAY);
-  const senders = new Set(thisWeek.map((i) => i.senderEmail)).size;
+  const senders = new Set(thisWeek.map((i) => i.external?.email ?? i.senderEmail)).size;
   const opensUsed = all.reduce((n, i) => n + i.opensUsed, 0);
   const opensTotal = all.reduce((n, i) => n + i.maxOpens, 0);
   const pct = (a: number, b: number) => (b ? (a / b) * 100 : 0);
@@ -59,9 +60,8 @@ export function InboxPage() {
   return (
     <>
       <PageHead
-        eyebrow="Inbox"
         title="Files sent to you"
-        sub="Each file is encrypted to your key. The server can tell you a file exists, but only this browser can open it — after checking who sent it."
+        sub="Files encrypted to your key. Only this browser can open them."
         actions={
           <Button variant="ghost" size="sm" onClick={load}>
             <IconRefresh /> Refresh
@@ -200,7 +200,15 @@ export function InboxPage() {
                     </div>
                     <div>
                       <div className="title">
-                        {i.senderDisplayName || i.senderEmail} <span className="muted small">· {i.senderEmail}</span>
+                        {i.external ? (
+                          <>
+                            {i.external.email} <span className="muted small">· external, through your file request</span>
+                          </>
+                        ) : (
+                          <>
+                            {i.senderDisplayName || i.senderEmail} <span className="muted small">· {i.senderEmail}</span>
+                          </>
+                        )}
                       </div>
                       <div className="meta">
                         <LabelChip label={i.label} />

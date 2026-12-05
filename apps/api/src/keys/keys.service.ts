@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { SIZES, type MyKeysResponse, type RegisterKeysResponse } from '@seyf/contracts';
 import { AuditService } from '../audit/audit.service.js';
+import { TransparencyService } from '../transparency/transparency.service.js';
 import type { Principal } from '../identity/principal.js';
 import { decodeB64Strict } from '../platform/b64.js';
 import { Db } from '../platform/db.js';
@@ -15,6 +16,7 @@ export class KeysService {
   constructor(
     private readonly db: Db,
     private readonly audit: AuditService,
+    private readonly transparency: TransparencyService,
   ) {}
 
   /** Create-only. The user id comes from the token; the record's embedded id must equal it. */
@@ -39,6 +41,7 @@ export class KeysService {
       );
       if (r.rowCount !== 1) return false;
       await this.audit.append(c, { actor: p.userId, action: 'KEY_REGISTERED', detail: { userId: p.userId } });
+      await this.transparency.append(c, p.userId, 'REGISTERED', kr);
       return true;
     });
     if (!created) throw conflict('keys already registered');

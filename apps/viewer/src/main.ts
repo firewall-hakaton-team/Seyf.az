@@ -7,6 +7,9 @@
  * from then on all traffic is ViewerRequest/ViewerResponse over that port.
  */
 import { VIEWER_HANDSHAKE, type ViewerRequest, type ViewerResponse } from '@seyf/contracts';
+import { readOffice } from './office';
+import { renderOffice } from './office-render';
+import { looksLikePdf } from './pdf';
 import { renderPdf } from './render';
 import { scanFile } from './scan';
 
@@ -64,7 +67,8 @@ async function handle(msg: unknown): Promise<void> {
   try {
     if (msg.kind === 'render') {
       status('Rendering…');
-      const pages = await renderPdf(pagesEl, msg.data, msg.watermark, (i, n) => status(`Rendering page ${i} of ${n}…`));
+      const progress = (i: number, n: number) => status(`Rendering page ${i} of ${n}…`);
+      const pages = await renderDocument(msg.data, msg.watermark, progress);
       status(null);
       send({ kind: 'rendered', pages });
     } else {
@@ -79,6 +83,19 @@ async function handle(msg: unknown): Promise<void> {
     status('This document could not be processed.');
     send({ kind: 'error', message: msg.kind === 'render' ? `render-failed:${name}` : `scan-failed:${name}` });
   }
+}
+
+/** The format comes from the bytes, never from a name or a declared type: PDF, else DOCX/XLSX, else refuse. */
+async function renderDocument(
+  data: ArrayBuffer,
+  watermark: Extract<ViewerRequest, { kind: 'render' }>['watermark'],
+  progress: (i: number, n: number) => void,
+): Promise<number> {
+  const bytes = new Uint8Array(data);
+  if (looksLikePdf(bytes)) return renderPdf(pagesEl, data, watermark, progress);
+  const doc = await readOffice(bytes);
+  if (!doc) throw new Error('unsupported-format');
+  return renderOffice(pagesEl, doc, watermark, progress);
 }
 
 // No "save image as" menu on the pages. Cosmetic only: the plaintext is on this machine anyway.

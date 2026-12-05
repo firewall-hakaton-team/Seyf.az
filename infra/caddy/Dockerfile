@@ -20,11 +20,12 @@ COPY packages/contracts packages/contracts
 COPY packages/crypto packages/crypto
 COPY apps/web apps/web
 COPY apps/viewer apps/viewer
+ARG SEYF_DOMAIN=seyf.localhost
 ENV NODE_ENV=production \
-    VITE_OIDC_AUTHORITY=https://auth.seyf.localhost/realms/seyf \
+    VITE_OIDC_AUTHORITY=https://auth.${SEYF_DOMAIN}/realms/seyf \
     VITE_OIDC_CLIENT_ID=seyf-web \
-    VITE_APP_ORIGIN=https://seyf.localhost \
-    VITE_VIEWER_ORIGIN=https://view.seyf.localhost
+    VITE_APP_ORIGIN=https://${SEYF_DOMAIN} \
+    VITE_VIEWER_ORIGIN=https://view.${SEYF_DOMAIN}
 RUN npm run build -w @seyf/contracts \
  && npm run build -w @seyf/crypto \
  && npm run build -w @seyf/web \

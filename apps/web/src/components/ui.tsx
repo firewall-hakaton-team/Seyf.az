@@ -190,12 +190,22 @@ export function Dialog({
 
 /* ---------------- misc ---------------- */
 
-export function PageHead({ eyebrow, title, sub, actions }: { eyebrow?: string; title: ReactNode; sub?: ReactNode; actions?: ReactNode }) {
+/** Secondary detail, closed by default. */
+export function More({ label = 'Details', children }: { label?: string; children: ReactNode }) {
+  return (
+    <details className="more">
+      <summary>{label}</summary>
+      <div className="more-body">{children}</div>
+    </details>
+  );
+}
+
+export function PageHead({ meta, title, sub, actions }: { meta?: ReactNode; title: ReactNode; sub?: ReactNode; actions?: ReactNode }) {
   return (
     <header className="page-head">
       <div>
-        {eyebrow ? <div className="eyebrow">{eyebrow}</div> : null}
         <h1>{title}</h1>
+        {meta ? <div className="page-meta">{meta}</div> : null}
         {sub ? <p>{sub}</p> : null}
       </div>
       {actions ? <div className="row">{actions}</div> : null}
@@ -233,9 +243,9 @@ export function useNow(ms = 30_000): number {
   return now;
 }
 
-export function Countdown({ until, now }: { until: string; now: number }) {
+export function Countdown({ until, now, short }: { until: string; now: number; short?: boolean }) {
   const ms = new Date(until).getTime() - now;
-  return <span className="nowrap">{ms <= 0 ? 'expired' : `expires in ${formatRemaining(ms)}`}</span>;
+  return <span className="nowrap">{ms <= 0 ? 'expired' : `${short ? 'in' : 'expires in'} ${formatRemaining(ms)}`}</span>;
 }
 
 export function initials(nameOrEmail: string): string {

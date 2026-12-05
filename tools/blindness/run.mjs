@@ -6,6 +6,7 @@
 //   2. the raw object-store data volume (read-only mount, no network)
 //   3. a pg_dump of database seyf
 //   4. the logs of every service (docker compose logs)
+//   5. every notification mail held by the demo mail catcher (raw RFC 822 source)
 //
 //   node tools/blindness/run.mjs <canary>               (or CANARY=... env)
 //   node tools/blindness/run.mjs <canary> --negative-control
@@ -14,7 +15,7 @@
 // Exit code: 0 = canary absent (or, in negative-control mode, found); 1 otherwise.
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { BUCKET, DB, compose, s3Client } from '../lib/common.mjs';
+import { BUCKET, DB, ORIGINS, compose, readEnv, request, s3Client } from '../lib/common.mjs';
 
 const args = process.argv.slice(2);
 const negative = args.includes('--negative-control');
@@ -106,6 +107,23 @@ try {
     scan(`log of ${line.split(/\s+\|/)[0].trim()}`, Buffer.from(line, 'latin1'));
   }
   console.log(`  searched ${logs.stdout.length} bytes of service logs`);
+
+  // 5. Notification mail: the raw source of every message the demo mail catcher holds
+  const mailPass = readEnv().MAIL_UI_PASSWORD;
+  if (mailPass) {
+    const authz = { authorization: `Basic ${Buffer.from(`demo:${mailPass}`).toString('base64')}` };
+    const list = await request(`${ORIGINS.mail}/api/v1/messages?limit=1000`, { headers: authz });
+    if (list.status !== 200) throw new Error(`mail catcher list failed: HTTP ${list.status}`);
+    const messages = JSON.parse(list.body.toString()).messages ?? [];
+    for (const m of messages) {
+      const raw = await request(`${ORIGINS.mail}/api/v1/message/${encodeURIComponent(m.ID)}/raw`, { headers: authz });
+      if (raw.status !== 200) throw new Error(`mail catcher raw failed: HTTP ${raw.status}`);
+      scan(`mail ${m.ID}`, raw.body);
+    }
+    console.log(`  searched ${messages.length} notification mail(s) in the mail catcher`);
+  } else {
+    console.log('  no MAIL_UI_PASSWORD in .env: mail catcher not searched');
+  }
 } finally {
   if (plantedKey) {
     await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: plantedKey }));
@@ -124,4 +142,4 @@ if (unique.length) {
   console.log(`\nFAIL  the canary was found in ${unique.length} place(s):\n  ${unique.join('\n  ')}`);
   process.exit(1);
 }
-console.log('\nPASS  the canary was not found in objects, the store volume, the database or any log');
+console.log('\nPASS  the canary was not found in objects, the store volume, the database, any log or any mail');

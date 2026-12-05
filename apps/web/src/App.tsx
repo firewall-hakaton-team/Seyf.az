@@ -2,20 +2,26 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { MeResponse } from '@seyf/contracts';
 import { ready, type IdentityKeys } from '@seyf/crypto';
 import { ROLES } from '@seyf/contracts';
-import { BrandMark, IconAlert, IconKey, IconLock, IconRefresh } from './components/Icons';
+import { BrandMark, IconAlert, IconLock, IconRefresh } from './components/Icons';
 import { Shell } from './components/Shell';
-import { Banner, Button } from './components/ui';
+import { Banner, Button, More } from './components/ui';
 import { api, ApiError, setAuditHeadObserver } from './lib/api';
 import { completeSignIn, session, signIn, signOut, type Session } from './lib/auth';
 import { Ctx, type AnchorState, type AppCtx } from './lib/context';
 import { UserDb, type AuditHeadMemo } from './lib/db';
+import { isLoggedKey, TransparencyError } from './lib/transparency';
 import { navigate, parseRoute, useRoute } from './lib/router';
 import { useTheme } from './lib/theme';
 import { dropKeys, holdKeys, ownFingerprint, unlock } from './lib/vault';
 import { setSessionEndHandler, type EndReason } from './lib/wipe';
 import { AdminPage } from './pages/Admin';
+import { ApprovalsPage } from './pages/Approvals';
 import { AuditPage } from './pages/Audit';
 import { ContactsPage } from './pages/Contacts';
+import { DrivePage } from './pages/Drive';
+import { GuestPage } from './pages/Guest';
+import { RequestUploadPage } from './pages/RequestUpload';
+import { RequestsPage } from './pages/Requests';
 import { InboxPage } from './pages/Inbox';
 import { OnboardingPage } from './pages/Onboarding';
 import { OpenPage } from './pages/Open';
@@ -52,6 +58,14 @@ async function checkAnchor(remembered: AuditHeadMemo | undefined): Promise<Ancho
 }
 
 export function App() {
+  // A guest link is opened without an account: no sign-in, no keys, no local database.
+  const route = parseRoute(location.pathname);
+  if (route.name === 'guest') return <GuestPage linkId={route.linkId} />;
+  if (route.name === 'request-upload') return <RequestUploadPage requestId={route.requestId} />;
+  return <MemberApp />;
+}
+
+function MemberApp() {
   const [phase, setPhase] = useState<Phase>({ k: 'boot', msg: 'Starting…' });
   const [anchor, setAnchor] = useState<AnchorState>({ status: 'checking' });
   const [theme, toggleTheme] = useTheme();
@@ -90,7 +104,7 @@ export function App() {
       setPhase({ k: 'boot', msg: 'Loading your account…' });
       const me = await api.me();
       if (me.userId !== s.sub) {
-        setPhase({ k: 'error', title: 'Account mismatch', detail: 'The server described a different user than the one you signed in as.' });
+        setPhase({ k: 'error', title: 'Account mismatch', detail: 'The server returned a different user than the one signed in.' });
         return;
       }
       const db = await UserDb.open(me.userId);
@@ -115,6 +129,21 @@ export function App() {
       const server = await api.myKeys();
       const r = await unlock(db, me.userId, server);
       if (r.ok) {
+        // Key transparency (#27): the newest logged key for me must be the one this device holds.
+        let ownLogged = true;
+        try {
+          ownLogged = await isLoggedKey(db, me.userId, server.keyRecord);
+        } catch (e) {
+          if (e instanceof TransparencyError) {
+            setPhase({ k: 'mismatch', base, detail: e.message });
+            return;
+          }
+          throw e;
+        }
+        if (!ownLogged) {
+          setPhase({ k: 'mismatch', base, detail: 'The key transparency log shows a key for you that this device did not create.' });
+          return;
+        }
         holdKeys(r.keys);
         setPhase({ k: 'ready', base, keys: r.keys });
         const route = parseRoute(location.pathname).name;
@@ -151,7 +180,7 @@ export function App() {
       return <Splash title="Seyf" msg={phase.msg} busy />;
     case 'ended':
       return (
-        <Splash title={phase.reason === 'signed-out' ? 'Signed out' : 'Your session ended'} msg="Keys and any open documents were cleared from this page’s memory." icon={<IconLock />}>
+        <Splash title={phase.reason === 'signed-out' ? 'Signed out' : 'Your session ended'} msg="Keys and open files were cleared from memory." icon={<IconLock />}>
           {phase.reason !== 'signed-out' ? (
             <Button variant="primary" onClick={() => void signIn(location.pathname)}>
               Sign in again
@@ -189,6 +218,7 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
       ownFp: ownFingerprint(),
       isAuditor: base.session.roles.includes(ROLES.AUDITOR),
       isAdmin: base.session.roles.includes(ROLES.ADMIN),
+      isApprover: base.session.roles.includes(ROLES.APPROVER),
       anchor,
       theme,
       toggleTheme,
@@ -213,11 +243,20 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
     case 'transfer':
       page = <OpenPage key={route.id} transferId={route.id} />;
       break;
+    case 'requests':
+      page = <RequestsPage />;
+      break;
     case 'contacts':
       page = <ContactsPage />;
       break;
+    case 'drive':
+      page = <DrivePage dirId={route.dirId} />;
+      break;
     case 'audit':
       page = ctx.isAuditor ? <AuditPage /> : <NotFound title="Auditors only" text="The audit log is available to users with the auditor role." />;
+      break;
+    case 'approvals':
+      page = ctx.isApprover ? <ApprovalsPage /> : <NotFound title="Approvers only" text="This page is available to users with the approver role." />;
       break;
     case 'admin':
       page = ctx.isAdmin ? <AdminPage /> : <NotFound title="Administrators only" text="This page is available to users with the admin role." />;
@@ -271,23 +310,17 @@ function KeyMismatch({ detail, onRecover }: { detail: string; onRecover: () => v
       </div>
       <div className="card">
         <div className="card-body stack">
-          <Banner tone="danger" title="Your keys do not match — Seyf is locked on this device">
+          <Banner tone="danger" title="Your keys do not match. Seyf is locked on this device">
             {detail}
           </Banner>
-          <p>
-            Every time you sign in, this device compares the public key the server holds for you with the key it pinned when your keys were
-            created or restored here. They disagree, so sending and opening are blocked. A server that swaps your key could otherwise get
-            files encrypted to a key it controls.
-          </p>
-          <p className="muted small">
-            If an administrator reset your keys and you set up new ones on another device, restore them here with your <b>new</b> recovery
-            code. Restoring checks the backup against the server’s record and replaces this device’s pin. Otherwise, contact your security
-            team before doing anything else.
-          </p>
+          <p>The server holds a different public key for you than this device pinned. Sending and opening are blocked.</p>
+          <More label="What to do">
+            <p className="muted small">If your keys were reset and you set up new ones elsewhere, restore with the new recovery code. Otherwise, contact your security team.</p>
+          </More>
         </div>
         <div className="card-foot row">
           <Button variant="primary" onClick={onRecover}>
-            <IconKey /> Restore with recovery code
+            Restore with recovery code
           </Button>
           <span className="spacer" />
           <Button variant="ghost" onClick={() => void signOut()}>

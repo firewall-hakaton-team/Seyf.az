@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { IconDevice, IconFingerprint, IconShieldCheck, IconUsers } from '../components/Icons';
-import { Badge, Button, Dialog, Empty, Fingerprint, Loading, PageHead } from '../components/ui';
+import { IconUsers } from '../components/Icons';
+import { Badge, Button, Empty, Fingerprint, Loading, PageHead } from '../components/ui';
+import { VerifyDialog } from '../components/VerifyDialog';
 import { useApp } from '../lib/context';
 import type { ContactPin, KeyLogEntry } from '../lib/db';
 import { formatDateTime } from '../lib/format';
 import { setVerified } from '../lib/trust';
+import type { TransparencyEntry } from '@seyf/contracts';
+import { fromB64, sha256, toB64 } from '@seyf/crypto';
+import { api } from '../lib/api';
+import { historyOf } from '../lib/transparency';
 
 const LOG_TEXT: Record<KeyLogEntry['kind'], string> = {
-  'first-contact': 'First contact — key pinned',
+  'first-contact': 'First contact, key pinned',
   'key-change-accepted': 'Changed key accepted',
   'key-change-blocked': 'Changed key blocked',
-  'sender-key-changed': 'Sender key changed — open blocked',
+  'sender-key-changed': 'Sender key changed, open blocked',
   'marked-verified': 'Marked verified',
   'unmarked-verified': 'Verification removed',
 };
@@ -27,39 +32,74 @@ export function ContactsPage() {
   }, [db]);
   useEffect(load, [load]);
 
-  const toggle = async (c: ContactPin, v: boolean) => {
-    await setVerified(db, c, v);
-    setConfirm(null);
+  const [history, setHistory] = useState<TransparencyEntry[] | null>(null);
+  const [ownHash, setOwnHash] = useState<string | null>(null);
+  useEffect(() => {
+    void historyOf(me.userId).then(setHistory, () => setHistory([]));
+    void api.myKeys().then(async (k) => setOwnHash(toB64(await sha256(fromB64(k.keyRecord)))), () => setOwnHash(null));
+  }, [me.userId]);
+
+  const unmark = async (c: ContactPin) => {
+    await setVerified(db, c, false);
     load();
   };
 
   return (
     <>
       <PageHead
-        eyebrow="Trust"
         title="Contacts & keys"
-        sub="Seyf pins each colleague’s key the first time you exchange files. If the server ever hands out a different key for them, you are stopped and asked."
+        sub="Keys are pinned on first contact. A changed key stops you."
       />
 
       <div className="stack-lg">
         <section className="card card-pad">
-          <div className="hero-ok">
-            <div className="seal">
-              <IconFingerprint />
+          <div className="stack">
+            <div>
+              <h2 className="card-title">Your fingerprint</h2>
+              <p className="muted small mt-4">Read it to a colleague so they can verify you.</p>
             </div>
-            <div className="stack">
-              <div>
-                <h2>Your fingerprint</h2>
-                <p className="muted small mt-4">
-                  Derived on this device from your own keys — never taken from the server. Read it to a colleague in person or on a call so they
-                  can mark you as verified.
-                </p>
-              </div>
-              <Fingerprint value={ownFp} size="lg" />
-              <div className="row muted small">
-                <IconDevice width={15} height={15} /> {me.email} · private keys stored unencrypted in this browser on this device
-              </div>
-            </div>
+            <Fingerprint value={ownFp} size="lg" />
+            <div className="muted small">{me.email}</div>
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="card-head">
+            <h3>Your key in the transparency log</h3>
+            <span className="muted small">Signed by the server, checked on this device</span>
+          </div>
+          <div className="card-body">
+            {history === null ? (
+              <p className="muted small">Loading…</p>
+            ) : history.length === 0 ? (
+              <p className="muted small">No entries.</p>
+            ) : (
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>When</th>
+                    <th>Entry</th>
+                    <th>What</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {history.map((e) => (
+                    <tr key={e.seq}>
+                      <td className="nowrap muted">{formatDateTime(e.ts)}</td>
+                      <td className="num">#{e.seq}</td>
+                      <td>
+                        {e.kind === 'RESET'
+                          ? 'Keys reset by an administrator'
+                          : e.krHash === ownHash
+                            ? 'Keys registered (the ones on this device)'
+                            : 'Keys registered on another device'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <p className="muted small mt-12">If you see a registration you did not make, tell your security team.</p>
           </div>
         </section>
 
@@ -71,9 +111,7 @@ export function ContactsPage() {
           {contacts === null ? (
             <Loading />
           ) : contacts.length === 0 ? (
-            <Empty icon={<IconUsers />} title="No contacts yet">
-              People are pinned automatically the first time you send to them or open something they sent.
-            </Empty>
+            <Empty icon={<IconUsers />} title="No contacts yet" />
           ) : (
             <div className="table-wrap">
               <table className="table">
@@ -99,21 +137,19 @@ export function ContactsPage() {
                       <td className="nowrap muted">{formatDateTime(c.firstSeen)}</td>
                       <td>
                         {c.verified ? (
-                          <Badge tone="ok" icon={<IconShieldCheck />}>
-                            Verified
-                          </Badge>
+                          <Badge tone="ok">Verified</Badge>
                         ) : (
                           <Badge tone="warn">Not verified</Badge>
                         )}
                       </td>
                       <td className="nowrap">
                         {c.verified ? (
-                          <Button size="sm" variant="ghost" onClick={() => void toggle(c, false)}>
+                          <Button size="sm" variant="ghost" onClick={() => void unmark(c)}>
                             Unmark
                           </Button>
                         ) : (
                           <Button size="sm" onClick={() => setConfirm(c)}>
-                            Mark verified
+                            Verify
                           </Button>
                         )}
                       </td>
@@ -128,7 +164,7 @@ export function ContactsPage() {
         <section className="card">
           <div className="card-head">
             <h3>Key log on this device</h3>
-            <span className="muted small">Trust decisions, newest first</span>
+            <span className="muted small">Newest first</span>
           </div>
           {log.length === 0 ? (
             <div className="card-body muted small">No entries yet.</div>
@@ -168,33 +204,7 @@ export function ContactsPage() {
         </section>
       </div>
 
-      <Dialog
-        open={confirm !== null}
-        onClose={() => setConfirm(null)}
-        icon={<IconShieldCheck />}
-        title={`Verify ${confirm?.displayName || confirm?.email || ''}`}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setConfirm(null)}>
-              Cancel
-            </Button>
-            <Button variant="primary" onClick={() => confirm && void toggle(confirm, true)}>
-              They match
-            </Button>
-          </>
-        }
-      >
-        <p>
-          Ask {confirm?.displayName || confirm?.email} to open <b>Contacts &amp; keys</b> in their Seyf and read their fingerprint to you — in
-          person or on a call where you recognise their voice. Do not use e-mail or chat: whoever controls those could also control the key.
-        </p>
-        {confirm ? (
-          <div className="panel">
-            <Fingerprint value={confirm.fpText} size="lg" />
-          </div>
-        ) : null}
-        <p className="small">Mark verified only if every group matches.</p>
-      </Dialog>
+      <VerifyDialog target={confirm} onClose={() => setConfirm(null)} onVerified={load} />
     </>
   );
 }

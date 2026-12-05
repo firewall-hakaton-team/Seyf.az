@@ -8,12 +8,13 @@ import type {
   OpenTransferResponse,
   SentResponse,
   TransferLanding,
+  TransferReceiptsResponse,
   UploadUrlResponse,
 } from '@seyf/contracts';
 import { CurrentPrincipal, type Principal } from '../identity/principal.js';
 import { methodNotAllowed } from '../platform/errors.js';
 import { UuidV4Pipe } from '../platform/uuid.pipe.js';
-import { ClientEventDto, CreateTransferDto } from './transfers.dto.js';
+import { ClientEventDto, CreateTransferDto, SubmitReceiptDto } from './transfers.dto.js';
 import { TransfersService } from './transfers.service.js';
 
 @Controller('transfers')
@@ -96,6 +97,32 @@ export class TransfersController {
     @Param('userId', UuidV4Pipe) userId: string,
   ): Promise<void> {
     await this.transfers.revoke(p, id, userId);
+  }
+
+  @Delete(':id/guests/:linkId')
+  @HttpCode(204)
+  async revokeGuest(
+    @CurrentPrincipal() p: Principal,
+    @Param('id', UuidV4Pipe) id: string,
+    @Param('linkId', UuidV4Pipe) linkId: string,
+  ): Promise<void> {
+    await this.transfers.revokeGuest(p, id, linkId);
+  }
+
+  @Post(':id/receipt')
+  @HttpCode(204)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  async submitReceipt(
+    @CurrentPrincipal() p: Principal,
+    @Param('id', UuidV4Pipe) id: string,
+    @Body() body: SubmitReceiptDto,
+  ): Promise<void> {
+    await this.transfers.submitReceipt(p, id, body);
+  }
+
+  @Get(':id/receipts')
+  receipts(@CurrentPrincipal() p: Principal, @Param('id', UuidV4Pipe) id: string): Promise<TransferReceiptsResponse> {
+    return this.transfers.receipts(p, id);
   }
 
   @Post(':id/events')

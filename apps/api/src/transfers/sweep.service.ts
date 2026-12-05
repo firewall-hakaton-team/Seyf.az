@@ -115,6 +115,7 @@ export class SweepService implements OnApplicationBootstrap, OnApplicationShutdo
         const n = await c.query('UPDATE recipient SET sealed_key = NULL WHERE transfer_id = $1 AND sealed_key IS NOT NULL', [
           id,
         ]);
+        await c.query('UPDATE guest_link SET wrapped_key = NULL WHERE transfer_id = $1 AND wrapped_key IS NOT NULL', [id]);
         await this.audit.append(c, {
           actor: null,
           action: 'TRANSFER_DELETED',

@@ -6,6 +6,44 @@
 :root,
 [data-theme='dark'],
 [data-theme='light'] {
+  color-scheme: dark;
+  /* Seyf palette: near-black canvas, one lime accent */
+  --bg: #050505;
+  --bg-elev: #0b0b0c;
+  --surface: #111113;
+  --surface-2: #1a1c20;
+  --surface-3: #24262a;
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --text: #f4f4f2;
+  --faint: #5c5c60;
+  --accent: #daf43f;
+  --accent-strong: #e3f659;
+  --accent-ink: #0d1002;
+  --accent-soft: rgba(218, 244, 63, 0.1);
+  --accent-line: rgba(218, 244, 63, 0.34);
+  --ok: #daf43f;
+  --ok-soft: rgba(218, 244, 63, 0.1);
+  --warn: #f2b54a;
+  --warn-soft: rgba(242, 181, 74, 0.12);
+  --danger: #ff5f5f;
+  --danger-soft: rgba(255, 95, 95, 0.12);
+  --info: #c9c9c9;
+  --info-soft: rgba(255, 255, 255, 0.06);
+  --shadow: none;
+  --shadow-pop: 0 40px 80px -24px rgba(0, 0, 0, 0.95);
+  --backdrop: rgba(0, 0, 0, 0.72);
+  --topbar: rgba(5, 5, 5, 0.82);
+  --grain-opacity: 0;
+  --glow: none;
+  --display: var(--font);
+  --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  /* motion: state changes only, transform + opacity, exits shorter than entrances */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-press: 160ms;
+  --dur-swap: 200ms;
+  --dur-modal-in: 240ms;
+  --dur-modal-out: 180ms; /* keep in sync with MODAL_EXIT_MS in components/ui.tsx */
   --font: 'Plus Jakarta Sans Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   /* Vision glass, recoloured */
   --v-card: linear-gradient(164.45deg, rgba(24, 24, 27, 0.78) 28.26%, rgba(48, 49, 54, 0.5) 91.2%);
@@ -35,6 +73,9 @@ body {
   background: #050505;
   font-family: var(--font);
   font-size: 14px;
+}
+body::after {
+  display: none; /* no grain over the glass */
 }
 body {
   /* Vision's big glow behind the content, in lime */
@@ -1185,6 +1226,189 @@ dialog.modal {
   color: #fff;
 }
 
+/* ---------------- data lists, drive, audit, server's eye (Vision tables and inner cards) ---------------- */
+.dl-head {
+  height: 40px;
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: uppercase;
+  color: var(--v-gray);
+  border-bottom: 1px solid var(--v-line);
+}
+.dl-row {
+  min-height: 62px;
+  font-size: 14px;
+  border-top: 1px solid var(--v-line);
+  transition: background 150ms var(--ease);
+}
+a.dl-row:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+.dl-main .title {
+  font-weight: 500;
+  color: #fff;
+}
+.dl-main .sub {
+  color: var(--v-gray);
+}
+.tab-count {
+  color: inherit;
+  opacity: 0.7;
+  font-size: 10px;
+}
+.card-title {
+  font-size: 18px;
+  font-weight: 700;
+}
+.page-meta {
+  color: var(--v-gray);
+}
+.drive {
+  border-radius: 20px;
+}
+.drive-bar {
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--v-line);
+  background: transparent;
+}
+.drive-table tr.selected td {
+  background: var(--accent-soft);
+}
+.drive-table tr.highlight td {
+  background: rgba(255, 255, 255, 0.04);
+}
+.sort-btn {
+  text-transform: uppercase;
+}
+.form-card,
+.form-sec {
+  border-color: var(--v-line);
+}
+.form-sec-label {
+  font-size: 14px;
+  font-weight: 700;
+}
+.field-hint {
+  color: var(--v-gray);
+}
+.eye-col {
+  border: 0;
+  border-radius: 20px;
+  padding: 18px 20px;
+  background: var(--v-inner);
+}
+.eye-local {
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.eye-row dt {
+  color: var(--v-gray);
+}
+.audit-table code {
+  border-radius: 8px;
+  background: var(--v-tile);
+}
+.anchor {
+  font-size: 12px;
+  color: var(--v-gray-2);
+}
+.anchor-ok {
+  color: var(--accent);
+}
+.text-btn {
+  font-size: 12px;
+  color: var(--v-gray);
+}
+.text-btn:hover {
+  color: #fff;
+}
+.more {
+  border-radius: 20px;
+}
+.check input,
+.drive-table .check-cell input {
+  accent-color: var(--accent);
+}
+.splash,
+.gate {
+  font-family: var(--font);
+}
+.gate .card {
+  backdrop-filter: none;
+}
+/* brand mark: lime tile, ink shield */
+.bm-bg {
+  fill: var(--accent);
+}
+.bm-s {
+  fill: var(--accent-ink);
+}
+
+/* ---------------- motion: dialog in/out, confirm swap, press ---------------- */
+.btn,
+.icon-btn {
+  transition:
+    background 120ms var(--ease),
+    border-color 120ms var(--ease),
+    color 120ms var(--ease),
+    transform var(--dur-press) var(--ease-out);
+}
+.btn:active:not(:disabled),
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+dialog.modal {
+  /* closed state = exit target; display/overlay stay discrete so the close can play */
+  opacity: 0;
+  transform: scale(0.96);
+  animation: none;
+  transition:
+    opacity var(--dur-modal-out) var(--ease-out),
+    transform var(--dur-modal-out) var(--ease-out),
+    overlay var(--dur-modal-out) var(--ease-out) allow-discrete,
+    display var(--dur-modal-out) var(--ease-out) allow-discrete;
+}
+dialog.modal:not([open]) {
+  pointer-events: none;
+}
+dialog.modal[open] {
+  opacity: 1;
+  transform: none;
+  animation: none;
+  transition-duration: var(--dur-modal-in);
+}
+dialog.modal::backdrop {
+  opacity: 0;
+  transition:
+    opacity var(--dur-modal-out) var(--ease-out),
+    overlay var(--dur-modal-out) var(--ease-out) allow-discrete,
+    display var(--dur-modal-out) var(--ease-out) allow-discrete;
+}
+dialog.modal[open]::backdrop {
+  opacity: 1;
+  transition-duration: var(--dur-modal-in);
+}
+@starting-style {
+  dialog.modal[open] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  dialog.modal[open]::backdrop {
+    opacity: 0;
+  }
+}
+.swap-in {
+  display: inline-grid;
+  transition:
+    opacity var(--dur-swap) var(--ease-out),
+    transform var(--dur-swap) var(--ease-out);
+}
+@starting-style {
+  .swap-in {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
 /* ---------------- responsive ---------------- */
 @media (max-width: 1360px) {
   .navbar-right > .status-item:not(.bad) {
@@ -1356,7 +1580,11 @@ dialog.modal {
     transition-duration: 0.001ms;
   }
   .nav-item:active,
-  .welcome-link:active:not(:disabled) {
+  .welcome-link:active:not(:disabled),
+  .btn:active:not(:disabled),
+  .icon-btn:active:not(:disabled),
+  dialog.modal,
+  dialog.modal[open] {
     transform: none;
   }
 }

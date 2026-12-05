@@ -16,10 +16,26 @@ export interface AppConfig {
   };
   appOrigin: string;
   watermarkKey: Buffer;
+  /** Ed25519 seed (32 bytes) that signs key transparency log entries. */
+  transparencyKey: Buffer;
   /** Sweep interval in ms; 0 disables the timer (tests call the sweep directly). */
   sweepIntervalMs: number;
   /** Ciphertext bytes one user may hold in live (not deleted) transfers; reserved at create time. */
   userQuotaBytes: number;
+  /** Content-free notification mail; null when SMTP_URL is unset (notifications off). */
+  smtp: { url: string; from: string } | null;
+  /** External audit anchors: write-once bucket, interval (0 = manual only), optional mailbox. */
+  anchor: { bucket: string; intervalMs: number; mailTo: string | null };
+}
+
+export const DEFAULT_MAIL_FROM = 'Seyf <no-reply@seyf.localhost>';
+
+function smtpConfig(env: NodeJS.ProcessEnv): AppConfig['smtp'] {
+  if (!env.SMTP_URL?.trim()) return null;
+  const smtpUrl = url(env, 'SMTP_URL', ['smtp:', 'smtps:']);
+  const from = env.MAIL_FROM?.trim() || DEFAULT_MAIL_FROM;
+  if (/[\u0000-\u001f\u007f]/.test(from) || from.length > 200) throw new ConfigError('MAIL_FROM must be one line of at most 200 characters');
+  return { url: smtpUrl, from };
 }
 
 export const DEFAULT_USER_QUOTA_BYTES = 2 * 1024 * 1024 * 1024;
@@ -101,7 +117,25 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     },
     appOrigin: url(env, 'APP_ORIGIN', ['http:', 'https:']),
     watermarkKey: decodeWatermarkKey(req(env, 'WATERMARK_KEY')),
+    transparencyKey: decodeSeed(req(env, 'TRANSPARENCY_SIGNING_KEY')),
     sweepIntervalMs: 60_000,
     userQuotaBytes: positiveInt(env, 'USER_QUOTA_BYTES', DEFAULT_USER_QUOTA_BYTES),
+    smtp: smtpConfig(env),
+    anchor: anchorConfig(env),
   };
+}
+
+function decodeSeed(v: string): Buffer {
+  if (!/^[A-Za-z0-9+/]{43}=$/.test(v)) throw new ConfigError('TRANSPARENCY_SIGNING_KEY must be 32 bytes of standard base64');
+  return Buffer.from(v, 'base64');
+}
+
+function anchorConfig(env: NodeJS.ProcessEnv): AppConfig['anchor'] {
+  const raw = env.AUDIT_ANCHOR_INTERVAL_S?.trim() || '600';
+  if (!/^(0|[1-9][0-9]{0,6})$/.test(raw)) throw new ConfigError('AUDIT_ANCHOR_INTERVAL_S must be 0 or a positive integer');
+  const bucket = env.S3_ANCHOR_BUCKET?.trim() || 'seyf-anchors';
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(bucket)) throw new ConfigError('S3_ANCHOR_BUCKET is not a valid bucket name');
+  const mailTo = env.AUDIT_ANCHOR_MAIL_TO?.trim() || null;
+  if (mailTo && !/^[^\s@<>]+@[^\s@<>]+$/.test(mailTo)) throw new ConfigError('AUDIT_ANCHOR_MAIL_TO must be one e-mail address');
+  return { bucket, intervalMs: Number(raw) * 1000, mailTo };
 }

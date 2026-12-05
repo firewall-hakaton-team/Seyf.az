@@ -10,6 +10,7 @@ These names are fixed so the four tracks fit together without talking. Change on
 | `https://s3.seyf.localhost` | object store | `store:9000` (RustFS) |
 | `https://auth.seyf.localhost` | Keycloak, only `/realms/seyf/*` and `/resources/*` | `keycloak:8080` |
 | `https://view.seyf.localhost` | viewer frame from `/srv/viewer` | `apps/viewer/dist` |
+| `https://mail.seyf.localhost` | demo mail catcher UI (Mailpit, basic auth `demo` / `MAIL_UI_PASSWORD`) | `mail:8025` |
 
 Caddy publishes `127.0.0.1:443` and `127.0.0.1:80` only. Every other service is on the Compose network `internal` (`internal: true`); Caddy is on `internal` and `edge`.
 
@@ -18,7 +19,7 @@ Caddy publishes `127.0.0.1:443` and `127.0.0.1:80` only. Every other service is 
 - Realm `seyf`; public client `seyf-web`; redirect `https://seyf.localhost/callback`; post-logout `https://seyf.localhost/`; PKCE S256; audience mapper adds `seyf-api`.
 - Realm roles `seyf-auditor`, `seyf-admin`, mapped into the client scope so they appear in `realm_access.roles`.
 - Issuer (public): `https://auth.seyf.localhost/realms/seyf`. JWKS (internal): `http://keycloak:8080/realms/seyf/protocol/openid-connect/certs`.
-- Demo users (created by `infra/scripts/seed-users.sh`, password from `DEMO_USER_PASSWORD`): `leyla@seyf.local` (sender), `rauf@seyf.local` (recipient), `kamran@seyf.local` (third user), `audit@seyf.local` (has `seyf-auditor`), `admin@seyf.local` (has `seyf-admin`). Usernames equal the e-mail local part (`leyla`, `rauf`, `kamran`, `audit`, `admin`).
+- Demo users (created by `infra/scripts/seed-users.sh`, password from `DEMO_USER_PASSWORD`): `leyla@seyf.local` (sender), `rauf@seyf.local` (recipient), `kamran@seyf.local` (third user), `audit@seyf.local` (has `seyf-auditor`), `nigar@seyf.local` (has `seyf-approver`), `admin@seyf.local` (has `seyf-admin`). Usernames equal the e-mail local part (`leyla`, `rauf`, `kamran`, `nigar`, `audit`, `admin`).
 
 ## API environment (apps/api reads exactly these)
 
@@ -38,6 +39,8 @@ Caddy publishes `127.0.0.1:443` and `127.0.0.1:80` only. Every other service is 
 | `APP_ORIGIN` | `https://seyf.localhost` | bucket CORS |
 | `WATERMARK_KEY` | 32+ random bytes, base64 | HMAC key for watermark codes |
 | `NODE_ENV` | `production` | |
+| `SMTP_URL` | `smtp://mail:1025` | optional; unset turns notification mail off. `smtp:` or `smtps:`, credentials in the URL |
+| `MAIL_FROM` | `Seyf <no-reply@seyf.localhost>` | optional; one line, at most 200 characters |
 
 ## Postgres
 

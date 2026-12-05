@@ -9,6 +9,7 @@ import {
   openDenialReason,
   PolicyDenied,
   sameId,
+  type OpenFacts,
 } from '../src/policy/policy';
 
 const A = '11111111-1111-4111-8111-111111111111';
@@ -75,16 +76,36 @@ describe('policy (A8: never nil == nil)', () => {
       checkCreateTransfer({ ...base, label: 'internal', verdict: 'flagged', verdictRules: ['AZ_FIN'], override: { reason: 'false-positive' } }, now),
     ).toEqual({ overrideUsed: true });
     expect(() => checkCreateTransfer({ ...base, recipientIds: [A] }, now)).toThrow(PolicyDenied);
+
+    // Every label × verdict, with and without an override reason
+    const labels = ['public', 'internal', 'confidential', 'strictly-confidential'] as const;
+    const longEnough = new Date('2026-12-06T11:00:00Z'); // within every label's maximum
+    for (const label of labels) {
+      const high = label === 'confidential' || label === 'strictly-confidential';
+      const b = { ...base, label, expiresAt: longEnough, maxOpens: 1 };
+      expect(checkCreateTransfer({ ...b, verdict: 'clean' }, now)).toEqual({ overrideUsed: false });
+      expect(() => checkCreateTransfer({ ...b, verdict: 'clean', override: { reason: 'business-need-approved' } }, now)).toThrow(PolicyDenied);
+      for (const verdict of ['flagged', 'not-scanned'] as const) {
+        const v = { ...b, verdict, verdictRules: verdict === 'flagged' ? (['AZ_IBAN'] as const) : [] };
+        if (high) expect(checkCreateTransfer(v, now)).toEqual({ overrideUsed: false });
+        else expect(() => checkCreateTransfer(v, now)).toThrow(PolicyDenied);
+        expect(checkCreateTransfer({ ...v, override: { reason: 'business-need-approved' } }, now)).toEqual({ overrideUsed: true });
+        expect(checkCreateTransfer({ ...v, override: { reason: 'recipient-authorised' } }, now)).toEqual({ overrideUsed: true });
+      }
+      expect(checkCreateTransfer({ ...b, verdict: 'flagged', verdictRules: ['AZ_IBAN'], override: { reason: 'false-positive' } }, now)).toEqual({ overrideUsed: true });
+      expect(() => checkCreateTransfer({ ...b, verdict: 'not-scanned', override: { reason: 'false-positive' } }, now)).toThrow(PolicyDenied);
+    }
     expect(() => checkCreateTransfer({ ...base, recipientIds: [B, B] }, now)).toThrow(PolicyDenied);
   });
 
   it('denial reasons', () => {
     const now = new Date();
-    const f = {
+    const f: OpenFacts = {
       transfer_exists: true,
       is_recipient: true,
       completed_at: now,
       deleted_at: null,
+      approval_state: null,
       expires_at: new Date(now.getTime() + 1000),
       revoked_at: null,
       opens_used: 1,
@@ -95,6 +116,8 @@ describe('policy (A8: never nil == nil)', () => {
     expect(openDenialReason(undefined)).toBe('UNKNOWN_TRANSFER');
     expect(openDenialReason({ ...f, is_recipient: false })).toBe('NOT_RECIPIENT');
     expect(openDenialReason({ ...f, completed_at: null })).toBe('INCOMPLETE');
+    expect(openDenialReason({ ...f, approval_state: 'pending' })).toBe('AWAITING_APPROVAL');
+    expect(openDenialReason({ ...f, approval_state: 'rejected', deleted_at: now })).toBe('REJECTED');
     expect(openDenialReason({ ...f, revoked_at: now })).toBe('REVOKED');
     expect(openDenialReason({ ...f, expires_at: now })).toBe('EXPIRED');
     expect(openDenialReason(f)).toBe('EXHAUSTED');

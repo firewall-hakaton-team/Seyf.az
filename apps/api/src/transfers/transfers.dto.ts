@@ -3,6 +3,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsObject,
@@ -19,14 +20,19 @@ import {
   LABELS,
   OVERRIDE_REASONS,
   POLICY_RULES,
+  REJECT_REASONS,
   SIZES,
   VERDICTS,
   type ClientEventReason,
   type ClientEventRequest,
   type CreateTransferRequest,
+  type GuestOpenRequest,
   type Label,
   type OverrideReason,
   type PolicyRule,
+  type RejectReason,
+  type RejectTransferRequest,
+  type SubmitReceiptRequest,
   type Verdict,
 } from '@seyf/contracts';
 import { UUID_V4 } from '../platform/b64.js';
@@ -45,12 +51,24 @@ export class RecipientDto {
   @IsString() @MaxLength(b64Max(SIZES.SEALED_KEY)) sealedKey!: string;
 }
 
+export class GuestLinkDto {
+  @IsString() @Matches(UUID_V4) linkId!: string;
+  // Deliberately loose: one address, no spaces or control characters. It is shown and watermarked, never mailed to.
+  @IsString() @MaxLength(320) @Matches(/^[^\s\u0000-\u001f\u007f@<>"',;]{1,64}@[^\s\u0000-\u001f\u007f@<>"',;]{1,255}$/) email!: string;
+  @IsString() @MaxLength(b64Max(SIZES.GUEST_WRAPPED_KEY)) wrappedKey!: string;
+  @IsString() @MaxLength(b64Max(SIZES.GUEST_VERIFIER)) verifier!: string;
+}
+
+export class GuestOpenDto implements GuestOpenRequest {
+  @IsString() @MaxLength(b64Max(SIZES.GUEST_PROOF)) proof!: string;
+}
+
 export class CreateTransferDto implements CreateTransferRequest {
   @IsString() @Matches(UUID_V4) transferId!: string;
   @IsString() @MaxLength(b64Max(SIZES.MANIFEST_MAX)) manifest!: string;
   @IsString() @MaxLength(b64Max(SIZES.SIGNATURE)) manifestSig!: string;
   @IsString() @MaxLength(b64Max(SIZES.META_CT_MAX)) metaCt!: string;
-  @IsInt() @Min(0) @Max(SIZES.OBJECT_MAX) ctLen!: number;
+  @IsInt() @Min(0) @Max(SIZES.TRANSFER_MAX) ctLen!: number;
   @IsIn(LABELS) label!: Label;
   @IsString() @Matches(ISO_UTC) expiresAt!: string;
   @IsInt() @Min(1) @Max(1000) maxOpens!: number;
@@ -65,6 +83,23 @@ export class CreateTransferDto implements CreateTransferRequest {
   @ValidateNested({ each: true })
   @Type(() => RecipientDto)
   recipients!: RecipientDto[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(SIZES.MAX_GUESTS)
+  @ValidateNested({ each: true })
+  @Type(() => GuestLinkDto)
+  guests?: GuestLinkDto[];
+  @IsOptional() @IsBoolean() requestReceipt?: boolean;
+}
+
+export class SubmitReceiptDto implements SubmitReceiptRequest {
+  @IsString() @MaxLength(b64Max(SIZES.RECEIPT)) receipt!: string;
+  @IsString() @MaxLength(b64Max(SIZES.SIGNATURE)) sig!: string;
+}
+
+export class RejectTransferDto implements RejectTransferRequest {
+  @IsIn(REJECT_REASONS) reason!: RejectReason;
 }
 
 export class ClientEventDto implements ClientEventRequest {

@@ -68,6 +68,7 @@ describe('audit chain (A15)', () => {
     expect(a.seq).toBeGreaterThan(b.seq);
     expect(r.body.head.seq).toBe(a.seq);
     expect(Object.keys(a).sort()).toEqual(['action', 'actor', 'detail', 'hash', 'prevHash', 'seq', 'ts']);
+    for (const e of r.body.events) if (e.actor) expect(r.body.people[e.actor]?.email).toMatch(/@/);
     const page2 = await request(ctx.http).get('/api/audit').query({ beforeSeq: b.seq, limit: 2 }).set(auth(auditor));
     expect(page2.body.events[0].seq).toBe(b.seq - 1);
     expect((await request(ctx.http).get('/api/audit').query({ limit: 201 }).set(auth(auditor))).status).toBe(400);
@@ -121,9 +122,17 @@ describe('audit chain (A15)', () => {
     expect(Object.fromEntries(privs.rows.map((r) => [r.table_name, r.p]))).toEqual({
       app_user: 'INSERT,SELECT,UPDATE',
       audit_event: 'INSERT,SELECT',
+      drive_chunk: 'DELETE,INSERT,SELECT',
+      drive_file: 'DELETE,INSERT,SELECT',
+      drive_token: 'DELETE,INSERT,SELECT',
+      guest_link: 'INSERT,SELECT', // plus column-level UPDATE on the counters and the wrapped key
+      receipt: 'INSERT,SELECT',
       recipient: 'INSERT,SELECT,UPDATE',
+      request_challenge: 'INSERT,SELECT', // plus column-level UPDATE on attempts, token and transfer
+      request_link: 'INSERT,SELECT', // plus column-level UPDATE on uploads_used and revoked_at
       transfer: 'INSERT,SELECT,UPDATE',
       user_key: 'DELETE,INSERT,SELECT,UPDATE',
+      key_transparency: 'INSERT,SELECT',
       watermark_code: 'INSERT,SELECT',
     });
   });
