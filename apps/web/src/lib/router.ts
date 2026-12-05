@@ -11,6 +11,7 @@ export type Route =
   | { name: 'audit' }
   | { name: 'admin' }
   | { name: 'contacts' }
+  | { name: 'drive'; dirId: string | null }
   | { name: 'callback' }
   | { name: 'not-found' };
 
@@ -35,11 +36,15 @@ export function parseRoute(path: string): Route {
       return { name: 'admin' };
     case '/contacts':
       return { name: 'contacts' };
+    case '/drive':
+      return { name: 'drive', dirId: null };
     case '/callback':
       return { name: 'callback' };
   }
   const m = /^\/t\/([^/]+)$/.exec(p);
   if (m && UUID.test(m[1] ?? '')) return { name: 'transfer', id: m[1] as string };
+  const d = /^\/drive\/([^/]+)$/.exec(p);
+  if (d && UUID.test(d[1] ?? '')) return { name: 'drive', dirId: d[1] as string };
   return { name: 'not-found' };
 }
 

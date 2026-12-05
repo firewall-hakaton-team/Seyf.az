@@ -122,6 +122,9 @@ describe('audit chain (A15)', () => {
     expect(Object.fromEntries(privs.rows.map((r) => [r.table_name, r.p]))).toEqual({
       app_user: 'INSERT,SELECT,UPDATE',
       audit_event: 'INSERT,SELECT',
+      drive_chunk: 'DELETE,INSERT,SELECT',
+      drive_file: 'DELETE,INSERT,SELECT',
+      drive_token: 'DELETE,INSERT,SELECT',
       recipient: 'INSERT,SELECT,UPDATE',
       transfer: 'INSERT,SELECT,UPDATE',
       user_key: 'DELETE,INSERT,SELECT,UPDATE',

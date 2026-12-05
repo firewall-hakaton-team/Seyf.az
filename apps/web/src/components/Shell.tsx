@@ -5,6 +5,7 @@ import { usePath } from '../lib/router';
 import {
   BrandMark,
   IconAlert,
+  IconDrive,
   IconInbox,
   IconLedger,
   IconOutbox,
@@ -58,6 +59,9 @@ export function Shell({ children }: { children: ReactNode }) {
         <nav className="nav" aria-label="Main">
           <NavItem to="/" icon={<IconInbox />} path={path}>
             Inbox
+          </NavItem>
+          <NavItem to="/drive" icon={<IconDrive />} path={path}>
+            My files
           </NavItem>
           <NavItem to="/sent" icon={<IconOutbox />} path={path}>
             Sent

@@ -736,3 +736,5 @@ export function peekManifestSender(manifestBytes: Bytes): { id: string; ed_pk: s
   }
   return { id: m.sender.id, ed_pk: m.sender.ed_pk };
 }
+
+export * from './drive.js';

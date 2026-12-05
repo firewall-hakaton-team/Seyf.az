@@ -7,6 +7,7 @@ import {
   LABEL_RULES,
   ROLES,
   SIZES,
+  STORAGE_DIR_MIME,
   type Label,
   type OverrideReason,
   type PolicyRule,
@@ -277,4 +278,17 @@ export function checkManifestMatchesBody(m: Manifest, b: ManifestBodyFacts): voi
   m.recipients.forEach((r, i) => {
     if (!sameId(r?.id, b.recipientIds[i])) deny('manifest recipients');
   });
+}
+
+export interface DriveFileFacts {
+  owner_id?: string | null;
+  mime?: string | null;
+}
+
+export function ownsDriveFile(p: WithUserId | null | undefined, f: DriveFileFacts | null | undefined): boolean {
+  return !!f && sameId(p?.userId, f.owner_id);
+}
+
+export function ownsDriveFolder(p: WithUserId | null | undefined, f: DriveFileFacts | null | undefined): boolean {
+  return ownsDriveFile(p, f) && f!.mime === STORAGE_DIR_MIME;
 }

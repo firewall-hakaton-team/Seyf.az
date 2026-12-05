@@ -34,6 +34,18 @@ const CONTRACT_ROUTES = [
   'GET /api/audit/verify',
   'GET /api/audit/head',
   'GET /api/watermark/:code',
+  'POST /api/storage',
+  'GET /api/storage',
+  'POST /api/storage/move-many',
+  'POST /api/storage/delete-many',
+  'POST /api/storage/stats',
+  'POST /api/storage/search',
+  'GET /api/storage/:id/metadata',
+  'GET /api/storage/:nameHash/name-hash',
+  'POST /api/storage/:id',
+  'GET /api/storage/:id',
+  'PUT /api/storage/:id',
+  'DELETE /api/storage/:id',
 ];
 
 interface Layer {

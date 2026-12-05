@@ -31,6 +31,8 @@ export abstract class ObjectStore {
   abstract head(key: string): Promise<ObjectHead | null>;
   /** Idempotent. */
   abstract delete(key: string): Promise<void>;
+  abstract putObject(key: string, data: Buffer): Promise<void>;
+  abstract getObject(key: string): Promise<Buffer | null>;
 }
 
 const SIGNED = new Set(['content-type', 'content-length', 'if-none-match']);
@@ -102,6 +104,29 @@ export class S3ObjectStore extends ObjectStore {
       await this.internalClient.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
     } catch (e) {
       if (!isNotFound(e)) throw e;
+    }
+  }
+
+  async putObject(key: string, data: Buffer): Promise<void> {
+    await this.internalClient.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: data,
+        ContentType: 'application/octet-stream',
+        ContentLength: data.length,
+      }),
+    );
+  }
+
+  async getObject(key: string): Promise<Buffer | null> {
+    try {
+      const r = await this.internalClient.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
+      if (!r.Body) return null;
+      return Buffer.from(await r.Body.transformToByteArray());
+    } catch (e) {
+      if (isNotFound(e)) return null;
+      throw e;
     }
   }
 
@@ -190,6 +215,13 @@ export class InMemoryObjectStore extends ObjectStore {
   }
   async delete(key: string): Promise<void> {
     if (this.objects.delete(key)) this.deleted.push(key);
+  }
+  async putObject(key: string, data: Buffer): Promise<void> {
+    this.objects.set(key, Buffer.from(data));
+  }
+  async getObject(key: string): Promise<Buffer | null> {
+    const o = this.objects.get(key);
+    return o ? Buffer.from(o) : null;
   }
   /** Simulates the browser's PUT (If-None-Match: * semantics). */
   put(key: string, data: Buffer): boolean {

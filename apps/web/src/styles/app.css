@@ -2065,6 +2065,171 @@ a.dl-row:hover {
   }
 }
 
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+.crumbs li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.crumbs li > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--faint);
+  flex: none;
+}
+.crumbs button {
+  appearance: none;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 4px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crumbs button:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.crumbs button[aria-current='page'] {
+  color: var(--text);
+}
+.drive.over {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.drive-search {
+  width: min(280px, 100%);
+  flex: none;
+}
+.drive-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 24px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.drive-table td {
+  vertical-align: middle;
+}
+.drive-table .check-cell {
+  width: 40px;
+  padding-right: 0;
+}
+.drive-table .check-cell input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+.drive-table .name-cell {
+  max-width: 420px;
+}
+.drive-table tr.selected td {
+  background: var(--accent-soft);
+}
+.drive-table tr.highlight td {
+  background: var(--info-soft);
+}
+.sort-btn {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.sort-btn:hover {
+  color: var(--text);
+}
+.sort-btn svg {
+  width: 12px;
+  height: 12px;
+}
+.drive-name {
+  appearance: none;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+button.drive-name {
+  cursor: pointer;
+}
+button.drive-name:hover:not(:disabled) span {
+  text-decoration: underline;
+}
+.drive-name svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--muted);
+}
+.drive-name.dir svg {
+  color: var(--accent);
+}
+.row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.icon-btn.danger:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.picker {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.picker .result svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--muted);
+}
+.transfer-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border);
+}
+.transfer-row:first-child {
+  border-top: 0;
+}
+.transfer-main {
+  min-width: 0;
+}
 select.input.select {
   padding-right: 34px;
   cursor: pointer;
