@@ -23,7 +23,8 @@ internal interface IPlatform
     string? MountUnavailableReason { get; }
     IDriveMount Mount(SeyfVolume volume, string driveLetter, Action touch, Action<string> report);
     IReadOnlyList<string> FreeDriveLetters();
-    void Open(string pathOrUrl);
+    /// <summary>Opens a file, folder or URL with its default app. False when nothing could open it (no handler, gone).</summary>
+    bool Open(string pathOrUrl);
 }
 
 [SupportedOSPlatform("windows")]
@@ -69,7 +70,18 @@ internal sealed class WindowsPlatform : IPlatform
         return "DEFGHIJKLMNOPQRSTUVWXYZ".Where(c => !used.Contains(c)).Select(c => $"{c}:").ToList();
     }
 
-    public void Open(string pathOrUrl) => Process.Start(new ProcessStartInfo(pathOrUrl) { UseShellExecute = true });
+    public bool Open(string pathOrUrl)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(pathOrUrl) { UseShellExecute = true });
+            return true;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
+        {
+            return false;
+        }
+    }
 
     private sealed class WinFspMount(FileSystemHost host, SeyfFileSystem fs) : IDriveMount
     {
@@ -100,15 +112,16 @@ internal sealed class DemoPlatform : IPlatform
 
     public IReadOnlyList<string> FreeDriveLetters() => ["S:", "T:", "U:"];
 
-    public void Open(string pathOrUrl)
+    public bool Open(string pathOrUrl)
     {
         try
         {
             Process.Start(new ProcessStartInfo(pathOrUrl) { UseShellExecute = true });
+            return true;
         }
         catch (Exception)
         {
-            // no browser or file handler on this machine; the demo carries on
+            return false; // no browser or file handler on this machine; the demo carries on
         }
     }
 

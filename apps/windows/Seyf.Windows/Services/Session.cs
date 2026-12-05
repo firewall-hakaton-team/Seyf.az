@@ -19,6 +19,8 @@ internal sealed class Session(AppConfig cfg, IPlatform platform, IBackend backen
     private IdentityKeys? _keys;
     private IDriveMount? _mount;
     private long _lastActivity = Environment.TickCount64;
+    private int _transfers;
+    private CancellationTokenSource _work = new();
 
     public event Action? Changed;
     /// <summary>Raised from WinFsp threads with a content-free reason (never a file name).</summary>
@@ -37,6 +39,9 @@ internal sealed class Session(AppConfig cfg, IPlatform platform, IBackend backen
         : Me is null ? SessionState.SignedOut
         : _vault.HasKeys ? SessionState.Locked
         : SessionState.NeedsKeys;
+
+    /// <summary>In-app uploads and downloads running now (each holds a <see cref="Transfer"/> lease).</summary>
+    public int ActiveTransfers => Volatile.Read(ref _transfers);
 
     public TimeSpan Idle => TimeSpan.FromMilliseconds(Environment.TickCount64 - Interlocked.Read(ref _lastActivity));
     public void Touch() => Interlocked.Exchange(ref _lastActivity, Environment.TickCount64);
@@ -118,6 +123,7 @@ internal sealed class Session(AppConfig cfg, IPlatform platform, IBackend backen
                 return;
             }
             _keys = keys;
+            _work = new CancellationTokenSource();
             Volume = new SeyfVolume(backend.Storage, keys, new VolumeOptions { ChunkCacheBytes = (long)Config.CacheMiB << 20 });
             Touch();
         }
@@ -157,27 +163,98 @@ internal sealed class Session(AppConfig cfg, IPlatform platform, IBackend backen
         return true;
     }
 
-    /// <summary>Unmount, then wipe every key and plaintext byte. False if a file could not be saved and force is off.</summary>
+    /// <summary>
+    /// A lease for one in-app transfer. Lock cancels <see cref="Token"/> and waits for the lease to end before it wipes
+    /// the volume, so no upload keeps encrypting with a key that is being zeroed.
+    /// </summary>
+    public sealed class Transfer : IDisposable
+    {
+        private readonly Session _s;
+        private readonly CancellationTokenSource _cts;
+        private int _done;
+        internal Transfer(Session s, SeyfVolume v, CancellationTokenSource cts) => (_s, Volume, _cts) = (s, v, cts);
+        public SeyfVolume Volume { get; }
+        public CancellationToken Token => _cts.Token;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 1) return;
+            _cts.Dispose();
+            lock (_s._gate)
+            {
+                _s._transfers--;
+                Monitor.PulseAll(_s._gate);
+            }
+        }
+    }
+
+    /// <summary>Starts a transfer on the unlocked volume; throws if Seyf is locked.</summary>
+    public Transfer BeginTransfer(CancellationToken user)
+    {
+        lock (_gate)
+        {
+            var v = Volume ?? throw new InvalidOperationException("Seyf is locked.");
+            _transfers++;
+            return new Transfer(this, v, CancellationTokenSource.CreateLinkedTokenSource(_work.Token, user));
+        }
+    }
+
+    /// <summary>
+    /// Unmount, then wipe every key and plaintext byte. Without force it refuses (false) while a transfer runs or a file
+    /// on the drive can't be saved. With force it cancels transfers, waits briefly for them to stop, and wipes anyway.
+    /// </summary>
     public Task<bool> LockAsync(bool force) => Task.Run(() =>
     {
         lock (_gate)
         {
+            if (Volume is null && _mount is null) return true;
+            if (_transfers > 0 && !force) return false;
+            _work.Cancel();
+            var until = Environment.TickCount64 + 10_000;
+            while (_transfers > 0 && Environment.TickCount64 < until) Monitor.Wait(_gate, 250);
             if (!UnmountLocked(force)) return false;
-            Volume?.Dispose();
-            _keys?.Dispose();
-            (Volume, _keys) = (null, null);
+            try
+            {
+                Volume?.Dispose();
+            }
+            finally
+            {
+                _keys?.Dispose();
+                (Volume, _keys) = (null, null);
+            }
         }
         Changed?.Invoke();
         return true;
     });
 
-    public async Task SignOutAsync(CancellationToken ct)
+    /// <summary>The sign-in expired or was revoked: lock, forget who is signed in, keep this PC's stored keys.</summary>
+    public async Task SignInExpiredAsync()
     {
         await LockAsync(force: true);
-        _vault.Forget();
-        await backend.SignOutAsync(ct);
         Me = null;
         Changed?.Invoke();
+    }
+
+    public async Task SignOutAsync(CancellationToken ct)
+    {
+        try
+        {
+            await LockAsync(force: true);
+            _vault.Forget();
+            try
+            {
+                await backend.SignOutAsync(ct);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                // best effort: the server session ends on its own; the local tokens are gone either way
+            }
+        }
+        finally
+        {
+            Me = null;
+            Changed?.Invoke();
+        }
     }
 
     public async Task<StorageStatsResponse?> StatsAsync(CancellationToken ct)
@@ -186,9 +263,9 @@ internal sealed class Session(AppConfig cfg, IPlatform platform, IBackend backen
         {
             return await backend.Storage.StatsAsync(ct);
         }
-        catch (SeyfApiException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
-            return null;
+            return null; // usage is cosmetic: offline, expired or refused all just hide it
         }
     }
 

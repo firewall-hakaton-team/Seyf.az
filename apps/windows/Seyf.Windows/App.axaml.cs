@@ -15,6 +15,8 @@ namespace Seyf.Windows;
 
 public partial class App : Application
 {
+    /// <summary>Plus Jakarta Sans, bundled (the web app's typeface).</summary>
+    internal const string FontFamilyName = "avares://Seyf/Assets/Fonts#Plus Jakarta Sans";
     internal static StartOptions Options { get; set; } = new();
     private ShellViewModel? _shell;
     private MainWindow? _window;
@@ -45,33 +47,68 @@ public partial class App : Application
     /// <summary>Resume a stored sign-in silently; with --mount (or keys stored and MountOnUnlock) go straight to unlocked.</summary>
     private async Task StartAsync(Session session)
     {
+        if (Options.StartupNotice is { } n) _shell!.Notify(n, error: true);
         if (session.Backend is DemoBackend demo) await demo.SeedAsync();
         if (!await _shell!.RunAsync(async () => await session.ResumeAsync(CancellationToken.None))) return;
         if (Options.UnlockOnStart && session.State == SessionState.Locked) await _shell.RunAsync(() => session.UnlockAsync(CancellationToken.None));
     }
 
-    /// <summary>Closing the window keeps Seyf running in the tray while the drive is on (like any sync client); otherwise it quits.</summary>
+    /// <summary>
+    /// Closing the window keeps Seyf running in the tray while the drive is on (like any sync client); otherwise it quits.
+    /// Windows shutting down is never blocked: Seyf locks (saving what it can) and lets it go.
+    /// </summary>
     private async void OnClosing(object? sender, WindowClosingEventArgs e)
     {
         if (_exiting) return;
         var s = _shell!.Session;
-        if (s.IsMounted && Options.TrayAvailable)
+        if (e.CloseReason is WindowCloseReason.OSShutdown or WindowCloseReason.ApplicationShutdown)
         {
-            e.Cancel = true;
-            _window!.Hide();
+            _exiting = true;
+            s.LockAsync(force: true).Wait(TimeSpan.FromSeconds(10));
             return;
         }
         e.Cancel = true;
+        if (s.IsMounted && Options.TrayAvailable)
+        {
+            _window!.Hide();
+            return;
+        }
         await ExitAsync();
     }
 
+    /// <summary>Quit: lock (unmount, wipe) and shut down. Asks first if that would drop running transfers or unsaved edits.</summary>
     internal async Task ExitAsync()
     {
         if (_exiting) return;
-        _exiting = true;
-        await _shell!.Session.LockAsync(force: true);
-        _window?.Close();
-        (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+        var s = _shell!.Session;
+        try
+        {
+            if (!await s.LockAsync(force: false))
+            {
+                ShowWindow();
+                var running = s.ActiveTransfers;
+                var ok = await _shell.AskAsync("Quit Seyf?",
+                    running > 0
+                        ? $"{(running == 1 ? "A transfer is" : $"{running} transfers are")} still running. Quitting cancels {(running == 1 ? "it" : "them")}."
+                        : "A file on the drive hasn't been saved yet (the server can't be reached). Quitting now loses those changes.",
+                    confirm: "Quit anyway", danger: true, icon: "I.Logout");
+                if (ok is null) return;
+            }
+            _exiting = true;
+            await s.LockAsync(force: true);
+        }
+        catch (Exception)
+        {
+            _exiting = true; // never leave a windowless process behind
+        }
+        finally
+        {
+            if (_exiting)
+            {
+                _window?.Close();
+                (ApplicationLifetime as IClassicDesktopStyleApplicationLifetime)?.Shutdown();
+            }
+        }
     }
 
     internal void ShowWindow()
@@ -94,7 +131,14 @@ public partial class App : Application
             if (s.IsMounted) s.Platform.Open(s.MountedAs + "\\");
         };
         var lockItem = new NativeMenuItem("Lock");
-        lockItem.Click += async (_, _) => await s.LockAsync(force: false);
+        lockItem.Click += async (_, _) =>
+        {
+            if (!await s.LockAsync(force: false))
+            {
+                ShowWindow();
+                _shell!.Notify("Seyf can't lock while a transfer runs or a file is being saved. Use the lock button to lock anyway.", error: true);
+            }
+        };
         var exit = new NativeMenuItem("Quit Seyf");
         exit.Click += async (_, _) => await ExitAsync();
         var tray = new TrayIcon
@@ -113,41 +157,73 @@ public partial class App : Application
         TrayIcon.SetIcons(this, [tray]);
     }
 
+    /// <summary>
+    /// Idle lock. Transfers count as activity. If a file on the drive can't be saved, Seyf keeps trying and says so; after
+    /// a further 15 minutes it locks anyway, so keys never stay in memory indefinitely.
+    /// </summary>
     private void StartIdleLock(Session s)
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         timer.Tick += async (_, _) =>
         {
-            if (s.State != SessionState.Unlocked || s.Idle < TimeSpan.FromMinutes(s.Config.IdleLockMinutes)) return;
-            if (await s.LockAsync(force: false)) _shell!.Notify("Seyf locked after inactivity.");
+            try
+            {
+                var limit = TimeSpan.FromMinutes(s.Config.IdleLockMinutes);
+                if (s.State == SessionState.NeedsKeys && s.Idle >= limit)
+                {
+                    _shell!.WipePendingKeys();
+                    return;
+                }
+                if (s.State != SessionState.Unlocked || s.Idle < limit) return;
+                if (s.ActiveTransfers > 0)
+                {
+                    s.Touch();
+                    return;
+                }
+                var force = s.Idle >= limit + TimeSpan.FromMinutes(15);
+                if (await s.LockAsync(force)) _shell!.Notify("Seyf locked after inactivity.");
+                else _shell!.Notify("Seyf couldn't lock: a file on the drive hasn't been saved yet. Check your connection.", error: true);
+            }
+            catch (Exception)
+            {
+                // the next tick tries again
+            }
         };
         timer.Start();
     }
 
+    /// <summary>Windows locked or the user switched away: lock now, whatever is running (keys must not outlive the session).</summary>
     [SupportedOSPlatform("windows")]
     private void WatchWindowsLock(Session s)
     {
         SystemEvents.SessionSwitch += (_, e) =>
         {
             if (e.Reason is SessionSwitchReason.SessionLock or SessionSwitchReason.SessionLogoff or SessionSwitchReason.ConsoleDisconnect or SessionSwitchReason.RemoteDisconnect)
-                Dispatcher.UIThread.Post(async () => await s.LockAsync(force: false));
+                Dispatcher.UIThread.Post(async () =>
+                {
+                    _shell!.WipePendingKeys();
+                    try
+                    {
+                        await s.LockAsync(force: true);
+                    }
+                    catch (Exception)
+                    {
+                        // nothing left to do; the volume is disposed in a finally
+                    }
+                });
         };
     }
 
-    /// <summary>The shield, drawn once into a bitmap: the window and tray icon need no image files.</summary>
+    /// <summary>The brand mark (lime rounded square, block S), drawn once into a bitmap: no image files needed.</summary>
     internal static WindowIcon AppIcon()
     {
         var size = new PixelSize(64, 64);
         using var rtb = new RenderTargetBitmap(size);
         using (var ctx = rtb.CreateDrawingContext())
+        using (ctx.PushTransform(Matrix.CreateScale(64 / 16.0, 64 / 16.0)))
         {
-            var shield = Geometry.Parse("M12,2.5 L19.5,5.5 V11 C19.5,15.8 16.3,19.8 12,21.5 C7.7,19.8 4.5,15.8 4.5,11 V5.5 Z");
-            var tick = Geometry.Parse("M8.8,11.8 L11,14 L15.4,9.6");
-            using (ctx.PushTransform(Matrix.CreateScale(64 / 24.0, 64 / 24.0)))
-            {
-                ctx.DrawGeometry(new SolidColorBrush(Color.Parse("#0F766E")), null, shield);
-                ctx.DrawGeometry(null, new Pen(Brushes.White, 2, lineCap: PenLineCap.Round, lineJoin: PenLineJoin.Round), tick);
-            }
+            ctx.DrawRectangle(new SolidColorBrush(Color.Parse("#DAF43F")), null, new RoundedRect(new Rect(0, 0, 16, 16), 3));
+            ctx.DrawGeometry(new SolidColorBrush(Color.Parse("#0D1002")), null, Geometry.Parse("M4,3 H12 V5 H6 V7 H12 V13 H4 V11 H10 V9 H4 Z"));
         }
         var ms = new MemoryStream();
         rtb.Save(ms);
@@ -162,5 +238,7 @@ internal sealed class StartOptions
     public Session? Session { get; init; }
     public bool UnlockOnStart { get; init; }
     public bool TrayAvailable { get; init; }
+    /// <summary>Shown once after start (a settings problem that was worked around).</summary>
+    public string? StartupNotice { get; init; }
     public Action<App>? OnReady { get; init; }
 }

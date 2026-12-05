@@ -67,6 +67,7 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
             if (fs.Status is NtStatus.DataError or NtStatus.NetworkUnreachable or NtStatus.DiskFull or NtStatus.IoDeviceError) report(fs.Reason);
             return fs.Status;
         }
+        if (ex is ObjectDisposedException) return NtStatus.AccessDenied; // locked mid-call: the drive is going away
         report("internal error (" + ex.GetType().Name + ")");
         return NtStatus.IoDeviceError;
     }

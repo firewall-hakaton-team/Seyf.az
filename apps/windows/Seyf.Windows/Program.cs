@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using Avalonia;
+using Avalonia.Media;
 using Seyf.Core.Crypto;
 using Seyf.Windows.Platform;
 using Seyf.Windows.Services;
@@ -42,13 +43,15 @@ internal static class Program
     {
         Sodium.Init();
         AppConfig cfg;
+        string? notice = null;
         try
         {
             cfg = demo ? new AppConfig() : AppConfig.Load();
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or System.Text.Json.JsonException)
+        catch (Exception e) when (e is not OutOfMemoryException)
         {
-            Console.Error.WriteLine("Seyf could not read its settings: " + e.Message);
+            // Never refuse to start over a settings file: use defaults and say so (Settings can fix it).
+            notice = "Your settings file couldn't be read (" + e.Message + "), so Seyf is using the defaults.";
             cfg = new AppConfig();
         }
 
@@ -65,7 +68,16 @@ internal static class Program
         else if (OperatingSystem.IsWindows())
         {
             platform = new WindowsPlatform();
-            backend = new LiveBackend(cfg, platform.Secrets);
+            try
+            {
+                backend = new LiveBackend(cfg, platform.Secrets);
+            }
+            catch (Exception e) when (e is not OutOfMemoryException && cfg.CaFile is not null)
+            {
+                notice = "The server certificate file in Settings can't be used, so Seyf trusts only Windows' certificates for now.";
+                cfg = cfg with { CaFile = null };
+                backend = new LiveBackend(cfg, platform.Secrets);
+            }
             vaultPath = AppConfig.KeysPath;
         }
         else
@@ -79,6 +91,7 @@ internal static class Program
             Session = session,
             UnlockOnStart = args.Contains("--mount") || cfg.MountOnUnlock,
             TrayAvailable = OperatingSystem.IsWindows(),
+            StartupNotice = notice,
             OnReady = app =>
             {
                 Watch(exitEvent, () => _ = app.ExitAsync());
@@ -101,5 +114,8 @@ internal static class Program
         ThreadPool.RegisterWaitForSingleObject(ev, (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(onSignal), null, Timeout.Infinite, executeOnlyOnce: false);
     }
 
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont().LogToTrace();
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect().WithSeyfFont().LogToTrace();
+
+    /// <summary>The web app's typeface, bundled, as the default for every control.</summary>
+    public static AppBuilder WithSeyfFont(this AppBuilder b) => b.With(new FontManagerOptions { DefaultFamilyName = App.FontFamilyName });
 }
