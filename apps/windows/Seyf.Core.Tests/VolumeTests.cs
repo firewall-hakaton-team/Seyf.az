@@ -256,7 +256,7 @@ public class VolumeTests
         Assert.Equal(0, v.CachedPlaintextBytes);
         Assert.All(key, b => Assert.Equal(0, b));
         Assert.Null(n.Key);
-        Assert.Equal(NtStatus.AccessDenied, (await Assert.ThrowsAsync<FsException>(() => v.ResolveAsync(@"\a.bin"))).Status);
+        Assert.Equal("Seyf is locked.", (await Assert.ThrowsAsync<ObjectDisposedException>(() => v.ResolveAsync(@"\a.bin"))).Message);
     }
 
     [Fact]
@@ -296,5 +296,306 @@ public class VolumeTests
         Assert.Equal("console.txt", SeyfVolume.WindowsName("console.txt"));
         Assert.Equal("COM10", SeyfVolume.WindowsName("COM10"));
         Assert.Equal(255, SeyfVolume.WindowsName(new string('x', 400) + ".txt").Length);
+    }
+
+    /* ---------------- concurrency, wiping, abandon, names ---------------- */
+
+    /// <summary>The in-memory server with small random delays, so concurrent calls really interleave.</summary>
+    private sealed class SlowApi(InMemoryStorageApi inner) : IStorageApi
+    {
+        public Func<string, int, Task>? BeforeUploadChunk;
+        public int Lists;
+        private static Task D() => Task.Delay(Random.Shared.Next(1, 4));
+        public async Task<StorageListResponse> ListAsync(string? dirId, CancellationToken ct = default) { Interlocked.Increment(ref Lists); await D(); return await inner.ListAsync(dirId, ct); }
+        public async Task<AppFile> MetadataAsync(string id, CancellationToken ct = default) { await D(); return await inner.MetadataAsync(id, ct); }
+        public async Task<AppFile> CreateAsync(CreateStorageRequest req, CancellationToken ct = default) { await D(); return await inner.CreateAsync(req, ct); }
+        public async Task<AppFile> UploadChunkAsync(string id, int chunk, byte[] cipher, CancellationToken ct = default)
+        {
+            await D();
+            if (BeforeUploadChunk is { } b) await b(id, chunk);
+            return await inner.UploadChunkAsync(id, chunk, cipher, ct);
+        }
+        public async Task<byte[]> DownloadChunkAsync(string id, int chunk, CancellationToken ct = default) { await D(); return await inner.DownloadChunkAsync(id, chunk, ct); }
+        public async Task<AppFile> RenameAsync(string id, RenameStorageRequest req, CancellationToken ct = default) { await D(); return await inner.RenameAsync(id, req, ct); }
+        public async Task<int> MoveAsync(string[] ids, string? targetDirId, CancellationToken ct = default) { await D(); return await inner.MoveAsync(ids, targetDirId, ct); }
+        public async Task<int> DeleteAsync(string id, CancellationToken ct = default) { await D(); return await inner.DeleteAsync(id, ct); }
+        public async Task<StorageStatsResponse> StatsAsync(CancellationToken ct = default) { await D(); return await inner.StatsAsync(ct); }
+    }
+
+    [Fact]
+    public async Task Dispose_during_concurrent_listings_does_not_throw_and_wipes_every_key()
+    {
+        var api = new InMemoryStorageApi();
+        using var k = Keys();
+        for (var i = 0; i < 30; i++) await Seed(api, k, null, $"file {i}.txt", [(byte)i]);
+        for (var round = 0; round < 5; round++)
+        {
+            var v = new SeyfVolume(new SlowApi(api), k, new VolumeOptions { ListTtl = TimeSpan.Zero });
+            var seen = new System.Collections.Concurrent.ConcurrentBag<Node>();
+            using var stop = new CancellationTokenSource();
+            var workers = Enumerable.Range(0, 12).Select(w => Task.Run(async () =>
+            {
+                while (true)
+                {
+                    try
+                    {
+                        foreach (var n in await v.ChildrenAsync(v.Root)) seen.Add(n);
+                        if (w % 3 == 0) v.Invalidate(v.Root);
+                    }
+                    catch (ObjectDisposedException e)
+                    {
+                        Assert.Equal("Seyf is locked.", e.Message);
+                        return;
+                    }
+                }
+            })).ToList();
+            await Task.Delay(30 + round * 7);
+            v.Dispose();
+            v.Dispose(); // idempotent
+            await Task.WhenAll(workers);
+            Assert.NotEmpty(seen);
+            Assert.All(seen, n => Assert.Null(n.Key));
+            Assert.Equal(0, v.CachedPlaintextBytes);
+            v.Invalidate(v.Root); // still harmless after lock
+        }
+    }
+
+    [Fact]
+    public async Task Operations_after_lock_fail_with_the_same_locked_error()
+    {
+        var api = new InMemoryStorageApi();
+        using var k = Keys();
+        await Seed(api, k, null, "a.txt", [1, 2, 3]);
+        var v = new SeyfVolume(api, k);
+        var n = await v.RequireAsync(@"\a.txt");
+        var h = v.Open(n);
+        var created = await v.CreateAsync(@"\new.txt", isDir: false);
+        await v.WriteAsync(created, 0, new byte[] { 9 });
+        v.Dispose();
+        Assert.Null(created.Node.Local);
+        Assert.Null(created.Node.Key);
+        var calls = new Func<Task>[]
+        {
+            () => v.ReadAsync(h, 0, new byte[3]),
+            () => v.WriteAsync(h, 0, new byte[] { 1 }),
+            () => v.SetSizeAsync(h, 1),
+            () => v.FlushAsync(created),
+            () => v.CreateAsync(@"\b.txt", isDir: false),
+            () => v.RenameAsync(@"\a.txt", @"\c.txt", false),
+            () => v.DeleteNodeAsync(n),
+            () => v.ChildrenAsync(v.Root),
+            () => v.SpaceAsync(),
+            () => Task.FromResult(v.Open(n)),
+        };
+        foreach (var c in calls) Assert.Equal("Seyf is locked.", (await Assert.ThrowsAsync<ObjectDisposedException>(c)).Message);
+        v.Abandon(created); // never throws
+    }
+
+    [Fact]
+    public void Chunk_cache_zeroes_a_duplicate_or_refused_chunk_and_keeps_the_first()
+    {
+        using var cache = new ChunkCache(8 * MiB);
+        var first = Data(1000, 7);
+        var expected = (byte[])first.Clone();
+        Assert.True(cache.Put("id", 0, first));
+        var dup = Data(1000, 7);
+        Assert.False(cache.Put("id", 0, dup));
+        Assert.All(dup, b => Assert.Equal(0, b));
+        var into = new byte[1000];
+        Assert.True(cache.TryCopy("id", 0, 0, into, out var got));
+        Assert.Equal(1000, got);
+        Assert.Equal(expected, into);
+        Assert.Equal(1000, cache.Bytes);
+
+        var huge = Data(9 * MiB, 8);
+        Assert.False(cache.Put("id", 1, huge));
+        Assert.All(huge, b => Assert.Equal(0, b));
+
+        cache.Dispose();
+        Assert.All(first, b => Assert.Equal(0, b));
+        var late = Data(10, 9);
+        Assert.False(cache.Put("id", 2, late));
+        Assert.All(late, b => Assert.Equal(0, b));
+        Assert.Equal(0, cache.Bytes);
+    }
+
+    [Fact]
+    public async Task Concurrent_reads_of_one_chunk_return_correct_data()
+    {
+        var api = new InMemoryStorageApi();
+        using var k = Keys();
+        var data = Data(5 * MiB, 10);
+        await Seed(api, k, null, "x.bin", data);
+        using var v = new SeyfVolume(new SlowApi(api), k);
+        var n = await v.RequireAsync(@"\x.bin");
+        var reads = Enumerable.Range(0, 8).Select(i => Task.Run(async () =>
+        {
+            var h = v.Open(n);
+            var buf = new byte[1000];
+            var off = 4 * MiB + i * 100;
+            Assert.Equal(1000, await v.ReadAsync(h, off, buf));
+            Assert.Equal(data.AsSpan(off, 1000).ToArray(), buf);
+            await v.CloseAsync(h);
+        }));
+        await Task.WhenAll(reads);
+        Assert.InRange(v.CachedPlaintextBytes, 1, 2 * 4 * MiB);
+    }
+
+    [Fact]
+    public async Task Concurrent_flushes_of_one_node_upload_once_and_leave_no_temporary_file()
+    {
+        var api = new InMemoryStorageApi();
+        using var k = Keys();
+        await Seed(api, k, null, "Notes.md", Encoding.UTF8.GetBytes("old text"));
+        var slow = new SlowApi(api);
+        using var v = new SeyfVolume(slow, k);
+        var h = v.Open(await v.RequireAsync(@"\Notes.md"));
+        await v.TruncateOnOpenAsync(h);
+        await v.WriteAsync(h, 0, Encoding.UTF8.GetBytes("new text"));
+        var creates = api.RequestLog.Count(l => l.StartsWith("POST /storage "));
+        await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() => v.FlushAsync(h))));
+        Assert.Equal(creates + 1, api.RequestLog.Count(l => l.StartsWith("POST /storage ")));
+        Assert.Single(api.Rows);
+        Assert.False(h.Node.Dirty);
+        await v.CloseAsync(h);
+
+        using var v2 = new SeyfVolume(api, k);
+        var names = (await v2.ChildrenAsync(v2.Root)).Select(c => c.Name).ToList();
+        Assert.Equal(["Notes.md"], names);
+        Assert.Equal("new text", Encoding.UTF8.GetString(await ReadAll(v2, @"\Notes.md")));
+
+        // A new (pending) file flushed from several threads is created once too.
+        var p = await v.CreateAsync(@"\fresh.txt", isDir: false);
+        await v.WriteAsync(p, 0, Encoding.UTF8.GetBytes("fresh"));
+        await Task.WhenAll(Enumerable.Range(0, 6).Select(_ => Task.Run(() => v.FlushAsync(p))));
+        await v.CloseAsync(p);
+        Assert.Equal(2, api.Rows.Count);
+        Assert.Equal("fresh", Encoding.UTF8.GetString(await ReadAll(new SeyfVolume(api, k), @"\fresh.txt")));
+    }
+
+    [Fact]
+    public async Task A_write_during_an_upload_keeps_the_node_dirty_until_it_is_saved()
+    {
+        var api = new InMemoryStorageApi();
+        using var k = Keys();
+        await Seed(api, k, null, "doc.txt", Encoding.UTF8.GetBytes("aaaa"));
+        var slow = new SlowApi(api);
+        using var v = new SeyfVolume(slow, k);
+        var h = v.Open(await v.RequireAsync(@"\doc.txt"));
+        await v.WriteAsync(h, 0, Encoding.UTF8.GetBytes("bbbb"));
+        var once = 0;
+        slow.BeforeUploadChunk = async (_, _) =>
+        {
+            if (Interlocked.Exchange(ref once, 1) == 0) await v.WriteAsync(h, 0, Encoding.UTF8.GetBytes("cccc"));
+        };
+        await v.FlushAsync(h);
+        Assert.True(h.Node.Dirty);
+        slow.BeforeUploadChunk = null;
+        await v.CloseAsync(h);
+        Assert.False(h.Node.Dirty);
+        Assert.Single(api.Rows);
+        Assert.Equal("cccc", Encoding.UTF8.GetString(await ReadAll(new SeyfVolume(api, k), @"\doc.txt")));
+    }
+
+    [Fact]
+    public async Task Abandon_after_a_failed_upload_removes_the_pending_file_and_wipes_it()
+    {
+        var api = new InMemoryStorageApi { Quota = 10 };
+        using var k = Keys();
+        using var v = new SeyfVolume(api, k);
+        var h = await v.CreateAsync(@"\too big.bin", isDir: false);
+        await v.WriteAsync(h, 0, Data(100, 11));
+        var n = h.Node;
+        var key = n.Key!;
+        Assert.Equal(NtStatus.DiskFull, (await Assert.ThrowsAsync<FsException>(() => v.CloseAsync(h))).Status);
+        Assert.True(n.Pending);
+        Assert.NotNull(n.Local);
+
+        v.Abandon(h);
+        v.Abandon(h); // idempotent
+        Assert.False(n.Pending);
+        Assert.False(n.Dirty);
+        Assert.Null(n.Local);
+        Assert.Null(n.Key);
+        Assert.All(key, b => Assert.Equal(0, b));
+        Assert.Null(await v.ResolveAsync(@"\too big.bin"));
+        v.Invalidate(v.Root);
+        Assert.Null(await v.ResolveAsync(@"\too big.bin"));
+        Assert.Empty(api.Rows);
+
+        // The older pattern (mark delete-on-close, close again) does the same.
+        var h2 = await v.CreateAsync(@"\also big.bin", isDir: false);
+        await v.WriteAsync(h2, 0, Data(100, 12));
+        await Assert.ThrowsAsync<FsException>(() => v.CloseAsync(h2));
+        h2.DeleteOnClose = true;
+        await v.CloseAsync(h2);
+        Assert.Null(h2.Node.Local);
+        Assert.Null(await v.ResolveAsync(@"\also big.bin"));
+    }
+
+    [Fact]
+    public async Task Items_gone_from_the_server_are_wiped_on_refresh_but_unsaved_new_files_survive()
+    {
+        var api = new InMemoryStorageApi();
+        using var k = Keys();
+        var id = await Seed(api, k, null, "gone.txt", [1, 2]);
+        using var v = new SeyfVolume(api, k);
+        var gone = await v.RequireAsync(@"\gone.txt");
+        var key = gone.Key!;
+        var pending = await v.CreateAsync(@"\local.txt", isDir: false);
+        await v.WriteAsync(pending, 0, new byte[] { 5 });
+        await api.DeleteAsync(id);
+        v.Invalidate(v.Root);
+        var kids = await v.ChildrenAsync(v.Root);
+        Assert.DoesNotContain(gone, kids);
+        Assert.Null(gone.Key);
+        Assert.All(key, b => Assert.Equal(0, b));
+        Assert.Contains(pending.Node, kids);
+        Assert.NotNull(pending.Node.Key);
+
+        // Refreshing a listing keeps the node's own key and does not swap in a copy.
+        await Seed(api, k, null, "kept.txt", [3]);
+        v.Invalidate(v.Root);
+        var kept = await v.RequireAsync(@"\kept.txt");
+        var keptKey = kept.Key;
+        v.Invalidate(v.Root);
+        Assert.Same(kept, await v.RequireAsync(@"\kept.txt"));
+        Assert.Same(keptKey, kept.Key);
+        Assert.Contains(keptKey!, b => b != 0);
+    }
+
+    [Fact]
+    public async Task Concurrent_lookups_of_one_folder_share_one_request()
+    {
+        var api = new InMemoryStorageApi();
+        using var k = Keys();
+        await Seed(api, k, null, "a.txt", [1]);
+        var slow = new SlowApi(api);
+        using var v = new SeyfVolume(slow, k);
+        var all = await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => v.ChildrenAsync(v.Root)));
+        Assert.Equal(1, slow.Lists);
+        Assert.All(all, l => Assert.Same(all[0][0], Assert.Single(l)));
+    }
+
+    [Fact]
+    public async Task Names_with_separators_or_control_characters_are_refused()
+    {
+        foreach (var bad in new[] { "", ".", "..", "a/b", "a\\b", "/", "a\u0001b", "tab\there", "a:b", "a*b", "a?b", "a|b", "a<b>", "\"q\"" })
+            Assert.Equal(NtStatus.ObjectNameInvalid, Assert.Throws<FsException>(() => SeyfVolume.ValidateName(bad)).Status);
+        // What the drive shows for such names (full-width look-alikes) is a valid name.
+        SeyfVolume.ValidateName(SeyfVolume.WindowsName("a/b:c?.txt"));
+        SeyfVolume.ValidateName("Müştəri — 😀.txt");
+
+        var api = new InMemoryStorageApi();
+        using var k = Keys();
+        using var v = new SeyfVolume(api, k);
+        Assert.Equal(NtStatus.ObjectNameInvalid, (await Assert.ThrowsAsync<FsException>(() => v.CreateAsync(@"\a/b.txt", isDir: false))).Status);
+        Assert.Equal(NtStatus.ObjectNameInvalid, (await Assert.ThrowsAsync<FsException>(() => v.CreateAsync("\\x\u0007", isDir: true))).Status);
+        await WriteFile(v, @"\a／b：c.txt", [1]);
+        await v.RenameAsync(@"\a／b：c.txt", @"\d＼e.txt", replace: false);
+        Assert.Equal(NtStatus.ObjectNameInvalid, (await Assert.ThrowsAsync<FsException>(() => v.RenameAsync(@"\d＼e.txt", @"\d/e.txt", false))).Status);
+        Assert.Equal(NtStatus.ObjectNameInvalid, (await Assert.ThrowsAsync<FsException>(() => v.RenameAsync(@"\d＼e.txt", @"\", false))).Status);
+        using var v2 = new SeyfVolume(api, k);
+        Assert.NotNull(await v2.ResolveAsync(@"\d＼e.txt"));
     }
 }

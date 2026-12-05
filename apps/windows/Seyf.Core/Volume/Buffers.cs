@@ -88,6 +88,7 @@ public sealed class ChunkCache(long maxBytes) : IDisposable
     private readonly LinkedList<(string Id, int Index, byte[] Plain)> _lru = new();
     private readonly Dictionary<(string, int), LinkedListNode<(string Id, int Index, byte[] Plain)>> _map = [];
     private long _bytes;
+    private bool _disposed;
 
     public long Bytes { get { lock (_lock) return _bytes; } }
 
@@ -110,15 +111,24 @@ public sealed class ChunkCache(long maxBytes) : IDisposable
         return false;
     }
 
-    public void Put(string id, int index, byte[] plain)
+    /// <summary>
+    /// Takes ownership of <paramref name="plain"/>: it is either cached (true) or zeroed at once (false: the chunk is already
+    /// cached, it is larger than the cache, or the cache is disposed). Either way the caller must not use the array afterwards.
+    /// </summary>
+    public bool Put(string id, int index, byte[] plain)
     {
         lock (_lock)
         {
-            if (_map.ContainsKey((id, index)) || plain.Length > maxBytes) return;
-            _map[(id, index)] = _lru.AddFirst((id, index, plain));
-            _bytes += plain.Length;
-            while (_bytes > maxBytes && _lru.Last is { } last) Evict(last);
+            if (!_disposed && !_map.ContainsKey((id, index)) && plain.Length <= maxBytes)
+            {
+                _map[(id, index)] = _lru.AddFirst((id, index, plain));
+                _bytes += plain.Length;
+                while (_bytes > maxBytes && _lru.Last is { } last) Evict(last);
+                return true;
+            }
         }
+        Sodium.Zero(plain);
+        return false;
     }
 
     public void Invalidate(string id)
@@ -137,10 +147,12 @@ public sealed class ChunkCache(long maxBytes) : IDisposable
         Sodium.Zero(n.Value.Plain);
     }
 
+    /// <summary>Zeroes everything cached; later <see cref="Put"/> calls zero what they are given instead of storing it.</summary>
     public void Dispose()
     {
         lock (_lock)
         {
+            _disposed = true;
             while (_lru.Last is { } last) Evict(last);
         }
     }

@@ -65,6 +65,10 @@ public sealed class Node
     public int OpenCount;
     public object Gate { get; } = new();
     public bool IsRoot => Id.Length == 0;
+    /// <summary>Bumped (under <see cref="Gate"/>) on every change to <see cref="Local"/>; a save only marks clean the version it uploaded.</summary>
+    internal long Generation;
+    /// <summary>Serialises save, rename and delete of this node (they change its server id or name).</summary>
+    internal SemaphoreSlim SaveLock { get; } = new(1, 1);
 }
 
 /// <summary>An open file or folder. Writes go to the node's <see cref="Node.Local"/> buffer and are uploaded on flush or close.</summary>
@@ -78,6 +82,10 @@ public sealed class FileHandle(Node node)
 /// <summary>
 /// Seyf "My files" as a file system: path → node map per folder, decrypt on read, encrypt on save. Talks to the server only
 /// through <see cref="IStorageApi"/>; plaintext and keys stay in this process.
+/// Thread-safe: the folder map is guarded by a short in-memory lock that is never held across network calls; each node's
+/// buffer and key by <see cref="Node.Gate"/>. Lock order is folder map, then node gate.
+/// After <see cref="Dispose"/> every operation throws <see cref="ObjectDisposedException"/> with the message "Seyf is locked."
+/// (an <see cref="InvalidOperationException"/>).
 /// </summary>
 public sealed class SeyfVolume : IDisposable
 {
@@ -86,10 +94,17 @@ public sealed class SeyfVolume : IDisposable
     private readonly VolumeOptions _opt;
     private readonly byte[] _searchKey;
     private readonly ChunkCache _cache;
-    private readonly SemaphoreSlim _meta = new(1, 1);
+    private readonly object _meta = new();
     private readonly Dictionary<string, (List<Node> Children, DateTime At)> _dirs = new(StringComparer.Ordinal);
+    /// <summary>Listings being fetched, so concurrent lookups of one folder share one request.</summary>
+    private readonly Dictionary<string, Task<Node[]>> _fetches = new(StringComparer.Ordinal);
+    /// <summary>Per folder: bumped when the folder is invalidated or a local change to it ends (a fetch begun before is stale).</summary>
+    private readonly Dictionary<string, long> _gen = new(StringComparer.Ordinal);
+    /// <summary>Per folder: local changes in flight; while any run, a listing must not wipe items it does not see.</summary>
+    private readonly Dictionary<string, int> _busy = new(StringComparer.Ordinal);
     private (StorageStatsResponse Stats, DateTime At)? _stats;
     private volatile bool _disposed;
+    private int _disposeOnce;
 
     public Node Root { get; } = new() { Id = "", ParentId = null, Name = "", IsDir = true };
 
@@ -131,87 +146,179 @@ public sealed class SeyfVolume : IDisposable
         Alive();
         if (!dir.IsDir) throw new FsException(NtStatus.NotADirectory, "not a folder");
         var key = dir.Id;
-        await _meta.WaitAsync(ct);
+        Task<Node[]>? fetch;
+        TaskCompletionSource<Node[]>? mine = null;
+        long gen = 0;
+        lock (_meta)
+        {
+            Alive();
+            if (_dirs.TryGetValue(key, out var hit) && DateTime.UtcNow - hit.At < _opt.ListTtl) return hit.Children.ToList();
+            if (!_fetches.TryGetValue(key, out fetch))
+            {
+                mine = new TaskCompletionSource<Node[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+                fetch = mine.Task;
+                _fetches[key] = fetch;
+                gen = _gen.GetValueOrDefault(key);
+            }
+        }
+        // The request runs outside the lock and is not tied to this caller's token: others may be waiting on it.
+        if (mine is not null) _ = FetchListing(key, dir.IsRoot ? null : dir.Id, gen, mine);
+        return (await fetch.WaitAsync(ct)).ToList();
+    }
+
+    private async Task FetchListing(string key, string? dirId, long gen, TaskCompletionSource<Node[]> done)
+    {
+        List<Node>? fresh = null;
         try
         {
-            if (_dirs.TryGetValue(key, out var hit) && DateTime.UtcNow - hit.At < _opt.ListTtl) return hit.Children.ToList();
             StorageListResponse r;
-            try { r = await _api.ListAsync(dir.IsRoot ? null : dir.Id, ct); }
+            try { r = await _api.ListAsync(dirId, CancellationToken.None); }
             catch (SeyfApiException e) { throw Map(e); }
-            var fresh = Decode(r.Children, dir.IsRoot ? null : dir.Id);
-            // Keep identities stable (open handles hold Node objects) and keep local pending files.
-            var old = hit.Children ?? [];
-            var byId = old.ToDictionary(n => n.Id);
-            var merged = new List<Node>();
-            foreach (var f in fresh)
+            fresh = Decode(r.Children, dirId);
+            Node[] result;
+            lock (_meta)
             {
-                if (byId.TryGetValue(f.Id, out var o))
+                Remove();
+                Alive();
+                result = Merge(key, fresh, gen).ToArray();
+                fresh = null;
+            }
+            done.SetResult(result);
+        }
+        catch (Exception e)
+        {
+            if (fresh is not null)
+                foreach (var f in fresh)
+                    Sodium.Zero(f.Key);
+            lock (_meta) Remove();
+            done.TrySetException(e);
+        }
+
+        void Remove()
+        {
+            if (_fetches.TryGetValue(key, out var cur) && cur == done.Task) _fetches.Remove(key);
+        }
+    }
+
+    /// <summary>Merges a server listing into the cached one. Caller holds <see cref="_meta"/>; takes ownership of every key in <paramref name="fresh"/>.</summary>
+    private List<Node> Merge(string key, List<Node> fresh, long gen)
+    {
+        _dirs.TryGetValue(key, out var hit);
+        var old = hit.Children ?? [];
+        // A change made here while the request was out may not be in the answer: keep what it does not show, and ask again next time.
+        var stale = _gen.GetValueOrDefault(key) != gen;
+        var keepMissing = stale || _busy.GetValueOrDefault(key) > 0;
+        // Keep identities stable (open handles hold Node objects) and keep local pending files.
+        var byId = new Dictionary<string, Node>(StringComparer.Ordinal);
+        foreach (var o in old) byId.TryAdd(o.Id, o);
+        var used = new HashSet<Node>(ReferenceEqualityComparer.Instance);
+        var merged = new List<Node>();
+        foreach (var f in fresh)
+        {
+            if (byId.TryGetValue(f.Id, out var o) && used.Add(o))
+            {
+                lock (o.Gate)
                 {
                     o.Name = f.Name;
-                    o.Size = f.Size;
-                    o.Modified = f.Modified;
+                    if (o.Local is null)
+                    {
+                        // While a buffer is open its length is the file's size, not the server's.
+                        o.Size = f.Size;
+                        o.Modified = f.Modified;
+                    }
                     o.Finished = f.Finished;
                     o.Chunks = f.Chunks;
-                    o.Key ??= f.Key;
-                    merged.Add(o);
+                    if (o.Key is null && !_disposed)
+                    {
+                        o.Key = f.Key;
+                        f.Key = null;
+                    }
                 }
-                else merged.Add(f);
+                // The node already holds this key: the fresh copy is a duplicate.
+                if (f.Key is not null) Sodium.Zero(f.Key);
+                f.Key = null;
+                merged.Add(o);
             }
-            merged.AddRange(old.Where(n => n.Pending && merged.All(m => m.Id != n.Id)));
-            _dirs[key] = (merged, DateTime.UtcNow);
-            return merged.ToList();
+            else if (merged.All(m => m.Id != f.Id)) merged.Add(f);
+            else if (f.Key is not null)
+            {
+                Sodium.Zero(f.Key);
+                f.Key = null;
+            }
         }
-        finally
+        foreach (var o in old)
         {
-            _meta.Release();
+            if (used.Contains(o)) continue;
+            // Local work (a new file, unsaved edits) must survive; anything else the server no longer lists is wiped.
+            if (o.Pending || o.Dirty) Attach(merged, o);
+            else if (keepMissing && merged.All(m => m.Id != o.Id)) merged.Add(o);
+            else Wipe(o);
         }
+        _dirs[key] = (merged, stale ? DateTime.MinValue : DateTime.UtcNow);
+        return merged;
     }
 
     private List<Node> Decode(AppFile[] files, string? parentId)
     {
         var nodes = new List<Node>();
-        foreach (var f in files)
+        try
         {
-            var isDir = f.Mime == DriveCrypto.DirMime;
-            byte[]? key = null;
-            string? name = null;
-            try
+            foreach (var f in files)
             {
-                if (f.Cipher != DriveCrypto.Cipher) throw new CryptographicFailure("unsupported cipher");
-                key = DriveCrypto.OpenFileKey(f.EncryptedKey, f.Id, _keys.XPk, _keys.XSk);
-                name = DriveCrypto.DecryptName(f.EncryptedName, key, f.Id);
+                var isDir = f.Mime == DriveCrypto.DirMime;
+                byte[]? key = null;
+                string? name = null;
+                try
+                {
+                    if (f.Cipher != DriveCrypto.Cipher) throw new CryptographicFailure("unsupported cipher");
+                    key = DriveCrypto.OpenFileKey(f.EncryptedKey, f.Id, _keys.XPk, _keys.XSk);
+                    name = DriveCrypto.DecryptName(f.EncryptedName, key, f.Id);
+                }
+                catch (Exception e) when (e is CryptographicFailure or ArgumentException or FormatException)
+                {
+                    if (key is not null) Sodium.Zero(key);
+                    key = null;
+                }
+                try
+                {
+                    nodes.Add(new Node
+                    {
+                        Id = f.Id,
+                        ParentId = parentId,
+                        Name = name is null ? $"Unreadable {(isDir ? "folder" : "file")} {f.Id[..Math.Min(8, f.Id.Length)]}" : WindowsName(name),
+                        IsDir = isDir,
+                        Size = isDir ? 0 : f.Size ?? 0,
+                        Created = f.CreatedAt,
+                        Modified = f.FileModifiedAt,
+                        Key = key,
+                        Finished = isDir || f.FinishedUploadAt is not null,
+                        Chunks = f.Chunks ?? 1,
+                    });
+                }
+                catch
+                {
+                    Sodium.Zero(key);
+                    throw;
+                }
             }
-            catch (Exception e) when (e is CryptographicFailure or ArgumentException or FormatException)
+            // Windows names are case-insensitive; the server's are not. Later duplicates get the id as a suffix.
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var n in nodes.OrderBy(n => n.Created))
             {
-                if (key is not null) Sodium.Zero(key);
-                key = null;
+                if (!seen.Add(n.Name))
+                {
+                    var ext = Path.GetExtension(n.Name);
+                    n.Name = $"{Path.GetFileNameWithoutExtension(n.Name)} ({n.Id[..Math.Min(8, n.Id.Length)]}){ext}";
+                    seen.Add(n.Name);
+                }
             }
-            nodes.Add(new Node
-            {
-                Id = f.Id,
-                ParentId = parentId,
-                Name = name is null ? $"Unreadable {(isDir ? "folder" : "file")} {f.Id[..8]}" : WindowsName(name),
-                IsDir = isDir,
-                Size = isDir ? 0 : f.Size ?? 0,
-                Created = f.CreatedAt,
-                Modified = f.FileModifiedAt,
-                Key = key,
-                Finished = isDir || f.FinishedUploadAt is not null,
-                Chunks = f.Chunks ?? 1,
-            });
+            return nodes;
         }
-        // Windows names are case-insensitive; the server's are not. Later duplicates get the id as a suffix.
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var n in nodes.OrderBy(n => n.Created))
+        catch
         {
-            if (!seen.Add(n.Name))
-            {
-                var ext = Path.GetExtension(n.Name);
-                n.Name = $"{Path.GetFileNameWithoutExtension(n.Name)} ({n.Id[..8]}){ext}";
-                seen.Add(n.Name);
-            }
+            foreach (var n in nodes) Sodium.Zero(n.Key);
+            throw;
         }
-        return nodes;
     }
 
     private static readonly HashSet<string> Reserved = new(
@@ -227,7 +334,7 @@ public sealed class SeyfVolume : IDisposable
             _ => c,
         }).ToArray();
         var s = new string(chars);
-        if (s.EndsWith('.') || s.EndsWith(' ')) s = s[..^1] + (s[^1] == '.' ? '．' : ' ');
+        if (s.EndsWith('.') || s.EndsWith(' ')) s = s[..^1] + (s[^1] == '.' ? '．' : ' ');
         // CON, NUL, COM1, LPT1 ... (with or without an extension) name devices, not files: show the first letter full-width.
         var stem = s.Split('.')[0].TrimEnd();
         if (Reserved.Contains(stem) && char.IsAsciiLetter(s[0])) s = (char)(char.ToUpperInvariant(s[0]) + 0xFEE0) + s[1..];
@@ -239,6 +346,7 @@ public sealed class SeyfVolume : IDisposable
 
     public FileHandle Open(Node node)
     {
+        Alive();
         Interlocked.Increment(ref node.OpenCount);
         return new FileHandle(node);
     }
@@ -259,27 +367,38 @@ public sealed class SeyfVolume : IDisposable
         var id = Enc.RandomUuidV4();
         var key = DriveCrypto.GenerateFileKey();
         var now = DateTimeOffset.UtcNow;
-        Node node;
-        if (isDir)
+        Node? node = null;
+        try
         {
-            try
+            if (isDir)
             {
-                var f = await _api.CreateAsync(new CreateStorageRequest(id, DriveCrypto.SealFileKey(key, id, _keys.XPk), DriveCrypto.NameHash(name, _searchKey),
-                    DriveCrypto.EncryptName(name, key, id), DriveCrypto.SearchTokens(name, _searchKey), DriveCrypto.DirMime, null, null, parentId, now), ct);
-                if (f.Id != id) throw new FsException(NtStatus.IoDeviceError, "server changed the id");
-                node = new Node { Id = id, ParentId = parentId, Name = name, IsDir = true, Created = f.CreatedAt, Modified = now, Key = key };
+                BeginChange(parentId);
+                try
+                {
+                    AppFile f;
+                    try { f = await _api.CreateAsync(NewItem(id, name, key, DriveCrypto.DirMime, null, null, parentId, now), ct); }
+                    catch (SeyfApiException e) { throw Map(e); }
+                    if (f.Id != id) throw new FsException(NtStatus.IoDeviceError, "server changed the id");
+                    node = new Node { Id = id, ParentId = parentId, Name = name, IsDir = true, Created = f.CreatedAt, Modified = now, Key = key };
+                    AddChild(parent, node);
+                }
+                finally
+                {
+                    EndChange(parentId);
+                }
             }
-            catch (SeyfApiException e)
+            else
             {
-                Sodium.Zero(key);
-                throw Map(e);
+                node = new Node { Id = id, ParentId = parentId, Name = name, IsDir = false, Created = now, Modified = now, Key = key, Pending = true, Local = new PlainBuffer(), Dirty = true };
+                AddChild(parent, node);
             }
         }
-        else
+        catch
         {
-            node = new Node { Id = id, ParentId = parentId, Name = name, IsDir = false, Created = now, Modified = now, Key = key, Pending = true, Local = new PlainBuffer(), Dirty = true };
+            if (node is not null) Wipe(node);
+            Sodium.Zero(key);
+            throw;
         }
-        await AddChild(parent, node, ct);
         return Open(node);
     }
 
@@ -291,52 +410,68 @@ public sealed class SeyfVolume : IDisposable
         Alive();
         var n = h.Node;
         if (n.IsDir) throw new FsException(NtStatus.FileIsADirectory, "folder");
+        string id;
+        long size;
+        byte[] key;
         lock (n.Gate)
         {
+            Alive();
             if (n.Local is { } local) return local.Read(offset, into.Span);
+            if (n.Key is null) throw new FsException(NtStatus.AccessDenied, "key does not open");
+            if (!n.Finished) throw new FsException(NtStatus.IoDeviceError, "upload not finished");
+            // Id, size and key change together when a save replaces the file: take one consistent view.
+            id = n.Id;
+            size = n.Size;
+            key = (byte[])n.Key.Clone();
         }
-        if (!n.Readable) throw new FsException(NtStatus.AccessDenied, "key does not open");
-        if (!n.Finished) throw new FsException(NtStatus.IoDeviceError, "upload not finished");
-        if (offset >= n.Size || into.Length == 0) return 0;
-        var want = (int)Math.Min(into.Length, n.Size - offset);
-        var total = DriveCrypto.ChunkCount(n.Size);
-        var done = 0;
-        while (done < want)
+        try
         {
-            var pos = offset + done;
-            var idx = (int)(pos / DriveCrypto.ChunkSize);
-            var at = (int)(pos % DriveCrypto.ChunkSize);
-            var dest = into.Slice(done, Math.Min(want - done, DriveCrypto.ChunkSize - at));
-            if (!_cache.TryCopy(n.Id, idx, at, dest.Span, out var got))
+            if (offset >= size || into.Length == 0) return 0;
+            var want = (int)Math.Min(into.Length, size - offset);
+            var total = DriveCrypto.ChunkCount(size);
+            var done = 0;
+            while (done < want)
             {
-                var plain = await FetchChunk(n, idx, total, ct);
-                got = Math.Min(dest.Length, plain.Length - at);
-                plain.AsSpan(at, got).CopyTo(dest.Span);
-                _cache.Put(n.Id, idx, plain);
-                if (plain.Length > _opt.ChunkCacheBytes) Sodium.Zero(plain);
+                var pos = offset + done;
+                var idx = (int)(pos / DriveCrypto.ChunkSize);
+                var at = (int)(pos % DriveCrypto.ChunkSize);
+                var dest = into.Slice(done, Math.Min(want - done, DriveCrypto.ChunkSize - at));
+                if (!_cache.TryCopy(id, idx, at, dest.Span, out var got))
+                {
+                    var plain = await FetchChunk(id, key, size, idx, total, ct);
+                    got = Math.Min(dest.Length, plain.Length - at);
+                    if (got > 0) plain.AsSpan(at, got).CopyTo(dest.Span);
+                    // The cache takes the array (or zeroes it if it already holds this chunk or is locked): it is not used after this.
+                    _cache.Put(id, idx, plain);
+                }
+                if (got <= 0) throw new FsException(NtStatus.DataError, "short chunk");
+                done += got;
             }
-            if (got <= 0) throw new FsException(NtStatus.DataError, "short chunk");
-            done += got;
+            return done;
         }
-        return done;
+        finally
+        {
+            Sodium.Zero(key);
+        }
     }
 
-    private async Task<byte[]> FetchChunk(Node n, int idx, int total, CancellationToken ct)
+    private async Task<byte[]> FetchChunk(string id, byte[] key, long size, int idx, int total, CancellationToken ct)
     {
         byte[] cipher;
-        try { cipher = await _api.DownloadChunkAsync(n.Id, idx, ct); }
+        try { cipher = await _api.DownloadChunkAsync(id, idx, ct); }
         catch (SeyfApiException e) { throw Map(e); }
+        Alive();
         byte[] plain;
         try
         {
-            plain = DriveCrypto.DecryptChunk(cipher, n.Key!, n.Id, idx, total);
+            plain = DriveCrypto.DecryptChunk(cipher, key, id, idx, total);
         }
         catch (Exception e) when (e is CryptographicFailure or ArgumentException)
         {
             throw new FsException(NtStatus.DataError, "chunk does not authenticate");
         }
         // The stored size is server metadata: a chunk of the wrong length (truncation, reordering) is refused too.
-        var expected = idx < total - 1 ? DriveCrypto.ChunkSize : (int)(n.Size - (long)(total - 1) * DriveCrypto.ChunkSize);
+        var expected = idx < total - 1 ? DriveCrypto.ChunkSize : (int)(size - (long)(total - 1) * DriveCrypto.ChunkSize);
         if (plain.Length != expected)
         {
             Sodium.Zero(plain);
@@ -350,14 +485,16 @@ public sealed class SeyfVolume : IDisposable
     public async Task WriteAsync(FileHandle h, long offset, ReadOnlyMemory<byte> data, CancellationToken ct = default)
     {
         Alive();
+        if (offset + data.Length > _opt.MaxEditBytes) throw new FsException(NtStatus.FileTooLarge, "too large to edit");
         await EnsureBuffer(h.Node, keepContent: true, ct);
         var n = h.Node;
         lock (n.Gate)
         {
-            if (offset + data.Length > _opt.MaxEditBytes) throw new FsException(NtStatus.FileTooLarge, "too large to edit");
-            n.Local!.Write(offset, data.Span);
+            var local = LiveBuffer(n);
+            local.Write(offset, data.Span);
+            n.Generation++;
             n.Dirty = true;
-            n.Size = n.Local.Length;
+            n.Size = local.Length;
             n.Modified = DateTimeOffset.UtcNow;
         }
     }
@@ -372,7 +509,8 @@ public sealed class SeyfVolume : IDisposable
         await EnsureBuffer(n, keepContent: size != 0, ct);
         lock (n.Gate)
         {
-            n.Local!.SetLength(size);
+            LiveBuffer(n).SetLength(size);
+            n.Generation++;
             n.Dirty = true;
             n.Size = size;
             n.Modified = DateTimeOffset.UtcNow;
@@ -381,6 +519,13 @@ public sealed class SeyfVolume : IDisposable
 
     /// <summary>Overwrite/supersede on open: start from an empty buffer without downloading the old content.</summary>
     public async Task TruncateOnOpenAsync(FileHandle h, CancellationToken ct = default) => await SetSizeAsync(h, 0, ct);
+
+    /// <summary>The node's edit buffer. Caller holds <see cref="Node.Gate"/>.</summary>
+    private PlainBuffer LiveBuffer(Node n)
+    {
+        Alive();
+        return n.Local ?? throw new FsException(NtStatus.ObjectNameNotFound, "file was deleted or discarded");
+    }
 
     private async Task EnsureBuffer(Node n, bool keepContent, CancellationToken ct)
     {
@@ -414,77 +559,171 @@ public sealed class SeyfVolume : IDisposable
         }
         lock (n.Gate)
         {
-            if (n.Local is null) n.Local = buf;
-            else buf.Dispose();
+            if (_disposed || n.Local is not null) buf.Dispose();
+            else n.Local = buf;
+            Alive();
         }
     }
 
-    /// <summary>Encrypts and uploads a dirty buffer. Existing files are replaced as a new id: upload, delete the old one, rename.</summary>
+    /// <summary>
+    /// Encrypts and uploads a dirty buffer. Existing files are replaced as a new id: upload, delete the old one, rename.
+    /// Saves of one node run one at a time; a write made while the upload runs keeps the node dirty for the next save.
+    /// </summary>
     public async Task FlushAsync(FileHandle h, CancellationToken ct = default)
     {
         Alive();
         var n = h.Node;
-        if (!n.Dirty || n.Local is null) return;
-        var parentId = n.ParentId;
-        if (n.Pending)
-        {
-            await UploadAsync(n.Id, n.Name, n.Key!, n.Local, parentId, n.Modified, ct);
-            n.Pending = false;
-        }
-        else
-        {
-            var newId = Enc.RandomUuidV4();
-            var newKey = DriveCrypto.GenerateFileKey();
-            var temp = $".seyf-saving-{newId[..8]}";
-            await UploadAsync(newId, temp, newKey, n.Local, parentId, n.Modified, ct);
-            try
-            {
-                await _api.DeleteAsync(n.Id, ct);
-                _cache.Invalidate(n.Id);
-                await _api.RenameAsync(newId, NameFields(n.Name, newKey, newId), ct);
-            }
-            catch (SeyfApiException e)
-            {
-                throw Map(e);
-            }
-            if (n.Key is not null) Sodium.Zero(n.Key);
-            n.Id = newId;
-            n.Key = newKey;
-        }
-        n.Size = n.Local.Length;
-        n.Chunks = DriveCrypto.ChunkCount(n.Size);
-        n.Finished = true;
-        n.Dirty = false;
-        Touch(parentId);
-    }
-
-    private async Task UploadAsync(string id, string name, byte[] key, PlainBuffer data, string? parentId, DateTimeOffset modified, CancellationToken ct)
-    {
-        var total = DriveCrypto.ChunkCount(data.Length);
+        if (!n.Dirty) return;
+        await n.SaveLock.WaitAsync(ct);
         try
         {
-            var f = await _api.CreateAsync(new CreateStorageRequest(id, DriveCrypto.SealFileKey(key, id, _keys.XPk), DriveCrypto.NameHash(name, _searchKey),
-                DriveCrypto.EncryptName(name, key, id), DriveCrypto.SearchTokens(name, _searchKey), MimeOf(name), data.Length, total, parentId, modified), ct);
+            await SaveLocked(n, ct);
+        }
+        finally
+        {
+            n.SaveLock.Release();
+        }
+    }
+
+    /// <summary>Caller holds <see cref="Node.SaveLock"/>.</summary>
+    private async Task SaveLocked(Node n, CancellationToken ct)
+    {
+        PlainBuffer local;
+        long gen, length;
+        string name, oldId;
+        string? parentId;
+        DateTimeOffset modified;
+        bool pending;
+        byte[]? key;
+        lock (n.Gate)
+        {
+            Alive();
+            if (!n.Dirty || n.Local is null) return;
+            if (n.Pending && n.Key is null) throw new FsException(NtStatus.AccessDenied, "key does not open");
+            local = n.Local;
+            gen = n.Generation;
+            length = local.Length;
+            name = n.Name;
+            oldId = n.Id;
+            parentId = n.ParentId;
+            modified = n.Modified;
+            pending = n.Pending;
+            key = pending ? (byte[])n.Key!.Clone() : DriveCrypto.GenerateFileKey();
+        }
+        var id = pending ? oldId : Enc.RandomUuidV4();
+        BeginChange(parentId);
+        try
+        {
+            await UploadAsync(n, local, id, pending ? name : $".seyf-saving-{id[..8]}", key, length, parentId, modified, ct);
+            if (pending)
+            {
+                var kept = false;
+                lock (n.Gate)
+                {
+                    if (!_disposed && n.Local == local && n.Pending)
+                    {
+                        n.Pending = false;
+                        kept = true;
+                    }
+                }
+                if (!kept)
+                {
+                    // Abandoned or locked while it uploaded: do not leave it on the server either.
+                    await TryDelete(id);
+                    Alive();
+                    throw new FsException(NtStatus.ObjectNameNotFound, "file was discarded");
+                }
+            }
+            else
+            {
+                try { await _api.DeleteAsync(oldId, ct); }
+                catch (SeyfApiException e) when (e.Status is 404 or 410) { /* already gone: the new copy replaces nothing */ }
+                catch (Exception e)
+                {
+                    // The old file is still there: drop the new copy so no ".seyf-saving-" file is left behind.
+                    await TryDelete(id);
+                    throw e is SeyfApiException a ? Map(a) : e;
+                }
+                _cache.Invalidate(oldId);
+                // From here the new id is the file's only copy on the server: adopt it now, so a failed rename below is
+                // retried by the next save (the node stays dirty) instead of orphaning the upload.
+                lock (n.Gate)
+                {
+                    if (_disposed) throw Locked();
+                    Sodium.Zero(n.Key);
+                    n.Id = id;
+                    n.Key = key;
+                    key = null;
+                }
+                Reattach(n);
+                byte[] k;
+                lock (n.Gate) k = (byte[])(n.Key ?? throw Locked()).Clone();
+                try { await _api.RenameAsync(id, NameFields(name, k, id), ct); }
+                catch (SeyfApiException e) { throw Map(e); }
+                finally { Sodium.Zero(k); }
+            }
+            lock (n.Gate)
+            {
+                n.Chunks = DriveCrypto.ChunkCount(length);
+                n.Finished = true;
+                if (n.Local is not null) n.Size = n.Local.Length;
+                if (n.Generation == gen) n.Dirty = false;
+            }
+        }
+        finally
+        {
+            Sodium.Zero(key);
+            EndChange(parentId);
+        }
+    }
+
+    /// <summary>Uploads <paramref name="length"/> bytes of <paramref name="local"/>, copying each chunk out under the node's gate.</summary>
+    private async Task UploadAsync(Node n, PlainBuffer local, string id, string name, byte[] key, long length, string? parentId, DateTimeOffset modified, CancellationToken ct)
+    {
+        var total = DriveCrypto.ChunkCount(length);
+        try
+        {
+            var f = await _api.CreateAsync(NewItem(id, name, key, MimeOf(name), length, total, parentId, modified), ct);
             if (f.Id != id) throw new FsException(NtStatus.IoDeviceError, "server changed the id");
         }
         catch (SeyfApiException e)
         {
             throw Map(e);
         }
+        var buf = new byte[Math.Min(DriveCrypto.ChunkSize, Math.Max(1, length))];
         try
         {
             for (var i = 0; i < total; i++)
             {
-                var cipher = DriveCrypto.EncryptChunk(data.Chunk(i), key, id, i, total);
+                var len = (int)Math.Min(DriveCrypto.ChunkSize, length - (long)i * DriveCrypto.ChunkSize);
+                lock (n.Gate)
+                {
+                    Alive();
+                    if (n.Local != local) throw new FsException(NtStatus.ObjectNameNotFound, "file was deleted or discarded");
+                    var got = local.Read((long)i * DriveCrypto.ChunkSize, buf.AsSpan(0, len));
+                    // Shrunk since the save began: the rest reads as zeros (the node stays dirty and is saved again).
+                    Sodium.Zero(buf.AsSpan(got, len - got));
+                }
+                var cipher = DriveCrypto.EncryptChunk(buf.AsSpan(0, len), key, id, i, total);
                 await _api.UploadChunkAsync(id, i, cipher, ct);
             }
         }
         catch (Exception e)
         {
             // Never leave a half file behind under the real name.
-            try { await _api.DeleteAsync(id, CancellationToken.None); } catch (SeyfApiException) { }
+            await TryDelete(id);
             throw e is SeyfApiException a ? Map(a) : e;
         }
+        finally
+        {
+            Sodium.Zero(buf);
+        }
+    }
+
+    private async Task TryDelete(string id)
+    {
+        try { await _api.DeleteAsync(id, CancellationToken.None); }
+        catch (SeyfApiException) { }
     }
 
     /* ---------------- rename, delete ---------------- */
@@ -495,11 +734,12 @@ public sealed class SeyfVolume : IDisposable
         var node = await RequireAsync(from, ct);
         if (node.IsRoot) throw new FsException(NtStatus.AccessDenied, "root");
         var parts = Split(to);
+        if (parts.Length == 0) throw new FsException(NtStatus.ObjectNameInvalid, "bad name");
         var newName = parts[^1];
         ValidateName(newName);
         var newParent = await ResolveAsync(string.Join('\\', parts[..^1]), ct) ?? throw new FsException(NtStatus.ObjectPathNotFound, "target folder missing");
         if (!newParent.IsDir) throw new FsException(NtStatus.NotADirectory, "target is a file");
-        for (var p = newParent; node.IsDir && p is not null && !p.IsRoot; p = p.ParentId is null ? null : await FindDir(p.ParentId, ct))
+        for (var p = newParent; node.IsDir && p is not null && !p.IsRoot; p = p.ParentId is null ? null : FindDir(p.ParentId))
             if (p.Id == node.Id) throw new FsException(NtStatus.InvalidParameter, "into itself");
         var target = (await ChildrenAsync(newParent, ct)).FirstOrDefault(k => string.Equals(k.Name, newName, StringComparison.OrdinalIgnoreCase));
         if (target is not null && target.Id != node.Id)
@@ -509,38 +749,49 @@ public sealed class SeyfVolume : IDisposable
             await DeleteNodeAsync(target, ct);
         }
         var newParentId = newParent.IsRoot ? null : newParent.Id;
+        await node.SaveLock.WaitAsync(ct);
         var oldParentId = node.ParentId;
-        if (!node.Pending)
-        {
-            if (!node.Readable) throw new FsException(NtStatus.AccessDenied, "key does not open");
-            try
-            {
-                if (newParentId != oldParentId) await _api.MoveAsync([node.Id], newParentId, ct);
-                if (!string.Equals(node.Name, newName, StringComparison.Ordinal)) await _api.RenameAsync(node.Id, NameFields(newName, node.Key!, node.Id), ct);
-            }
-            catch (SeyfApiException e)
-            {
-                throw Map(e);
-            }
-        }
-        await _meta.WaitAsync(ct);
+        BeginChange(oldParentId, newParentId);
         try
         {
-            if (_dirs.TryGetValue(oldParentId ?? "", out var o)) o.Children.Remove(node);
-            node.Name = newName;
-            node.ParentId = newParentId;
-            if (_dirs.TryGetValue(newParentId ?? "", out var nw) && !nw.Children.Contains(node)) nw.Children.Add(node);
+            Alive();
+            if (!node.Pending)
+            {
+                byte[] key;
+                lock (node.Gate) key = (byte[])(node.Key ?? throw new FsException(NtStatus.AccessDenied, "key does not open")).Clone();
+                try
+                {
+                    if (newParentId != oldParentId) await _api.MoveAsync([node.Id], newParentId, ct);
+                    if (!string.Equals(node.Name, newName, StringComparison.Ordinal)) await _api.RenameAsync(node.Id, NameFields(newName, key, node.Id), ct);
+                }
+                catch (SeyfApiException e)
+                {
+                    throw Map(e);
+                }
+                finally
+                {
+                    Sodium.Zero(key);
+                }
+            }
+            lock (_meta)
+            {
+                Alive();
+                if (_dirs.TryGetValue(oldParentId ?? "", out var o)) o.Children.Remove(node);
+                node.Name = newName;
+                node.ParentId = newParentId;
+                if (_dirs.TryGetValue(newParentId ?? "", out var nw)) Attach(nw.Children, node);
+            }
         }
         finally
         {
-            _meta.Release();
+            EndChange(oldParentId, newParentId);
+            node.SaveLock.Release();
         }
-        Touch(oldParentId);
-        Touch(newParentId);
     }
 
     public async Task<int> CanDeleteAsync(Node n, CancellationToken ct = default)
     {
+        Alive();
         if (n.IsRoot) return NtStatus.AccessDenied;
         if (n.IsDir && (await ChildrenAsync(n, ct)).Count > 0) return NtStatus.DirectoryNotEmpty;
         return NtStatus.Success;
@@ -549,40 +800,46 @@ public sealed class SeyfVolume : IDisposable
     public async Task DeleteNodeAsync(Node n, CancellationToken ct = default)
     {
         Alive();
-        if (!n.Pending)
-        {
-            try { await _api.DeleteAsync(n.Id, ct); }
-            catch (SeyfApiException e) when (e.Status == 404) { }
-            catch (SeyfApiException e) { throw Map(e); }
-        }
-        _cache.Invalidate(n.Id);
-        lock (n.Gate)
-        {
-            n.Local?.Dispose();
-            n.Local = null;
-            n.Dirty = false;
-        }
-        n.Pending = false;
-        await _meta.WaitAsync(ct);
+        await n.SaveLock.WaitAsync(ct);
+        var parentId = n.ParentId;
+        BeginChange(parentId);
         try
         {
-            if (_dirs.TryGetValue(n.ParentId ?? "", out var d)) d.Children.Remove(n);
-            _dirs.Remove(n.Id);
+            if (!n.Pending)
+            {
+                try { await _api.DeleteAsync(n.Id, ct); }
+                catch (SeyfApiException e) when (e.Status == 404) { }
+                catch (SeyfApiException e) { throw Map(e); }
+            }
+            _cache.Invalidate(n.Id);
+            lock (_meta)
+            {
+                if (_dirs.TryGetValue(parentId ?? "", out var d)) d.Children.Remove(n);
+                ForgetDir(n.Id);
+                Wipe(n);
+            }
         }
         finally
         {
-            _meta.Release();
+            EndChange(parentId);
+            n.SaveLock.Release();
         }
-        if (n.Key is not null) Sodium.Zero(n.Key);
-        n.Key = null;
     }
 
     /// <summary>Close: upload if dirty, delete if marked, then wipe this handle's plaintext.</summary>
+    /// <remarks>
+    /// If the upload of a new file fails, the handle is closed but the file stays pending in memory. Setting
+    /// <see cref="FileHandle.DeleteOnClose"/> and calling this again (or calling <see cref="Abandon"/>) discards it.
+    /// </remarks>
     public async Task CloseAsync(FileHandle h, CancellationToken ct = default)
     {
-        if (h.Closed) return;
-        h.Closed = true;
         var n = h.Node;
+        if (h.Closed)
+        {
+            if (h.DeleteOnClose && n.Pending) Abandon(h);
+            return;
+        }
+        h.Closed = true;
         try
         {
             if (h.DeleteOnClose) await DeleteNodeAsync(n, ct);
@@ -594,7 +851,7 @@ public sealed class SeyfVolume : IDisposable
             {
                 lock (n.Gate)
                 {
-                    // A pending file that never uploaded is dropped with its last handle (the upload already failed loudly).
+                    // A dirty buffer (a failed save) is kept so a later save can retry; Abandon discards it.
                     if (!n.Dirty)
                     {
                         n.Local?.Dispose();
@@ -602,6 +859,42 @@ public sealed class SeyfVolume : IDisposable
                     }
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Gives up on what <paramref name="h"/> was writing, typically after <see cref="CloseAsync"/> or <see cref="FlushAsync"/>
+    /// threw. Closes the handle if it is still open. A new file that has not reached the server (<see cref="Node.Pending"/>)
+    /// is removed from its folder and its plaintext and key are wiped (any other handle on it then fails). For an existing
+    /// file, unsaved changes are discarded once no other handle has it open; the server copy is left as it was.
+    /// Makes no network call, never throws for a closed handle or a locked volume, and may be called more than once.
+    /// </summary>
+    public void Abandon(FileHandle h)
+    {
+        var n = h.Node;
+        bool last;
+        if (!h.Closed)
+        {
+            h.Closed = true;
+            last = Interlocked.Decrement(ref n.OpenCount) <= 0;
+        }
+        else last = Volatile.Read(ref n.OpenCount) <= 0;
+        bool remove;
+        lock (n.Gate)
+        {
+            remove = n.Pending;
+            if (!remove && last)
+            {
+                n.Local?.Dispose();
+                n.Local = null;
+                n.Dirty = false;
+            }
+        }
+        if (!remove) return;
+        lock (_meta)
+        {
+            if (_dirs.TryGetValue(n.ParentId ?? "", out var d)) d.Children.Remove(n);
+            Wipe(n);
         }
     }
 
@@ -620,83 +913,187 @@ public sealed class SeyfVolume : IDisposable
         return (total, Math.Max(0, total - st.UsedSpace));
     }
 
-    /// <summary>Lock or unmount: wipe every key and every cached or buffered plaintext byte held by the volume.</summary>
+    /// <summary>
+    /// Lock or unmount: wipe every key and every cached or buffered plaintext byte held by the volume. Safe to call more
+    /// than once and while other threads use the volume (they then fail with "Seyf is locked."). Saves in flight are abandoned.
+    /// </summary>
     public void Dispose()
     {
-        if (_disposed) return;
+        if (Interlocked.Exchange(ref _disposeOnce, 1) != 0) return;
         _disposed = true;
-        _cache.Dispose();
-        foreach (var (children, _) in _dirs.Values)
+        List<Exception>? errors = null;
+        try
         {
-            foreach (var n in children)
+            _cache.Dispose();
+        }
+        catch (Exception e)
+        {
+            (errors ??= []).Add(e);
+        }
+        try
+        {
+            lock (_meta)
             {
-                if (n.Key is not null) Sodium.Zero(n.Key);
-                n.Key = null;
-                n.Local?.Dispose();
-                n.Local = null;
+                foreach (var (children, _) in _dirs.Values)
+                {
+                    foreach (var n in children)
+                    {
+                        try { Wipe(n); }
+                        catch (Exception e) { (errors ??= []).Add(e); }
+                    }
+                }
+                _dirs.Clear();
+                _fetches.Clear();
+                Sodium.Zero(_searchKey);
             }
         }
-        _dirs.Clear();
-        Sodium.Zero(_searchKey);
+        finally
+        {
+            Sodium.Zero(_searchKey);
+        }
+        if (errors is not null) throw new AggregateException("wiping the volume failed", errors);
     }
 
     /* ---------------- helpers ---------------- */
 
+    private static ObjectDisposedException Locked() => new(objectName: null, message: "Seyf is locked.");
+
     private void Alive()
     {
-        if (_disposed) throw new FsException(NtStatus.AccessDenied, "locked");
+        if (_disposed) throw Locked();
     }
 
-    private async Task AddChild(Node parent, Node node, CancellationToken ct)
+    /// <summary>Zeroes a node's key and plaintext and marks it clean. Safe on any node, any number of times.</summary>
+    private static void Wipe(Node n)
     {
-        await _meta.WaitAsync(ct);
-        try
+        lock (n.Gate)
         {
-            if (_dirs.TryGetValue(parent.Id, out var d)) d.Children.Add(node);
+            Sodium.Zero(n.Key);
+            n.Key = null;
+            n.Local?.Dispose();
+            n.Local = null;
+            n.Dirty = false;
+            n.Pending = false;
+        }
+    }
+
+    /// <summary>Adds <paramref name="node"/> to a listing, replacing (and wiping) another object with the same id. Caller holds <see cref="_meta"/>.</summary>
+    private static void Attach(List<Node> list, Node node)
+    {
+        for (var i = list.Count - 1; i >= 0; i--)
+        {
+            if (list[i].Id != node.Id || ReferenceEquals(list[i], node)) continue;
+            Wipe(list[i]);
+            list.RemoveAt(i);
+        }
+        if (!list.Contains(node)) list.Add(node);
+    }
+
+    /// <summary>After a save gave <paramref name="n"/> a new id, drop any copy of that id a listing picked up meanwhile.</summary>
+    private void Reattach(Node n)
+    {
+        lock (_meta)
+        {
+            if (_dirs.TryGetValue(n.ParentId ?? "", out var d)) Attach(d.Children, n);
+        }
+    }
+
+    /// <summary>Drops a deleted folder's cached listing (and those below it), wiping what they held. Caller holds <see cref="_meta"/>.</summary>
+    private void ForgetDir(string id)
+    {
+        if (id.Length == 0 || !_dirs.Remove(id, out var d)) return;
+        foreach (var c in d.Children)
+        {
+            ForgetDir(c.Id);
+            Wipe(c);
+        }
+    }
+
+    private void AddChild(Node parent, Node node)
+    {
+        lock (_meta)
+        {
+            Alive();
+            if (_dirs.TryGetValue(parent.Id, out var d)) Attach(d.Children, node);
             if (node.IsDir) _dirs[node.Id] = ([], DateTime.UtcNow);
         }
-        finally
-        {
-            _meta.Release();
-        }
     }
 
-    private async Task<Node?> FindDir(string id, CancellationToken ct)
+    private Node? FindDir(string id)
     {
-        await _meta.WaitAsync(ct);
-        try
+        lock (_meta)
         {
             return _dirs.Values.SelectMany(d => d.Children).FirstOrDefault(n => n.Id == id);
         }
-        finally
-        {
-            _meta.Release();
-        }
     }
 
-    /// <summary>Forces the next listing of <paramref name="dir"/> to ask the server (a Refresh button).</summary>
-    public void Invalidate(Node dir) => Touch(dir.IsRoot ? null : dir.Id);
-
-    /// <summary>Marks a folder listing stale so the next lookup sees the server's view (other clients' changes).</summary>
-    private void Touch(string? dirId)
+    private void BeginChange(params string?[] dirIds)
     {
-        _meta.Wait();
-        try
+        lock (_meta)
         {
-            if (_dirs.TryGetValue(dirId ?? "", out var d)) _dirs[dirId ?? ""] = (d.Children, DateTime.MinValue);
-        }
-        finally
-        {
-            _meta.Release();
+            foreach (var d in dirIds) _busy[d ?? ""] = _busy.GetValueOrDefault(d ?? "") + 1;
         }
     }
 
-    private RenameStorageRequest NameFields(string name, byte[] key, string id) =>
-        new(DriveCrypto.NameHash(name, _searchKey), DriveCrypto.EncryptName(name, key, id), DriveCrypto.SearchTokens(name, _searchKey));
+    private void EndChange(params string?[] dirIds)
+    {
+        lock (_meta)
+        {
+            foreach (var d in dirIds)
+            {
+                var k = d ?? "";
+                if (_busy.GetValueOrDefault(k) <= 1) _busy.Remove(k);
+                else _busy[k]--;
+                MarkStale(k);
+            }
+        }
+    }
 
-    private static void ValidateName(string name)
+    /// <summary>Caller holds <see cref="_meta"/>.</summary>
+    private void MarkStale(string key)
+    {
+        _gen[key] = _gen.GetValueOrDefault(key) + 1;
+        if (_dirs.TryGetValue(key, out var d)) _dirs[key] = (d.Children, DateTime.MinValue);
+        // A request already out may predate the change: later lookups start a new one.
+        _fetches.Remove(key);
+    }
+
+    /// <summary>
+    /// Forces the next listing of <paramref name="dir"/> to ask the server (a Refresh button). Cheap and safe on the UI
+    /// thread: it only takes a short in-memory lock (never held across network calls) and never throws, even after lock.
+    /// </summary>
+    public void Invalidate(Node dir)
+    {
+        lock (_meta) MarkStale(dir.Id);
+    }
+
+    /// <summary>Name fields for the server. Under <see cref="_meta"/> so <see cref="Dispose"/> cannot zero the search key mid-use.</summary>
+    private RenameStorageRequest NameFields(string name, byte[] key, string id)
+    {
+        lock (_meta)
+        {
+            Alive();
+            return new(DriveCrypto.NameHash(name, _searchKey), DriveCrypto.EncryptName(name, key, id), DriveCrypto.SearchTokens(name, _searchKey));
+        }
+    }
+
+    private CreateStorageRequest NewItem(string id, string name, byte[] key, string mime, long? size, int? chunks, string? parentId, DateTimeOffset modified)
+    {
+        var nf = NameFields(name, key, id);
+        return new(id, DriveCrypto.SealFileKey(key, id, _keys.XPk), nf.NameHash, nf.EncryptedName, nf.SearchTokens, mime, size, chunks, parentId, modified);
+    }
+
+    /// <summary>
+    /// Refuses names that cannot be one path component: empty, "." or "..", containing a control character or any of
+    /// <c>\ / : * ? " &lt; &gt; |</c>, or longer than the drive allows. Names shown on the drive use full-width look-alikes
+    /// for those characters (see <see cref="WindowsName"/>), so they pass. Call this on a raw name before building a path from it.
+    /// </summary>
+    public static void ValidateName(string name)
     {
         if (name.Length == 0 || name is "." or "..") throw new FsException(NtStatus.ObjectNameInvalid, "bad name");
+        foreach (var c in name)
+            if (c < ' ' || c is '\\' or '/' or ':' or '*' or '?' or '"' or '<' or '>' or '|')
+                throw new FsException(NtStatus.ObjectNameInvalid, "bad character in name");
         try
         {
             if (Enc.Utf8(name).Length > DriveCrypto.NameMax) throw new FsException(NtStatus.ObjectNameInvalid, "name too long");
