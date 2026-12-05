@@ -2,6 +2,8 @@ import { chromium } from 'playwright';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
+import os from 'node:os';
+import qrcode from 'qrcode-generator';
 
 const APP = 'http://127.0.0.1:5173', NOWASM = 'http://127.0.0.1:5176', HOOK = 'http://127.0.0.1:5178';
 const SHOTS = process.env.SEYF_SHOTS ?? fileURLToPath(new URL('./shots/', import.meta.url)); fs.mkdirSync(SHOTS, { recursive: true });
@@ -115,7 +117,26 @@ async function sendFile(page, { name, mime, buffer, label, override, shotName, o
   return { id, vtext, rules, trust };
 }
 
-const browser = await chromium.launch(process.env.SEYF_BROWSER_CHANNEL ? { channel: process.env.SEYF_BROWSER_CHANNEL } : {});
+/* Fake camera (#30): Chromium plays this Y4M file as the webcam; each getUserMedia call re-reads it. */
+const CAM = `${os.tmpdir()}/seyf-e2e-cam.y4m`;
+function writeCam(text) {
+  const m = text ? qrcode(0, 'M') : null;
+  if (m) { m.addData(text, 'Byte'); m.make(); }
+  const n = m ? m.getModuleCount() + 8 : 1, scale = 8, W = 480, H = 480, off = Math.floor((W - n * scale) / 2);
+  const y = Buffer.alloc(W * H, 235);
+  if (m) for (let r = 0; r < n - 8; r++) for (let c = 0; c < n - 8; c++) if (m.isDark(r, c))
+    for (let dy = 0; dy < scale; dy++) y.fill(16, (off + (r + 4) * scale + dy) * W + off + (c + 4) * scale, (off + (r + 4) * scale + dy) * W + off + (c + 5) * scale);
+  fs.writeFileSync(CAM, Buffer.concat([Buffer.from(`YUV4MPEG2 W${W} H${H} F10:1 Ip A1:1 C420jpeg
+FRAME
+`), y, Buffer.alloc(W * H / 2, 128)]));
+}
+writeCam(null);
+const fpPayload = (user, fpText) => `SEYF-FP:1:${user.sub}:${fpText.replace(/\s+/g, '')}`;
+
+const browser = await chromium.launch({
+  ...(process.env.SEYF_BROWSER_CHANNEL ? { channel: process.env.SEYF_BROWSER_CHANNEL } : {}),
+  args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-video-capture=${CAM}`],
+});
 try {
   /* 0. Negative control: same app, CSP without 'wasm-unsafe-eval' → libsodium must fail to start */
   {
@@ -241,7 +262,7 @@ try {
 
   /* 5. Rauf: inbox, open text, download */
   await R.page.goto(APP + '/');
-  await R.page.getByRole('tab', { name: /Ready to open\s*3/ }).waitFor();
+  await R.page.getByRole('tab', { name: /Ready to open\s*\(3\)/ }).waitFor();
   await shot(R.page, 'rauf-01-inbox');
   await R.page.goto(`${APP}/t/${s1.id}`);
   await R.page.getByRole('button', { name: 'Open securely' }).waitFor();
@@ -424,6 +445,33 @@ try {
   await L.page.goto(APP + '/contacts');
   await L.page.getByText('Your fingerprint').waitFor();
   await shot(L.page, 'leyla-09-contacts');
+
+  /* 9b. Fingerprint QR (#30): show one's own as a QR; scan the other's with the (fake) camera */
+  {
+    const ownFp = async (page) => (await page.locator('.fp.lg').first().getAttribute('aria-label')).replace(/^Fingerprint /, '');
+    const leylaFp = await ownFp(L.page);
+    // Rauf's own screen would show the same groups that Leyla has pinned for him.
+    const raufFp = (await L.page.locator('tr', { hasText: 'rauf@seyf.local' }).locator('.fp').first().getAttribute('aria-label')).replace(/^Fingerprint /, '');
+    await L.page.locator('tr', { hasText: 'rauf@seyf.local' }).getByRole('button', { name: 'Verify' }).click();
+    await L.page.getByRole('button', { name: 'Show as QR code' }).click();
+    const qr = L.page.getByRole('img', { name: 'Your fingerprint as a QR code' });
+    await qr.waitFor();
+    ok('verify dialog shows your fingerprint as an SVG QR code', (await qr.evaluate((e) => e.tagName.toLowerCase())) === 'svg');
+    await shot(L.page, 'leyla-09b-verify-qr');
+    // A QR of another account (Leyla's own) must not pass for Rauf.
+    writeCam(fpPayload(LEYLA, leylaFp));
+    await L.page.getByRole('button', { name: 'Scan their QR code' }).click();
+    await L.page.getByText(/belongs to another account/).waitFor({ timeout: 20000 });
+    ok("scanning another account's QR is refused; Mark verified stays off", !(await L.page.getByRole('button', { name: 'Mark verified' }).isEnabled()));
+    await shot(L.page, 'leyla-09c-verify-qr-wrong-account');
+    writeCam(fpPayload(RAUF, raufFp));
+    await L.page.getByRole('button', { name: 'Scan their QR code' }).click();
+    await L.page.getByText('Every group matches the key pinned on this device.').waitFor({ timeout: 20000 });
+    await shot(L.page, 'leyla-09d-verify-qr-match');
+    await L.page.getByRole('button', { name: 'Mark verified' }).click();
+    await L.page.locator('tr', { hasText: 'rauf@seyf.local' }).getByText('Verified').waitFor();
+    ok("scanning Rauf's QR fills every group green and marks him verified", true);
+  }
   await L.page.goto(APP + '/audit');
   await L.page.getByRole('button', { name: 'Verify chain' }).click();
   await L.page.getByText(/Chain verified/).waitFor();
@@ -546,7 +594,7 @@ try {
     await L.page.goto(APP + '/');
     const inboxRow = L.page.locator('a, .row, li', { hasText: 'supplier@external.test' }).first();
     await inboxRow.waitFor();
-    ok('request: the upload is in Leyla\'s inbox as external', (await L.page.getByText('External · through your file request').count()) >= 1);
+    ok('request: the upload is in Leyla\'s inbox as external', (await L.page.getByText(/external, through your file request/).count()) >= 1);
     const tid = JSON.parse(await (await fetch(`${HOOK}/log`)).text()).map((l) => /^POST \/request\/[^/]+\/uploads\/([^/]+)\/complete$/.exec(l)?.[1]).filter(Boolean).pop();
     await L.page.goto(`${APP}/t/${tid}`);
     await L.page.getByRole('button', { name: 'Open securely' }).click();
@@ -561,7 +609,7 @@ try {
 
   /* 10. Audit anchor: reload matches, then the server rewrites history → loud banner */
   await L.page.goto(APP + '/');
-  await L.page.getByText(/Audit log unchanged since #\d+/).waitFor();
+  await L.page.getByText(/Audit anchor #\d+ matches/).waitFor();
   ok('audit anchor remembered and matched on reload', true);
   await fetch(`${HOOK}/rewrite-audit`);
   await L.page.goto(APP + '/');
@@ -574,11 +622,10 @@ try {
   await shot(L.page, 'leyla-11b-anchor-rewritten');
   ok('rebuilt history no longer matches the external anchor', true);
 
-  /* 11. Light theme */
-  await L.page.getByRole('button', { name: 'Light theme' }).click();
+  /* 11. Sent page in the (dark-only) Vision UI */
   await L.page.goto(APP + '/sent');
   await L.page.getByRole('heading', { name: 'Sent', exact: true }).waitFor();
-  await shot(L.page, 'leyla-12-light-sent');
+  await shot(L.page, 'leyla-12-sent');
 } catch (e) {
   ok('script error', false, String(e).slice(0, 400));
 } finally {

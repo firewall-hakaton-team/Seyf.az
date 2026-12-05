@@ -2681,6 +2681,22 @@ body {
   margin: 0;
 }
 
+/* fingerprint QR (#30) */
+.qr-box {
+  align-items: flex-start;
+}
+.qr {
+  display: block;
+  border-radius: 6px;
+}
+.qr-scanner .qr-video {
+  width: 100%;
+  max-height: 260px;
+  background: #000;
+  border-radius: 6px;
+  object-fit: cover;
+}
+
 /* Guardian recovery (#38) */
 .guardian-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
 .guardian-pick { display: grid; gap: 6px; }
