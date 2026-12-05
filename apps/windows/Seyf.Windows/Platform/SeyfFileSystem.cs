@@ -28,7 +28,7 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
     private readonly ConcurrentDictionary<FileHandle, byte> _open = new();
 
     /// <summary>Uploads every file still being written (before lock or unmount). False if any upload failed.</summary>
-    public bool FlushAll()
+    public bool FlushAll(CancellationToken ct)
     {
         var ok = true;
         foreach (var h in _open.Keys)
@@ -36,11 +36,21 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
             if (!h.Node.Dirty) continue;
             try
             {
-                Run(volume.FlushAsync(h));
+                Run(volume.FlushAsync(h, ct));
             }
             catch (FsException e)
             {
                 report($"saving a file failed: {e.Reason}");
+                ok = false;
+            }
+            catch (OperationCanceledException)
+            {
+                report("saving a file took too long");
+                ok = false;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                report($"saving a file failed: {e.GetType().Name}"); // content-free: never a message that could hold a name
                 ok = false;
             }
         }

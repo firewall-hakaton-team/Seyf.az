@@ -88,8 +88,9 @@ Also:
 - **Lock** (the lock button, the tray, after 15 minutes idle, or when Windows locks). A running upload or download
   counts as activity; locking cancels transfers and waits for them to stop before keys are wiped. If a file on the
   drive can't be saved, the idle lock retries and says so, then locks anyway after 15 more minutes; a Windows lock
-  always locks at once. Lock saves open files, unmounts and wipes every
-  key and plaintext byte from memory. **Unlock** reads the keys from DPAPI again. Lock protects memory and the
+  always locks at once (it waits at most 10 s for transfers and 20 s for drive saves, then wipes whatever failed). A
+  lock that is refused changes nothing. Lock saves open files, unmounts and wipes every key and plaintext byte from
+  memory. **Unlock** reads the keys from DPAPI again. Lock protects memory and the
   mounted drive. It does not protect against malware already running as you, which could also call DPAPI. That is
   the same limit the browser has.
 - **No logs.** Seyf writes no log file. Errors appear in the window without content. Seyf excludes
@@ -179,7 +180,7 @@ refresh token, deletes it from Credential Manager and overwrites and deletes `ke
 | What | Where | How |
 |---|---|---|
 | Crypto known-answer tests (sealed key, names, 4 MiB, empty and multi-chunk, wrong key, flipped byte, key export) | `apps/windows/Seyf.Core.Tests/CryptoKatTests.cs`, vectors from `tools/windows-e2e/gen-kats.mjs` | `dotnet test apps/windows/Seyf.Core.Tests` (Linux or Windows) |
-| Lock waits for transfers, forced lock cancels them before wiping, expired sign-in keeps the keys, sign-out forgets them | `apps/windows/Seyf.Windows.Tests/SessionTests.cs` | `dotnet test apps/windows/Seyf.Windows.Tests` (Linux or Windows) |
+| Lock waits for transfers, forced lock cancels them and wipes even when the drive fails, a refused lock changes nothing, expired sign-in keeps the keys, sign-out forgets them | `apps/windows/Seyf.Windows.Tests/SessionTests.cs` | `dotnet test apps/windows/Seyf.Windows.Tests` (Linux or Windows) |
 | Volume logic against an in-memory server with the real API rules | `VolumeTests.cs`, `Seyf.Core/Api/InMemoryStorageApi.cs` | same |
 | Every screen of the app, headless, in demo mode | `apps/windows/Seyf.Screenshots` | `dotnet run --project apps/windows/Seyf.Screenshots -- <dir>` |
 | Sign-in (PKCE, loopback state) and key vault (pin, wrong user, tampered record) | `AuthTests.cs` | same |

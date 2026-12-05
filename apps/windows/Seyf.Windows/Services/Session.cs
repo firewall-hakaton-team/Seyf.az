@@ -146,22 +146,53 @@ internal sealed class Session(AppConfig cfg, IPlatform platform, IBackend backen
     /// <summary>Saves files still being written, then removes the drive letter. False (still mounted) if a save failed.</summary>
     public Task<bool> UnmountAsync(bool force) => Task.Run(() =>
     {
+        IDriveMount? m;
+        lock (_gate) m = _mount;
+        if (m is null) return true;
+        if (!Flush(m, force) && !force) return false;
         lock (_gate)
         {
-            if (!UnmountLocked(force)) return false;
+            if (!ReferenceEquals(_mount, m)) return true; // unmounted meanwhile
+            RemoveMountLocked();
         }
         Changed?.Invoke();
         return true;
     });
 
-    private bool UnmountLocked(bool force)
+    /// <summary>
+    /// Uploads drive files still being written, outside <see cref="_gate"/> so transfers never wait on the network. A
+    /// forced flush gets a short deadline: a lock must not keep keys in memory for minutes.
+    /// </summary>
+    private bool Flush(IDriveMount m, bool force)
     {
-        if (_mount is null) return true;
-        if (!_mount.FlushAll() && !force) return false;
-        _mount.Dispose();
-        _mount = null;
-        MountedAs = null;
-        return true;
+        using var cts = new CancellationTokenSource(force ? TimeSpan.FromSeconds(20) : TimeSpan.FromMinutes(2));
+        try
+        {
+            return m.FlushAll(cts.Token);
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            DriveError?.Invoke("saving drive files failed");
+            return false;
+        }
+    }
+
+    private void RemoveMountLocked()
+    {
+        if (_mount is null) return;
+        try
+        {
+            _mount.Dispose();
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            DriveError?.Invoke("removing the drive failed");
+        }
+        finally
+        {
+            _mount = null;
+            MountedAs = null;
+        }
     }
 
     /// <summary>
@@ -202,26 +233,44 @@ internal sealed class Session(AppConfig cfg, IPlatform platform, IBackend backen
 
     /// <summary>
     /// Unmount, then wipe every key and plaintext byte. Without force it refuses (false) while a transfer runs or a file
-    /// on the drive can't be saved. With force it cancels transfers, waits briefly for them to stop, and wipes anyway.
+    /// on the drive can't be saved, and changes nothing. With force it cancels transfers, waits briefly for them to stop,
+    /// and always wipes, whatever fails on the way.
     /// </summary>
     public Task<bool> LockAsync(bool force) => Task.Run(() =>
     {
+        IDriveMount? m;
         lock (_gate)
         {
             if (Volume is null && _mount is null) return true;
             if (_transfers > 0 && !force) return false;
-            _work.Cancel();
-            var until = Environment.TickCount64 + 10_000;
-            while (_transfers > 0 && Environment.TickCount64 < until) Monitor.Wait(_gate, 250);
-            if (!UnmountLocked(force)) return false;
+            if (force)
+            {
+                _work.Cancel();
+                var until = Environment.TickCount64 + 10_000;
+                while (_transfers > 0 && Environment.TickCount64 < until) Monitor.Wait(_gate, 250);
+            }
+            m = _mount;
+        }
+        if (m is not null && !Flush(m, force) && !force) return false;
+        lock (_gate)
+        {
+            if (_transfers > 0 && !force) return false; // one started while the drive was saving
             try
             {
-                Volume?.Dispose();
+                _work.Cancel();
+                RemoveMountLocked();
             }
             finally
             {
-                _keys?.Dispose();
-                (Volume, _keys) = (null, null);
+                try
+                {
+                    Volume?.Dispose();
+                }
+                finally
+                {
+                    _keys?.Dispose();
+                    (Volume, _keys) = (null, null);
+                }
             }
         }
         Changed?.Invoke();
@@ -231,9 +280,15 @@ internal sealed class Session(AppConfig cfg, IPlatform platform, IBackend backen
     /// <summary>The sign-in expired or was revoked: lock, forget who is signed in, keep this PC's stored keys.</summary>
     public async Task SignInExpiredAsync()
     {
-        await LockAsync(force: true);
-        Me = null;
-        Changed?.Invoke();
+        try
+        {
+            await LockAsync(force: true);
+        }
+        finally
+        {
+            Me = null;
+            Changed?.Invoke();
+        }
     }
 
     public async Task SignOutAsync(CancellationToken ct)

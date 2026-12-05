@@ -64,7 +64,9 @@ public partial class App : Application
         if (e.CloseReason is WindowCloseReason.OSShutdown or WindowCloseReason.ApplicationShutdown)
         {
             _exiting = true;
-            s.LockAsync(force: true).Wait(TimeSpan.FromSeconds(10));
+            // Transfers end on worker threads and the drive flush has its own 20 s deadline, so this blocking wait completes
+            // (cancel, wait up to 10 s, flush up to 20 s, wipe) unless Windows ends the process first.
+            s.LockAsync(force: true).Wait(TimeSpan.FromSeconds(35));
             return;
         }
         e.Cancel = true;
@@ -164,8 +166,11 @@ public partial class App : Application
     private void StartIdleLock(Session s)
     {
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        var busy = false;
         timer.Tick += async (_, _) =>
         {
+            if (busy) return; // the previous lock is still saving drive files
+            busy = true;
             try
             {
                 var limit = TimeSpan.FromMinutes(s.Config.IdleLockMinutes);
@@ -187,6 +192,10 @@ public partial class App : Application
             catch (Exception)
             {
                 // the next tick tries again
+            }
+            finally
+            {
+                busy = false;
             }
         };
         timer.Start();

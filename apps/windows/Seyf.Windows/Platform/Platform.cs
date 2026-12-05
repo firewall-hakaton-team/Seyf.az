@@ -11,7 +11,7 @@ namespace Seyf.Windows.Platform;
 internal interface IDriveMount : IDisposable
 {
     /// <summary>Uploads every file still being written. False if any upload failed.</summary>
-    bool FlushAll();
+    bool FlushAll(CancellationToken ct);
 }
 
 /// <summary>What differs between Windows (DPAPI, Credential Manager, WinFsp) and the offline demo on other systems.</summary>
@@ -85,7 +85,7 @@ internal sealed class WindowsPlatform : IPlatform
 
     private sealed class WinFspMount(FileSystemHost host, SeyfFileSystem fs) : IDriveMount
     {
-        public bool FlushAll() => fs.FlushAll();
+        public bool FlushAll(CancellationToken ct) => fs.FlushAll(ct);
 
         public void Dispose()
         {

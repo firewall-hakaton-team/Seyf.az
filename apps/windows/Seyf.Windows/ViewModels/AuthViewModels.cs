@@ -133,6 +133,8 @@ public sealed partial class SetupViewModel(ShellViewModel shell) : ViewModelBase
         }
     }
 
+    private int _wipes;
+
     [RelayCommand]
     private async Task Continue()
     {
@@ -148,12 +150,20 @@ public sealed partial class SetupViewModel(ShellViewModel shell) : ViewModelBase
             return;
         }
         IsBusy = true;
+        var wipes = _wipes;
         try
         {
-            _pending = Tab == 0
+            var keys = Tab == 0
                 ? await shell.Session.KeysFromRecoveryCodeAsync(RecoveryCode, CancellationToken.None)
                 : await shell.Session.KeysFromFileAsync(_keyFileJson!, Passphrase, CancellationToken.None);
-            Fingerprint = Session.Fingerprint(_pending);
+            if (wipes != _wipes || shell.Session.State != SessionState.NeedsKeys)
+            {
+                keys.Dispose(); // signed out, Windows locked or setup left while the keys were being decrypted
+                return;
+            }
+            _pending?.Dispose();
+            _pending = keys;
+            Fingerprint = Session.Fingerprint(keys);
             IsConfirming = true;
         }
         catch (Exception e)
@@ -194,6 +204,7 @@ public sealed partial class SetupViewModel(ShellViewModel shell) : ViewModelBase
     /// <summary>Drops keys that were decrypted but not confirmed (leaving setup, Windows lock, idle).</summary>
     internal void Wipe()
     {
+        _wipes++;
         _pending?.Dispose();
         _pending = null;
         _keyFileJson = null;
@@ -207,6 +218,7 @@ public sealed partial class SetupViewModel(ShellViewModel shell) : ViewModelBase
     {
         _pending?.Dispose();
         _pending = null;
+        RecoveryCode = "";
         IsConfirming = false;
         Error = "Keys not saved. If the fingerprints differ, someone may be interfering: stop and ask your administrator.";
     }

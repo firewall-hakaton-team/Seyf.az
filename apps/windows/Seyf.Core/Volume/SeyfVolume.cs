@@ -28,7 +28,7 @@ public static class NtStatus
 }
 
 /// <summary>A refusal with a Windows status. <see cref="Reason"/> is for the tray's error list: never a name, key or content.</summary>
-public sealed class FsException(int status, string reason) : Exception(reason)
+public sealed class FsException(int status, string reason, Exception? inner = null) : Exception(reason, inner)
 {
     public int Status { get; } = status;
     public string Reason { get; } = reason;
@@ -1108,7 +1108,8 @@ public sealed class SeyfVolume : IDisposable
     {
         0 => new FsException(NtStatus.NetworkUnreachable, "server unreachable"),
         400 => new FsException(NtStatus.InvalidParameter, $"refused ({e.Code})"),
-        401 or 403 => new FsException(NtStatus.AccessDenied, "not signed in"),
+        401 => new FsException(NtStatus.AccessDenied, "not signed in", e), // the inner 401 lets the app send the user to sign in
+        403 => new FsException(NtStatus.AccessDenied, "not allowed"),
         404 or 410 => new FsException(NtStatus.ObjectNameNotFound, "not found"),
         409 => new FsException(NtStatus.ObjectNameCollision, "name collision"),
         413 or 422 => new FsException(NtStatus.DiskFull, "quota full"),

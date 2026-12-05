@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using Seyf.Windows.ViewModels;
 
 namespace Seyf.Windows.Views;
@@ -13,7 +14,9 @@ public partial class DriveView : UserControl
         var files = this.FindControl<ListBox>("Files")!;
         files.DoubleTapped += (_, e) =>
         {
-            if (e.Source is Control { DataContext: FileItem item } && DataContext is DriveViewModel vm) _ = vm.OpenCommand.ExecuteAsync(item);
+            // Double-clicking a row's own buttons (delete, rename, download) is not "open".
+            if (e.Source is Control c && c.FindAncestorOfType<Button>(includeSelf: true) is not null) return;
+            if (e.Source is Control { DataContext: FileItem item } && DataContext is DriveViewModel vm && !DialogOpen) Run(vm.OpenCommand, item);
         };
         files.KeyDown += OnFilesKey;
         KeyDown += OnViewKey;

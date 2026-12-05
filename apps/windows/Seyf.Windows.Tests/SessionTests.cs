@@ -1,3 +1,4 @@
+using Seyf.Core.Auth;
 using Seyf.Core.Crypto;
 using Seyf.Core.Volume;
 using Seyf.Windows.Platform;
@@ -13,13 +14,14 @@ public sealed class SessionTests : IAsyncLifetime
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "seyf-test-" + Guid.NewGuid().ToString("N")[..8]);
     private DemoBackend _backend = null!;
     private Session _s = null!;
+    private readonly FakePlatform _platform = new();
 
     public async Task InitializeAsync()
     {
         Sodium.Init();
         _backend = new DemoBackend();
         await _backend.SeedAsync();
-        _s = new Session(new AppConfig(), new DemoPlatform(), _backend, Path.Combine(_dir, "keys.bin"));
+        _s = new Session(new AppConfig(), _platform, _backend, Path.Combine(_dir, "keys.bin"));
     }
 
     public Task DisposeAsync()
@@ -142,6 +144,78 @@ public sealed class SessionTests : IAsyncLifetime
         await _s.SignInAsync(_ => { }, default);
         await Assert.ThrowsAnyAsync<Exception>(() => _s.KeysFromRecoveryCodeAsync("AAAA-BBBB-CCCC-DDDD", default));
         Assert.Equal(SessionState.NeedsKeys, _s.State);
+    }
+    [Fact]
+    public async Task A_refused_lock_changes_nothing()
+    {
+        await UnlockFirstTimeAsync();
+        _platform.Drive.Saves = false; // a drive file can't be saved (offline)
+        await _s.MountAsync();
+        Assert.False(await _s.LockAsync(force: false));
+        Assert.Equal(SessionState.Unlocked, _s.State);
+        Assert.True(_s.IsMounted);
+        using var t = _s.BeginTransfer(default);
+        Assert.False(t.Token.IsCancellationRequested); // later transfers still run
+    }
+
+    [Fact]
+    public async Task Forced_lock_wipes_even_when_the_drive_throws()
+    {
+        await UnlockFirstTimeAsync();
+        await _s.MountAsync();
+        _platform.Drive.Throw = true; // token refresh fails, unmount fails
+        var v = _s.Volume!;
+        Assert.True(await _s.LockAsync(force: true));
+        Assert.Equal(SessionState.Locked, _s.State);
+        Assert.False(_s.IsMounted);
+        await Assert.ThrowsAsync<ObjectDisposedException>(() => v.ChildrenAsync(v.Root));
+    }
+
+    [Fact]
+    public async Task Transfers_can_start_and_end_while_the_drive_is_saving()
+    {
+        await UnlockFirstTimeAsync();
+        await _s.MountAsync();
+        var release = new ManualResetEventSlim();
+        _platform.Drive.OnFlush = () => release.Wait(TimeSpan.FromSeconds(5));
+        var locking = _s.LockAsync(force: false);
+        await Task.Delay(100);
+        var started = Task.Run(() => { using var t = _s.BeginTransfer(default); }); // must not wait for the flush
+        Assert.Same(started, await Task.WhenAny(started, Task.Delay(TimeSpan.FromSeconds(2))));
+        release.Set();
+        Assert.True(await locking);
+    }
+}
+
+/// <summary>Demo platform with a drive whose saves can fail, throw or stall.</summary>
+internal sealed class FakePlatform : IPlatform
+{
+    private readonly DemoPlatform _demo = new();
+    public FakeDrive Drive { get; } = new();
+    public IProtector Protector => _demo.Protector;
+    public ISecretStore Secrets => _demo.Secrets;
+    public string? MountUnavailableReason => null;
+    public IDriveMount Mount(SeyfVolume volume, string driveLetter, Action touch, Action<string> report) => Drive;
+    public IReadOnlyList<string> FreeDriveLetters() => ["S:"];
+    public bool Open(string pathOrUrl) => false;
+
+    internal sealed class FakeDrive : IDriveMount
+    {
+        public bool Saves { get; set; } = true;
+        public bool Throw { get; set; }
+        public Action? OnFlush { get; set; }
+
+        public bool FlushAll(CancellationToken ct)
+        {
+            OnFlush?.Invoke();
+            if (Throw) throw new UnauthorizedAccessException("sign-in expired");
+            return Saves;
+        }
+
+        public void Dispose()
+        {
+            if (Throw) throw new InvalidOperationException("unmount failed");
+        }
     }
 }
 

@@ -98,6 +98,8 @@ public sealed partial class DriveViewModel : ViewModelBase
     private int _loadGen;
     private bool _attached;
     private Task _uploads = Task.CompletedTask;
+    /// <summary>The folder whose listing is in <see cref="_all"/>.</summary>
+    private List<Node> _loadedPath = [];
 
     [ObservableProperty] private string _filter = "";
     [ObservableProperty] private bool _isLoading;
@@ -261,10 +263,15 @@ public sealed partial class DriveViewModel : ViewModelBase
         });
         if (gen != _loadGen) return; // a newer navigation won; drop this result
         IsLoading = false;
+        if (fresh is null && !_path.SequenceEqual(_loadedPath))
+        {
+            _path.Clear(); // the new folder didn't open: stay in the one on screen
+            _path.AddRange(_loadedPath);
+        }
         if (fresh is not null)
         {
             _all = fresh;
-            _reserved.Clear();
+            _loadedPath = [.. _path];
         }
         Crumbs.Clear();
         Crumbs.Add(new Crumb { Name = "My files", Depth = 0 });
@@ -390,7 +397,7 @@ public sealed partial class DriveViewModel : ViewModelBase
         if (_shell.Storage is null) return;
         var files = await _shell.Storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Upload to Seyf", AllowMultiple = true });
         var paths = files.Select(f => f.TryGetLocalPath()).OfType<string>().ToList();
-        if (paths.Count > 0) await UploadPaths(paths);
+        if (paths.Count > 0) _ = UploadPaths(paths); // queued: the button is free again for the next batch
     }
 
     /// <summary>Upload local files (picker or drag-and-drop) into the open folder, one after another, each in the Transfers card.</summary>
@@ -404,10 +411,11 @@ public sealed partial class DriveViewModel : ViewModelBase
         foreach (var p in files)
         {
             var name = UniqueName(Path.GetFileName(p));
-            _reserved.Add(name);
+            var target = (folder == "\\" ? "" : folder) + "\\" + name;
+            _reserved.Add(target);
             var t = new TransferItem { Name = name, IsUpload = true };
             Transfers.Insert(0, t);
-            jobs.Add((t, p, (folder == "\\" ? "" : folder) + "\\" + name));
+            jobs.Add((t, p, target));
         }
         return _uploads = RunQueued(_uploads, jobs, folder);
     }
@@ -418,7 +426,14 @@ public sealed partial class DriveViewModel : ViewModelBase
         var done = 0;
         foreach (var (t, local, target) in jobs)
         {
-            if (await RunTransfer(t, lease => UploadOne(lease, t, local, target))) done++;
+            try
+            {
+                if (await RunTransfer(t, lease => UploadOne(lease, t, local, target))) done++;
+            }
+            finally
+            {
+                _reserved.Remove(target); // listed by now, or never created
+            }
         }
         if (done > 0) _shell.Notify(done == 1 ? $"Uploaded “{jobs.First(j => j.Item.IsDone).Item.Name}”." : $"Uploaded {done} files.");
         if (CurrentPath == folder) await Load();
@@ -436,8 +451,12 @@ public sealed partial class DriveViewModel : ViewModelBase
         }
         try
         {
-            using var lease = S.BeginTransfer(t.Cts.Token);
-            await Task.Run(() => work(lease));
+            // The lease lives on the worker: a forced lock waiting for it never depends on the UI thread.
+            await Task.Run(async () =>
+            {
+                using var lease = S.BeginTransfer(t.Cts.Token);
+                await work(lease);
+            });
             t.State = t.IsUpload ? "Uploaded" : "Saved";
             t.Progress = 1;
             return true;
@@ -493,7 +512,7 @@ public sealed partial class DriveViewModel : ViewModelBase
             }
             ct.ThrowIfCancellationRequested();
             Report(t, "Uploading", -1, FormatSize(len));
-            await v.CloseAsync(h); // encrypt + upload
+            await v.CloseAsync(h, ct); // encrypt + upload
         }
         catch
         {
@@ -553,32 +572,35 @@ public sealed partial class DriveViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Decrypts chunk by chunk into "name.partial" next to the target, then renames it. On any failure (tampering, lock,
+    /// Decrypts chunk by chunk into a hidden temporary file next to the target, then renames it. On any failure (tampering, lock,
     /// cancel) the partial file is deleted first, so no half-decrypted copy stays on disk and an existing file is untouched.
     /// </summary>
     private async Task DownloadOne(Session.Transfer lease, TransferItem t, Node node, string path)
     {
         var v = lease.Volume;
         var ct = lease.Token;
-        var partial = path + ".partial";
+        // A fresh hidden name, never an existing file of the user's (CreateNew).
+        var partial = Path.Combine(Path.GetDirectoryName(path)!, $".{Guid.NewGuid():N}.seyf-partial");
+        var size = node.Size;
         var h = v.Open(node);
         var buf = new byte[1024 * 1024];
         var ok = false;
         try
         {
-            await using (var fs = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1))
+            await using (var fs = new FileStream(partial, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1))
             {
                 long at = 0;
-                while (at < node.Size)
+                while (at < size)
                 {
                     ct.ThrowIfCancellationRequested();
-                    var n = await v.ReadAsync(h, at, buf.AsMemory(0, (int)Math.Min(buf.Length, node.Size - at)));
+                    var n = await v.ReadAsync(h, at, buf.AsMemory(0, (int)Math.Min(buf.Length, size - at)));
                     if (n <= 0) break;
                     await fs.WriteAsync(buf.AsMemory(0, n), ct);
                     at += n;
                     S.Touch();
-                    Report(t, "Downloading", node.Size == 0 ? 1 : (double)at / node.Size, $"{FormatSize(at)} of {FormatSize(node.Size)}");
+                    Report(t, "Downloading", size == 0 ? 1 : (double)at / size, $"{FormatSize(at)} of {FormatSize(size)}");
                 }
+                if (at != size) throw new FsException(NtStatus.DataError, "the file ended early"); // never save a truncated copy as complete
             }
             File.Move(partial, path, overwrite: true);
             ok = true;
@@ -724,7 +746,7 @@ public sealed partial class DriveViewModel : ViewModelBase
 
     private string UniqueName(string name)
     {
-        bool Taken(string n) => _reserved.Contains(n) || _all.Any(i => string.Equals(i.Name, n, StringComparison.OrdinalIgnoreCase));
+        bool Taken(string n) => _reserved.Contains(PathOf(n)) || _all.Any(i => string.Equals(i.Name, n, StringComparison.OrdinalIgnoreCase));
         if (!Taken(name)) return name;
         var stem = Path.GetFileNameWithoutExtension(name);
         var ext = Path.GetExtension(name);

@@ -76,9 +76,18 @@ public sealed partial class ShellViewModel : ViewModelBase
         Route();
     }
 
+    private SessionState? _routed;
+
     internal void Route()
     {
         var state = Session.State; // read once: a lock on another thread must not split this decision
+        if (state != _routed)
+        {
+            // A question asked on the previous screen (delete, rename, lock anyway) must not outlive it: answering it
+            // later would act on rows and a volume that are gone.
+            Dialog?.Dismiss();
+            _routed = state;
+        }
         Page = state switch
         {
             SessionState.SignedOut => _signIn ??= new SignInViewModel(this),
@@ -170,7 +179,8 @@ public sealed partial class ShellViewModel : ViewModelBase
     }
 
     private bool IsExpiredSignIn(Exception e) =>
-        Session.Me is not null && !Session.Backend.IsDemo && e is UnauthorizedAccessException or SeyfApiException { Status: 401 };
+        Session.Me is not null && !Session.Backend.IsDemo
+        && e is UnauthorizedAccessException or SeyfApiException { Status: 401 } or FsException { InnerException: SeyfApiException { Status: 401 } };
 
     public void OpenWebApp()
     {
