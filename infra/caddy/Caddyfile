@@ -92,6 +92,10 @@
 
 	@assets path /assets/*
 	header @assets Cache-Control "public, max-age=31536000, immutable"
+	# The page itself must be re-checked on every load (it names the current asset files), so an
+	# installed app or an old tab picks up a deploy. /api sets its own no-store.
+	@shell not path /assets/* /api/*
+	header @shell Cache-Control "no-cache"
 
 	handle /api/* {
 		# Addition: deferred, so an upstream Cache-Control can never win
@@ -201,6 +205,8 @@
 	header @wasm Content-Type "application/wasm"
 	@assets path /assets/*
 	header @assets Cache-Control "public, max-age=31536000, immutable"
+	@shell not path /assets/*
+	header @shell Cache-Control "no-cache"
 
 	root * /srv/viewer
 	file_server
