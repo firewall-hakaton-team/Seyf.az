@@ -52,7 +52,6 @@ export function Shell({ children }: { children: ReactNode }) {
           <BrandMark className="brand-mark" />
           <span>
             <div className="brand-name">Seyf</div>
-            <div className="brand-sub">server görmür</div>
           </span>
         </Link>
 

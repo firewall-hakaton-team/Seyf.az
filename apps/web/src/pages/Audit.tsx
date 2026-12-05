@@ -1,21 +1,86 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { AuditEvent, AuditVerifyResponse, WatermarkLookupResponse } from '@seyf/contracts';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import type { AuditEvent, AuditListResponse, AuditVerifyResponse, Label, OverrideReason, Verdict, WatermarkLookupResponse } from '@seyf/contracts';
 import { IconRefresh } from '../components/Icons';
-import { Badge, Banner, Button, Loading, PageHead, type Tone } from '../components/ui';
+import { Banner, Button, Loading, PageHead } from '../components/ui';
 import { api, ApiError } from '../lib/api';
-import { formatDateTime, shortId } from '../lib/format';
+import { formatBytes, formatDateTime, shortId } from '../lib/format';
+import { LABEL_INFO, OVERRIDE_INFO, VERDICT_INFO } from '../lib/labels';
 
 const PAGE = 50;
 
-function actionTone(a: AuditEvent['action']): Tone {
-  if (a === 'DECRYPT_FAILED' || a === 'OPEN_DENIED' || a === 'KEY_RESET' || a === 'KEY_CHANGED') return 'danger';
-  if (a === 'POLICY_OVERRIDE' || a === 'UNVERIFIED_RECIPIENT_OVERRIDE' || a === 'RECIPIENT_REVOKED' || a === 'WATERMARK_LOOKUP') return 'warn';
-  if (a === 'OPEN_GRANTED' || a === 'TRANSFER_COMPLETED' || a === 'AUDIT_VERIFIED') return 'accent';
-  return 'neutral';
+type People = AuditListResponse['people'];
+
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+const num = (v: unknown) => (typeof v === 'number' ? v : 0);
+const has = (v: unknown) => typeof v === 'number' && v > 0;
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const humanize = (v: string) => v.toLowerCase().replace(/_/g, ' ');
+
+function Tx({ id }: { id: unknown }) {
+  return <code title={str(id)}>{shortId(str(id))}</code>;
+}
+
+/** One audit event as a sentence. Ids stay visible but short; names come from the directory. */
+function describe(e: AuditEvent, who: (id: unknown) => string): { text: ReactNode; tone?: 'danger' | 'warn' } {
+  const d = e.detail;
+  switch (e.action) {
+    case 'KEY_REGISTERED':
+      return { text: 'Set up encryption keys' };
+    case 'KEY_CHANGED':
+      return { text: 'Replaced encryption keys', tone: 'warn' };
+    case 'KEY_RESET':
+      return { text: <>Reset the keys of {who(d.userId)}</>, tone: 'warn' };
+    case 'RECOVERY_USED':
+      return { text: 'Restored keys with the recovery code' };
+    case 'TRANSFER_CREATED':
+      return {
+        text: (
+          <>
+            Started transfer <Tx id={d.transferId} />: {LABEL_INFO[d.label as Label]?.title ?? str(d.label)},{' '}
+            {has(d.recipients) ? `${plural(num(d.recipients), 'recipient')}, ` : ''}
+            {(VERDICT_INFO[d.verdict as Verdict]?.title ?? str(d.verdict)).toLowerCase()}
+          </>
+        ),
+      };
+    case 'TRANSFER_COMPLETED':
+      return { text: <>Uploaded transfer <Tx id={d.transferId} />{has(d.ctLen) ? ` (${formatBytes(num(d.ctLen))} encrypted)` : ''}</> };
+    case 'POLICY_OVERRIDE':
+      return {
+        text: (
+          <>
+            Sent a flagged file in <Tx id={d.transferId} />: “{OVERRIDE_INFO[d.reason as OverrideReason] ?? str(d.reason)}”
+          </>
+        ),
+        tone: 'warn',
+      };
+    case 'UNVERIFIED_RECIPIENT_OVERRIDE':
+      return { text: <>Sent <Tx id={d.transferId} /> to an unverified contact</>, tone: 'warn' };
+    case 'OPEN_GRANTED':
+      return { text: <>Opened transfer <Tx id={d.transferId} />{has(d.openSeq) ? ` (open ${num(d.openSeq)})` : ''}</> };
+    case 'OPEN_DENIED':
+      return { text: <>Was refused opening <Tx id={d.transferId} /> ({humanize(str(d.reason))})</>, tone: 'danger' };
+    case 'DOWNLOAD_URL_ISSUED':
+      return { text: <>Fetched transfer <Tx id={d.transferId} /> again after an interrupted download</> };
+    case 'RECIPIENT_REVOKED':
+      return { text: <>Revoked {who(d.recipientId ?? d.userId)} from transfer <Tx id={d.transferId} /></>, tone: 'warn' };
+    case 'TRANSFER_DELETED':
+      return { text: <>Deleted transfer <Tx id={d.transferId} /> ({humanize(str(d.reason))})</> };
+    case 'DECRYPT_FAILED':
+      return { text: <>Could not decrypt transfer <Tx id={d.transferId} /> ({humanize(str(d.reason))}), reported by their browser</>, tone: 'danger' };
+    case 'AUDIT_VERIFIED':
+      if (d.boot) return { text: 'Audit log started' };
+      return d.ok === false
+        ? { text: `Checked the chain: broken at #${num(d.brokenAt)}`, tone: 'danger' }
+        : { text: `Checked the chain: ${plural(num(d.checked), 'event')} intact` };
+    case 'WATERMARK_LOOKUP':
+      return { text: <>Looked up watermark <code>{str(d.code)}</code>{d.found ? <> (transfer <Tx id={d.transferId} />)</> : ' (no match)'}</> };
+  }
 }
 
 export function AuditPage() {
   const [events, setEvents] = useState<AuditEvent[] | null>(null);
+  const [people, setPeople] = useState<People>({});
+  const [raw, setRaw] = useState(false);
   const [head, setHead] = useState<{ seq: number; hash: string } | null>(null);
   const [more, setMore] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -31,6 +96,7 @@ export function AuditPage() {
     try {
       const r = await api.auditList(before, PAGE);
       setHead(r.head);
+      setPeople((prev) => ({ ...(before === undefined ? {} : prev), ...(r.people ?? {}) }));
       setEvents((prev) => (before === undefined ? r.events : [...(prev ?? []), ...r.events]));
       setMore(r.events.length === PAGE);
     } catch (e) {
@@ -71,6 +137,10 @@ export function AuditPage() {
   };
 
   const oldest = events && events.length ? Math.min(...events.map((e) => e.seq)) : undefined;
+  const who = (id: unknown) => {
+    const p = typeof id === 'string' ? people[id] : undefined;
+    return p ? p.displayName || p.email : typeof id === 'string' ? `user ${shortId(id)}` : 'unknown';
+  };
 
   return (
     <>
@@ -152,48 +222,49 @@ export function AuditPage() {
       <section className="card mt-24">
         <div className="card-head">
           <h3>Events</h3>
-          <span className="muted small">Newest first</span>
+          <button type="button" className="text-btn" onClick={() => setRaw((v) => !v)}>
+            {raw ? 'Hide raw entries' : 'Show raw entries'}
+          </button>
         </div>
         {events === null ? (
           <Loading />
         ) : (
           <div className="table-wrap">
-            <table className="table">
+            <table className="table audit-table">
               <thead>
                 <tr>
-                  <th>#</th>
-                  <th>Time (server)</th>
-                  <th>Actor</th>
-                  <th>Action</th>
-                  <th>Detail</th>
-                  <th>Hash</th>
+                  <th>When</th>
+                  <th>Who</th>
+                  <th>What happened</th>
+                  {raw ? (
+                    <>
+                      <th>Event</th>
+                      <th>Hash</th>
+                    </>
+                  ) : null}
                 </tr>
               </thead>
               <tbody>
-                {events.map((e) => (
-                  <tr key={e.seq}>
-                    <td className="num">{e.seq}</td>
-                    <td className="nowrap muted">{formatDateTime(e.ts)}</td>
-                    <td className="num" title={e.actor ?? 'system'}>
-                      {e.actor ? shortId(e.actor) : 'system'}
-                    </td>
-                    <td>
-                      <Badge tone={actionTone(e.action)}>{e.action}</Badge>
-                    </td>
-                    <td>
-                      <div className="detail-chips">
-                        {Object.entries(e.detail).map(([k, v]) => (
-                          <span key={k}>
-                            {k}={typeof v === 'string' && /^[0-9a-f-]{36}$/.test(v) ? shortId(v) : String(v)}
-                          </span>
-                        ))}
-                      </div>
-                    </td>
-                    <td className="num muted" title={e.hash}>
-                      {e.hash.slice(0, 10)}…
-                    </td>
-                  </tr>
-                ))}
+                {events.map((e) => {
+                  const d = describe(e, who);
+                  return (
+                    <tr key={e.seq}>
+                      <td className="nowrap muted">{formatDateTime(e.ts)}</td>
+                      <td className="nowrap">{e.actor ? who(e.actor) : <span className="muted">System</span>}</td>
+                      <td className={d.tone ? `tone-${d.tone}` : undefined}>{d.text}</td>
+                      {raw ? (
+                        <>
+                          <td className="num nowrap">
+                            #{e.seq} {e.action}
+                          </td>
+                          <td className="num muted" title={e.hash}>
+                            {e.hash.slice(0, 10)}…
+                          </td>
+                        </>
+                      ) : null}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
