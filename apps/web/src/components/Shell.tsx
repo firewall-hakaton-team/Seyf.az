@@ -8,6 +8,7 @@ import {
   IconCheck,
   IconDrive,
   IconInbox,
+  IconUpload,
   IconLedger,
   IconOutbox,
   IconSend,
@@ -69,6 +70,9 @@ export function Shell({ children }: { children: ReactNode }) {
           </NavItem>
           <NavItem to="/send" icon={<IconSend />} path={path}>
             New transfer
+          </NavItem>
+          <NavItem to="/requests" icon={<IconUpload />} path={path}>
+            File requests
           </NavItem>
           <div className="nav-label">Trust</div>
           <NavItem to="/contacts" icon={<IconUsers />} path={path}>

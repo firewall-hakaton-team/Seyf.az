@@ -45,6 +45,15 @@ export const SIZES = {
   /** Wrong access codes before a guest link locks */
   GUEST_MAX_FAILED_ATTEMPTS: 5,
   RECEIPT: 152,
+  /** File-request links (crypto-spec section 14) */
+  MAX_REQUEST_UPLOADS: 20,
+  REQUEST_MAX_HOURS: 720,
+  REQUEST_SENDER_TAG: 32,
+  /** E-mail code for an external uploader: 6 digits, valid 10 minutes, 5 tries */
+  REQUEST_CODE_TTL_MINUTES: 10,
+  REQUEST_CODE_MAX_ATTEMPTS: 5,
+  /** An upload token is valid this long after the code is accepted and covers one upload */
+  REQUEST_TOKEN_TTL_MINUTES: 30,
   CHUNK_SIZE: 65_536,
 } as const;
 
@@ -284,6 +293,14 @@ export interface InboxItem {
   approval: ApprovalState | null;
   /** true when the API would currently release the key (completed, not expired, not revoked, opens left) */
   openable: boolean;
+  /** set when an external party uploaded this through one of your request links (crypto-spec section 14) */
+  external?: ExternalSender;
+}
+
+/** The external uploader of a request-link transfer. The e-mail was checked with a one-time code by the server only. */
+export interface ExternalSender {
+  requestId: string;
+  email: string;
 }
 /** GET /api/transfers/inbox */
 export type InboxResponse = InboxItem[];
@@ -345,6 +362,8 @@ export interface TransferLanding {
   recipients?: SentRecipient[];
   /** owner view only */
   guests?: SentGuest[];
+  /** request-link upload: what the member's browser needs to check the one-time sender key (crypto-spec section 14) */
+  external?: ExternalSender & { senderEdPk: string; senderTag: string; verdict: Verdict };
 }
 
 /**
@@ -418,6 +437,90 @@ export interface GuestOpenResponse {
   watermarkRequired: boolean;
   /** the address the sender entered; drawn in the watermark */
   guestEmail: string;
+}
+
+/* ---------------- File-request links (crypto-spec section 14) ---------------- */
+
+/** POST /api/requests — member. The link fragment (fingerprint ‖ R) is made in the browser and never sent. */
+export interface CreateRequestLinkRequest {
+  requestId: string; // UUIDv4 from the client
+  label: Label;
+  expiresAt: string; // ≤ SIZES.REQUEST_MAX_HOURS ahead
+  maxUploads: number; // 1..SIZES.MAX_REQUEST_UPLOADS
+}
+
+export interface RequestUploadSummary {
+  transferId: string;
+  email: string;
+  createdAt: string;
+  completed: boolean;
+}
+
+/** GET /api/requests — the caller's request links, newest first */
+export interface RequestLinkItem {
+  requestId: string;
+  label: Label;
+  createdAt: string;
+  expiresAt: string;
+  maxUploads: number;
+  uploadsUsed: number;
+  revokedAt: string | null;
+  /** true while uploads are accepted */
+  open: boolean;
+  uploads: RequestUploadSummary[];
+}
+export type RequestLinkListResponse = RequestLinkItem[];
+
+/** GET /api/request/:requestId — public, no side effects. Unknown → 404. */
+export interface RequestLanding {
+  requestId: string;
+  memberId: string;
+  memberEmail: string;
+  memberDisplayName: string;
+  /** the member's signed key record; the uploader checks it against the fingerprint in the link */
+  memberKeyRecord: string;
+  memberKrSig: string;
+  label: Label;
+  expiresAt: string;
+  open: boolean;
+}
+
+/** POST /api/request/:requestId/email — public. Always 204 for an open link (no hint whether mail went out). */
+export interface RequestEmailRequest {
+  email: string;
+}
+
+/** POST /api/request/:requestId/verify — public. Wrong code → 422; expired or used up → 410. */
+export interface RequestVerifyRequest {
+  email: string;
+  code: string; // 6 digits
+}
+export interface RequestVerifyResponse {
+  uploadToken: string; // b64url, 32 bytes; one upload
+  expiresAt: string;
+}
+
+/** POST /api/request/:requestId/uploads — public, needs the upload token. Same checks as a transfer create;
+ *  the only recipient is the member and the manifest sender id is the request id. */
+export interface RequestUploadRequest {
+  uploadToken: string;
+  transferId: string;
+  manifest: string;
+  manifestSig: string;
+  metaCt: string;
+  ctLen: number;
+  expiresAt: string;
+  maxOpens: number;
+  verdict: Verdict;
+  verdictRules: PolicyRule[];
+  sealedKey: string; // b64, SIZES.SEALED_KEY
+  senderEdPk: string; // b64, 32
+  senderTag: string; // b64, SIZES.REQUEST_SENDER_TAG
+}
+
+/** POST /api/request/:requestId/uploads/:transferId/complete — public, same token */
+export interface RequestCompleteRequest {
+  uploadToken: string;
 }
 
 export const GUEST_DENIAL_REASONS = ['WRONG_CODE', 'LOCKED', 'REVOKED', 'EXPIRED', 'EXHAUSTED', 'NOT_AVAILABLE'] as const;
@@ -498,6 +601,9 @@ export const AUDIT_ACTIONS = [
   'APPROVAL_REQUESTED',
   'APPROVED',
   'REJECTED',
+  'REQUEST_LINK_CREATED',
+  'REQUEST_LINK_REVOKED',
+  'REQUEST_UPLOAD',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

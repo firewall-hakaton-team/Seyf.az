@@ -15,6 +15,8 @@ export type Route =
   | { name: 'drive'; dirId: string | null }
   | { name: 'callback' }
   | { name: 'guest'; linkId: string }
+  | { name: 'requests' }
+  | { name: 'request-upload'; requestId: string }
   | { name: 'not-found' };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -44,11 +46,15 @@ export function parseRoute(path: string): Route {
       return { name: 'drive', dirId: null };
     case '/callback':
       return { name: 'callback' };
+    case '/requests':
+      return { name: 'requests' };
   }
   const m = /^\/t\/([^/]+)$/.exec(p);
   if (m && UUID.test(m[1] ?? '')) return { name: 'transfer', id: m[1] as string };
   const g = /^\/g\/([^/]+)$/.exec(p);
   if (g && UUID.test(g[1] ?? '')) return { name: 'guest', linkId: g[1] as string };
+  const rq = /^\/r\/([^/]+)$/.exec(p);
+  if (rq && UUID.test(rq[1] ?? '')) return { name: 'request-upload', requestId: rq[1] as string };
   const d = /^\/drive\/([^/]+)$/.exec(p);
   if (d && UUID.test(d[1] ?? '')) return { name: 'drive', dirId: d[1] as string };
   return { name: 'not-found' };

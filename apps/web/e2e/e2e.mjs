@@ -400,6 +400,67 @@ try {
     ok('guest: Sent shows the guest open; the sender is not listed as recipient', (await L.page.locator('.card', { hasText: 'auditor@external.test' }).locator('.recip', { hasText: 'leyla@seyf.local' }).count()) === 0);
   }
 
+  /* 9c. File request (crypto-spec section 14): someone without an account uploads to Leyla */
+  {
+    await L.page.goto(APP + '/requests');
+    await L.page.getByRole('heading', { name: 'File requests', exact: true }).waitFor();
+    await L.page.getByLabel('Label', { exact: true }).selectOption('confidential');
+    await L.page.getByLabel('Uploads allowed').fill('2');
+    await L.page.getByRole('button', { name: 'Make link' }).click();
+    const link = (await L.page.locator('.request-link span').first().innerText()).trim();
+    await shot(L.page, 'leyla-16-file-request-link');
+    ok('request: link carries fingerprint and secret in the fragment', /^http:\/\/127\.0\.0\.1:5173\/r\/[0-9a-f-]{36}#[A-Za-z0-9_-]{86}$/.test(link), link.replace(/#.*/, '#…'));
+    await L.page.reload();
+    await L.page.getByRole('button', { name: 'Copy link' }).first().waitFor();
+    ok('request: the link is listed again after a reload (derived from keys, not stored)', (await L.page.locator('[data-request]').count()) >= 1);
+
+    const X = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    const xp = await X.newPage();
+    xp.on('console', (m) => consoleLog.push({ tag: 'external', type: m.type(), text: m.text(), url: m.location()?.url ?? '' }));
+    xp.on('pageerror', (e) => consoleLog.push({ tag: 'external', type: 'pageerror', text: String(e) }));
+    const sent = [];
+    xp.on('request', (r) => sent.push(r.url() + ' ' + (r.postData() ?? '')));
+    await xp.goto(link);
+    await xp.getByLabel('Your e-mail').waitFor();
+    ok('request: the fragment is removed from the address bar', !xp.url().includes('#'), xp.url());
+    await xp.getByLabel('Your e-mail').fill('supplier@external.test');
+    await xp.getByRole('button', { name: 'Send code' }).click();
+    await xp.getByLabel('Code').waitFor();
+    const code = (await (await fetch(`${HOOK}/request-code`)).text()).trim();
+    const bad = code === '000000' ? '111111' : '000000';
+    await xp.getByLabel('Code').fill(bad);
+    await xp.getByRole('button', { name: 'Check code' }).click();
+    await xp.getByText(/Wrong code; 4 attempt\(s\) left/).waitFor();
+    ok('request: a wrong code is refused with attempts left', true);
+    await xp.getByLabel('Code').fill(code);
+    await xp.getByRole('button', { name: 'Check code' }).click();
+    await xp.getByLabel('File').setInputFiles({ name: 'supplier-invoice.pdf', mimeType: 'application/pdf', buffer: makePdf(['Invoice 2026-118', 'IBAN AZ21NABZ00000000137010001944']) });
+    await xp.waitForSelector('button:has-text("Encrypt and send"):not([disabled])', { timeout: 30000 });
+    await shot(xp, 'external-01-file-picked');
+    await xp.getByRole('button', { name: 'Encrypt and send' }).click();
+    await xp.getByText('Sent, encrypted').waitFor({ timeout: 30000 });
+    await shot(xp, 'external-02-sent');
+    const secret = link.split('#')[1];
+    ok('request: the link fragment never left the uploader\'s browser', sent.filter((x) => x.includes(secret)).length === 0, `${sent.length} requests`);
+    ok('request: only ciphertext reached the object store', !sent.some((x) => x.includes('Invoice 2026-118')));
+    await X.close();
+
+    await L.page.goto(APP + '/');
+    const inboxRow = L.page.locator('a, .row, li', { hasText: 'supplier@external.test' }).first();
+    await inboxRow.waitFor();
+    ok('request: the upload is in Leyla\'s inbox as external', (await L.page.getByText('External · through your file request').count()) >= 1);
+    const tid = JSON.parse(await (await fetch(`${HOOK}/log`)).text()).map((l) => /^POST \/request\/[^/]+\/uploads\/([^/]+)\/complete$/.exec(l)?.[1]).filter(Boolean).pop();
+    await L.page.goto(`${APP}/t/${tid}`);
+    await L.page.getByRole('button', { name: 'Open securely' }).click();
+    await L.page.getByText('Verified and decrypted in this browser').waitFor({ timeout: 30000 });
+    await shot(L.page, 'leyla-17-request-upload-opened');
+    ok('request: Leyla opens it; the tag and nine checks pass; sender shown as external', (await L.page.getByText('Came through your file request link.', { exact: false }).count()) === 1);
+    await L.page.goto(APP + '/sent');
+    await L.page.getByRole('heading', { name: 'Sent', exact: true }).waitFor();
+    await L.page.waitForTimeout(500);
+    ok('request: the upload is not listed in Sent', (await L.page.getByText('supplier@external.test').count()) === 0);
+  }
+
   /* 10. Audit anchor: reload matches, then the server rewrites history → loud banner */
   await L.page.goto(APP + '/');
   await L.page.getByText(/Audit log unchanged since #\d+/).waitFor();

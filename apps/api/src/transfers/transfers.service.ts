@@ -99,6 +99,10 @@ interface TransferRow {
   reject_reason: RejectReason | null;
   owner_email: string;
   owner_display_name: string;
+  request_id: string | null;
+  external_email: string | null;
+  sender_ed_pk: Buffer | null;
+  sender_tag: Buffer | null;
 }
 
 interface RecipientRow {
@@ -165,7 +169,8 @@ function sentRecipient(r: RecipientRow): SentRecipient {
 const TRANSFER_SELECT = `
   SELECT t.id, t.owner_id, t.object_key, t.ct_len, t.label, t.verdict, t.created_at, t.expires_at,
          t.completed_at, t.deleted_at, t.receipt_requested, t.approval_state, t.decided_at, t.reject_reason,
-         u.email AS owner_email, u.display_name AS owner_display_name
+         u.email AS owner_email, u.display_name AS owner_display_name,
+         t.request_id, t.external_email, t.sender_ed_pk, t.sender_tag
     FROM transfer t JOIN app_user u ON u.id = t.owner_id`;
 
 const RECIPIENT_SELECT = `
@@ -346,7 +351,7 @@ export class TransfersService {
   async uploadUrl(p: Principal, transferId: string): Promise<UploadUrlResponse> {
     requireUser(p);
     const t = await this.loadTransfer(this.db, transferId);
-    requireFound(isOwner(p, t));
+    requireFound(isOwner(p, t) && !t!.request_id); // a request upload is finished by its uploader only
     if (t!.deleted_at) throw notFound();
     if (t!.completed_at) throw conflict('transfer already completed');
     if (await this.store.head(t!.object_key)) throw conflict('object already stored; complete the transfer');
@@ -358,7 +363,7 @@ export class TransfersService {
   async complete(p: Principal, transferId: string): Promise<CompleteTransferResponse> {
     requireUser(p);
     const t = await this.loadTransfer(this.db, transferId);
-    requireFound(isOwner(p, t));
+    requireFound(isOwner(p, t) && !t!.request_id); // a request upload is finished by its uploader only
     if (t!.deleted_at) throw notFound();
     if (t!.completed_at) throw conflict('transfer already completed');
 
@@ -689,7 +694,8 @@ export class TransfersService {
       ? (await this.db.query<RecipientRow>(`${RECIPIENT_SELECT} WHERE r.transfer_id = $1 ORDER BY r.position`, [transferId]))
           .rows
       : [];
-    const role = landingRole(p, t, recipients);
+    // A request upload is owned by the member it was sealed to: they see it as its recipient.
+    const role = t?.request_id && isOwner(p, t) ? 'recipient' : landingRole(p, t, recipients);
     requireFound(role !== null);
     const tr = t!;
     const base = {
@@ -711,6 +717,17 @@ export class TransfersService {
     const mine = recipients.find((r) => r.user_id === p.userId)!;
     return {
       ...base,
+      ...(tr.request_id
+        ? {
+            external: {
+              requestId: tr.request_id,
+              email: tr.external_email!,
+              senderEdPk: tr.sender_ed_pk!.toString('base64'),
+              senderTag: tr.sender_tag!.toString('base64'),
+              verdict: tr.verdict,
+            },
+          }
+        : {}),
       self: {
         maxOpens: mine.max_opens,
         opensUsed: mine.opens_used,
@@ -733,12 +750,15 @@ export class TransfersService {
     >(
       `SELECT t.id, t.owner_id, t.object_key, t.ct_len, t.label, t.verdict, t.created_at, t.expires_at,
               t.completed_at, t.deleted_at, t.receipt_requested, t.approval_state, t.decided_at, t.reject_reason,
-              u.email AS owner_email, u.display_name AS owner_display_name, r.max_opens, r.opens_used, r.revoked_at, (r.sealed_key IS NOT NULL) AS has_key
+              u.email AS owner_email, u.display_name AS owner_display_name,
+              t.request_id, t.external_email, t.sender_ed_pk, t.sender_tag,
+              r.max_opens, r.opens_used, r.revoked_at, (r.sealed_key IS NOT NULL) AS has_key
          FROM recipient r
          JOIN transfer t ON t.id = r.transfer_id
          JOIN app_user u ON u.id = t.owner_id
         WHERE r.user_id = $1 AND t.completed_at IS NOT NULL
-          AND t.owner_id <> $1 -- a guest-only transfer lists its sender as the recipient; not an inbox item
+          -- a guest-only transfer lists its sender as the recipient; not an inbox item. A request upload is.
+          AND (t.owner_id <> $1 OR t.request_id IS NOT NULL)
         ORDER BY t.created_at DESC
         LIMIT 200`,
       [p.userId],
@@ -757,13 +777,14 @@ export class TransfersService {
       revoked: row.revoked_at !== null,
       approval: row.approval_state,
       openable: isOpenable(row, row, now),
+      ...(row.request_id ? { external: { requestId: row.request_id, email: row.external_email! } } : {}),
     }));
   }
 
   async sent(p: Principal): Promise<SentResponse> {
     requireUser(p);
     const ts = await this.db.query<TransferRow>(
-      `${TRANSFER_SELECT} WHERE t.owner_id = $1 ORDER BY t.created_at DESC LIMIT 200`,
+      `${TRANSFER_SELECT} WHERE t.owner_id = $1 AND t.request_id IS NULL ORDER BY t.created_at DESC LIMIT 200`,
       [p.userId],
     );
     if (ts.rows.length === 0) return [];
