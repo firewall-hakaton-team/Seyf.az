@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { fromB64, parseRecoveryCode, SeyfCryptoError, unwrapBackup, verifyKeyRecord, type IdentityKeys } from '@seyf/crypto';
 import type { Base } from '../App';
+import { CheckField, type FieldState } from '../components/feedback';
 import { BrandMark } from '../components/Icons';
 import { Banner, Button, Fingerprint } from '../components/ui';
 import { api, ApiError } from '../lib/api';
@@ -11,6 +12,11 @@ export function RecoverPage({ base, why, onDone }: { base: Base; why: 'no-local-
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ title: string; text: string } | null>(null);
+  const [refused, setRefused] = useState(0); // the field shakes again on each refused try
+  // Shape only (26 Crockford characters once normalised); the code itself is decoded on submit.
+  const norm = code.toUpperCase().replace(/[\s-]/g, '').replace(/[IL]/g, '1').replace(/O/g, '0');
+  const complete = /^[0-9A-HJKMNP-TV-Z]{26}$/.test(norm);
+  const field: FieldState = refused && !complete ? 'error' : complete && !error ? 'ok' : refused && error ? 'error' : 'idle';
 
   const restore = async () => {
     setBusy(true);
@@ -20,10 +26,7 @@ export function RecoverPage({ base, why, onDone }: { base: Base; why: 'no-local-
       try {
         raw = parseRecoveryCode(code);
       } catch {
-        setError({
-          title: 'That is not a recovery code',
-          text: 'A recovery code has 26 characters in groups of four, like 7V3T-5NCK-…. Check for a missing group.',
-        });
+        setRefused((n) => n + 1);
         return;
       }
       const server = await api.myKeys();
@@ -52,6 +55,7 @@ export function RecoverPage({ base, why, onDone }: { base: Base; why: 'no-local-
       onDone(keys);
     } catch (e) {
       if (e instanceof SeyfCryptoError && e.code === 'BAD_BACKUP') {
+        setRefused((n) => n + 1);
         setError({
           title: 'Wrong code or damaged backup',
           text: 'The backup did not open with this code. No new keys were created. Check the code and try again.',
@@ -111,20 +115,34 @@ export function RecoverPage({ base, why, onDone }: { base: Base; why: 'no-local-
           </p>
           <label className="field">
             <span className="field-label">Recovery code</span>
-            <input
-              className="input mono"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX"
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="characters"
-              spellCheck={false}
-              aria-describedby="rc-hint"
-            />
-            <span className="field-hint" id="rc-hint">
-              Dashes and spaces are optional
-            </span>
+            <CheckField
+              state={field}
+              attempt={refused}
+              hint={
+                field === 'error' && !complete
+                  ? 'Not a full code yet: it has 26 characters, in groups of four'
+                  : field === 'error'
+                    ? 'This code did not open your backup'
+                    : field === 'ok'
+                    ? 'A complete code. It is checked against your backup here, in this browser.'
+                    : 'Dashes and spaces are optional'
+              }
+            >
+              <input
+                className="input mono"
+                value={code}
+                onChange={(e) => {
+                  setCode(e.target.value);
+                  setError(null);
+                }}
+                placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                aria-invalid={field === 'error' || undefined}
+              />
+            </CheckField>
           </label>
           {error ? (
             <Banner tone="danger" title={error.title}>

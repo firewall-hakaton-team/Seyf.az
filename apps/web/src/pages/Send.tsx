@@ -17,14 +17,14 @@ import {
   IconScan,
   IconSearch,
   IconShieldCheck,
-  IconUpload,
   IconX,
-  IconCheck,
   IconInfo,
 } from '../components/Icons';
 import { TrustBadge } from '../components/Trust';
 import { VerifyDialog, type VerifyTarget } from '../components/VerifyDialog';
 import { ViewerFrame } from '../components/ViewerFrame';
+import { DropZone } from '../components/DropZone';
+import { DrawnTick, ProgressButton } from '../components/feedback';
 import { Badge, Banner, Button, CopyButton, Dialog, Fingerprint, LabelChip, PageHead, initials, More } from '../components/ui';
 import { api, ApiError, uploadWithRetry } from '../lib/api';
 import { toArrayBuffer } from '../lib/bytes';
@@ -111,7 +111,6 @@ export function SendPage() {
   const [files, setFiles] = useState<PickedFile[]>([]);
   const bytes = useRef(new Map<string, Uint8Array>());
   const [fileError, setFileError] = useState<string | null>(null);
-  const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   /* policy check */
@@ -145,6 +144,7 @@ export function SendPage() {
 
   /* sending */
   const [stage, setStage] = useState<Stage | null>(null);
+  const [finished, setFinished] = useState(false); // the button shows its done state before the receipt
   const [uploadPct, setUploadPct] = useState(0);
   const [sendError, setSendError] = useState<string | null>(null);
   const [sent, setSent] = useState<Sent | null>(null);
@@ -396,8 +396,11 @@ export function SendPage() {
       await db.putSent({ transferId, name: safeName, size: totalSize });
       for (const b of bytes.current.values()) b.fill(0);
       bytes.current.clear();
-      setSent({ transferId, name: safeName, recipients, guests: guestSecrets });
       setStage(null);
+      setFinished(true);
+      await new Promise((r) => window.setTimeout(r, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1100));
+      setFinished(false);
+      setSent({ transferId, name: safeName, recipients, guests: guestSecrets });
     } catch (e) {
       const where = STAGES.find((s) => s.id === current)?.title ?? current;
       const why = e instanceof ApiError ? `${e.code}${e.message && e.message !== e.code ? `: ${e.message}` : ''}` : e instanceof Error ? e.message : 'unknown error';
@@ -448,29 +451,12 @@ export function SendPage() {
               </div>
             ))}
             {files.length >= SIZES.MAX_FILES ? null : (
-              <div
-                className={`dropzone ${over ? 'over' : ''}`}
-                role="button"
-                tabIndex={0}
-                onClick={() => input.current?.click()}
-                onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && input.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setOver(true);
-                }}
-                onDragLeave={() => setOver(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setOver(false);
-                  void pick([...e.dataTransfer.files]);
-                }}
-              >
-                <IconUpload className="dz-glyph" />
-                <div className="strong">{files.length ? 'Add more files' : 'Drop files or click to choose'}</div>
-                <div className="muted small">
-                  Up to {SIZES.MAX_FILES} files, {formatBytes(MAX_FILE)} each, {formatBytes(MAX_TOTAL)} in all
-                </div>
-              </div>
+              <DropZone
+                title={files.length ? 'Add more files' : 'Drop files or click to choose'}
+                hint={`Up to ${SIZES.MAX_FILES} files, ${formatBytes(MAX_FILE)} each, ${formatBytes(MAX_TOTAL)} in all`}
+                onOpen={() => input.current?.click()}
+                onFiles={(fs) => void pick(fs)}
+              />
             )}
             <input
               ref={input}
@@ -804,7 +790,7 @@ export function SendPage() {
                   const cls = me2 < idx ? 'ok' : me2 === idx ? 'running' : '';
                   return (
                     <li className={`step ${cls}`} key={s.id}>
-                      <span className="ind">{cls === 'ok' ? <IconCheck /> : null}</span>
+                      <span className="ind">{cls === 'ok' ? <DrawnTick /> : null}</span>
                       <span>
                         {s.title}
                         <span className="step-sub">{s.id === 'upload' && stage === 'upload' ? `${Math.round(uploadPct * 100)}%` : s.sub}</span>
@@ -818,9 +804,14 @@ export function SendPage() {
             {stage === 'upload' ? <progress className="bar" max={1} value={uploadPct} /> : stage ? <div className="bar-indeterminate" /> : null}
             {sendError ? <Banner tone="danger" title={sendError} /> : null}
 
-            <Button variant="primary" size="lg" block disabled={!canSend} busy={stage !== null} onClick={() => void send()}>
-              Encrypt and send
-            </Button>
+            <ProgressButton
+              state={finished ? 'done' : stage !== null ? 'busy' : 'idle'}
+              progress={stage === 'encrypt' ? 0.12 : stage === 'register' ? 0.25 : stage === 'upload' ? 0.25 + 0.65 * uploadPct : stage === 'complete' ? 0.95 : 1}
+              label="Encrypt and send"
+              doneLabel="Sent"
+              disabled={!canSend}
+              onClick={() => void send()}
+            />
             {!canSend && stage === null ? <p className="muted tiny">{whyDisabled(files.length > 0, recipients.length + guests.length, blocked, scan, needsOverride && !override, guestsRefused)}</p> : null}
           </div>
           <div className="card-foot small">

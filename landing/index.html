@@ -329,6 +329,18 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-t
 .menu-drop a:hover{color:var(--accent)}
 .explore{padding-top:22px;font-size:var(--small);letter-spacing:.04em;display:flex;align-items:center;gap:.5em}
 .explore:hover,.logo:hover,.skip:hover{color:var(--accent)}
+.nav-right{display:flex;align-items:flex-start;gap:clamp(14px,1.6vw,26px)}
+.nav-right .explore{padding-top:22px}
+.signin{margin-top:10px;height:44px;padding:0 18px;display:flex;align-items:center;gap:.6em;background:var(--accent);color:#1a0b00;border-radius:10px;font-size:var(--small);font-weight:700;letter-spacing:.04em;transition:transform .16s cubic-bezier(.23,1,.32,1),background .16s}
+.signin:hover{background:#ffa062}
+.signin:active{transform:scale(.97)}
+.dl{position:relative;padding-top:10px}
+.dl-tab{height:44px;padding:0 4px;display:flex;align-items:center;gap:.55em;font-size:var(--small);letter-spacing:.04em}
+.dl-tab:hover,.dl.open .dl-tab{color:var(--accent)}
+.dl-drop{position:absolute;top:56px;right:0;min-width:230px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 0;font-size:var(--small);letter-spacing:.04em;display:none}
+.dl.open .dl-drop{display:block}
+.dl-row{display:flex;justify-content:space-between;gap:24px;padding:9px 18px;white-space:nowrap;opacity:.62;cursor:default}
+.dl-soon{font-size:.78em;color:var(--accent);opacity:.9}
 
 /* ---------- pill ---------- */
 .pill{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:45;height:50px;padding:0 26px;display:flex;align-items:center;gap:18px;background:var(--bg);border:1px solid var(--line);border-radius:12px;font-size:var(--small);letter-spacing:.04em;white-space:nowrap}
@@ -448,7 +460,9 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-t
 /* ---------- tablet / mobile ---------- */
 @media (hover:none),(max-width:990px){.cursor{display:none}}
 @media (max-width:990px){
-  .nav-label,.ex-word{display:none}
+  .nav-label,.ex-word,.dl-word{display:none}
+  .signin{height:40px;padding:0 14px}
+  .dl-drop{right:-6px}
   .pill{height:44px;gap:14px}
   .hero-title{font-size:12.6vw;top:calc(84px + 4vw)}
   .hero-copy{right:auto;left:var(--pad);bottom:150px}
@@ -506,7 +520,19 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-t
       <a href="#seyf" data-go="seyf" role="menuitem"><span>/ SEYF</span><span>03</span></a>
     </div>
   </div>
-  <a href="#offer" class="explore" data-go="offer" data-hover-scramble><span class="ex-word" data-transition-scramble data-stagger=".03">KƏŞF ET</span><svg class="ico"><use href="#i-right"/></svg></a>
+  <div class="nav-right">
+    <div class="dl">
+      <button class="dl-tab" aria-expanded="false" aria-haspopup="true"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg><span class="dl-word">APP YÜKLƏ</span></button>
+      <div class="dl-drop" role="menu" aria-label="Tətbiqi yüklə">
+        <span class="dl-row" role="menuitem" aria-disabled="true"><span>WINDOWS</span><span class="dl-soon">TEZLİKLƏ</span></span>
+        <span class="dl-row" role="menuitem" aria-disabled="true"><span>MACOS</span><span class="dl-soon">TEZLİKLƏ</span></span>
+        <span class="dl-row" role="menuitem" aria-disabled="true"><span>ANDROID</span><span class="dl-soon">TEZLİKLƏ</span></span>
+        <span class="dl-row" role="menuitem" aria-disabled="true"><span>APP STORE</span><span class="dl-soon">TEZLİKLƏ</span></span>
+      </div>
+    </div>
+    <a href="#offer" class="explore" data-go="offer" data-hover-scramble><span class="ex-word" data-transition-scramble data-stagger=".03">KƏŞF ET</span><svg class="ico"><use href="#i-right"/></svg></a>
+    <a href="https://seyf.localhost" class="signin" data-app-link data-hover-scramble><span data-transition-scramble data-stagger=".04">DAXİL OL</span><svg class="ico"><use href="#i-right"/></svg></a>
+  </div>
 </nav>
 
 <div class="pill">
@@ -936,6 +962,15 @@ function closeMenu() { menu.classList.remove('open'); tab.setAttribute('aria-exp
 tab.addEventListener('mouseenter', openMenu);
 tab.addEventListener('click', () => menu.classList.contains('open') ? closeMenu() : openMenu());
 menu.addEventListener('mouseleave', closeMenu);
+
+/* ================= app download menu (platform builds come later) ================= */
+const dl = $('.dl'), dlTab = $('.dl-tab');
+const setDl = on => { dl.classList.toggle('open', on); dlTab.setAttribute('aria-expanded', String(on)); };
+dlTab.addEventListener('click', e => { e.stopPropagation(); setDl(!dl.classList.contains('open')); });
+dl.addEventListener('mouseenter', () => setDl(true));
+dl.addEventListener('mouseleave', () => setDl(false));
+document.addEventListener('click', () => setDl(false));
+addEventListener('keydown', e => { if (e.key === 'Escape') setDl(false); });
 
 const absTop = el => el.getBoundingClientRect().top + lenis.scroll;
 function go(where) {
@@ -1524,6 +1559,10 @@ if (RM) fin.classList.add('in', 'static');
 else ScrollTrigger.create({ trigger: fin, start: 'top 55%', once: true, onEnter: () => fin.classList.add('in') });
 
 addEventListener('load', () => ScrollTrigger.refresh());
+</script>
+<script>
+/* local preview: the sign-in link opens the dev dashboard instead of the production host */
+(function(){var h=location.hostname;if(h==='127.0.0.1'||h==='localhost'){document.querySelectorAll('[data-app-link]').forEach(function(a){a.href='http://127.0.0.1:5173/';});}})();
 </script>
 </body>
 </html>

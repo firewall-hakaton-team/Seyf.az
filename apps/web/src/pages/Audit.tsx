@@ -1,6 +1,6 @@
+import { RefreshButton } from '../components/feedback';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import type { AuditAnchorsResponse, AuditEvent, AuditListResponse, AuditVerifyResponse, Label, OverrideReason, Verdict, WatermarkLookupResponse } from '@seyf/contracts';
-import { IconRefresh } from '../components/Icons';
 import { Banner, Button, Loading, PageHead } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { formatBytes, formatDateTime, shortId } from '../lib/format';
@@ -211,9 +211,7 @@ export function AuditPage() {
         title="Audit log"
         sub="Hash-chained events. IDs only, no names or content."
         actions={
-          <Button variant="ghost" size="sm" onClick={() => void load()}>
-            <IconRefresh /> Refresh
-          </Button>
+          <RefreshButton onClick={() => void load()} />
         }
       />
       {error ? <Banner tone="danger" title={error} /> : null}
