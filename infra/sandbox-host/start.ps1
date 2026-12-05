@@ -7,9 +7,9 @@ if (-not (Get-Command wsb.exe -ErrorAction SilentlyContinue)) {
 }
 $env:DETONATE = 'wsb'
 $env:PORT = "$Port"
-# Docker Desktop reaches the host through its own gateway; bind to all interfaces and keep the
-# Windows firewall closed to other machines (inbound rules are not added by this script).
-$env:HOST = '0.0.0.0'
+# Docker Desktop forwards host.docker.internal to the host's loopback, so the detonator listens on
+# 127.0.0.1 only: no other machine can reach it and no firewall rule is needed.
+$env:HOST = '127.0.0.1'
 $env:DETONATE_RUN_SECONDS = "$RunSeconds"
 Set-Location (Join-Path $PSScriptRoot '..\..\apps\sandbox')
 node src/server.ts
