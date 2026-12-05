@@ -1,8 +1,9 @@
+import { RefreshButton, SkeletonRows } from '../components/feedback';
 import { useCallback, useEffect, useState } from 'react';
 import type { SentGuest, SentItem, SentRecipient } from '@seyf/contracts';
-import { IconBan, IconOutbox, IconRefresh } from '../components/Icons';
+import { IconBan, IconOutbox } from '../components/Icons';
 import { ServerEye } from '../components/ServerEye';
-import { Badge, Banner, Button, CopyButton, Countdown, Dialog, Empty, LabelChip, Loading, More, PageHead, useNow, type Tone } from '../components/ui';
+import { Badge, Banner, Button, CopyButton, Countdown, Dialog, Empty, LabelChip, More, PageHead, useNow, type Tone } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { useApp } from '../lib/context';
 import type { SentNote } from '../lib/db';
@@ -133,9 +134,7 @@ export function SentPage() {
         sub="Who opened what. Revoke anyone who has not opened yet."
         actions={
           <>
-            <Button variant="ghost" size="sm" onClick={load}>
-              <IconRefresh /> Refresh
-            </Button>
+            <RefreshButton onClick={load} />
             <Button variant="primary" size="sm" onClick={() => navigate('/send')}>
               New transfer
             </Button>
@@ -145,7 +144,7 @@ export function SentPage() {
       {error ? <Banner tone="danger" title={error} /> : null}
       {items === null && !error ? (
         <div className="card">
-          <Loading />
+          <SkeletonRows rows={3} />
         </div>
       ) : items && items.length === 0 ? (
         <div className="card">

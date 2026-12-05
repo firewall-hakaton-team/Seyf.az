@@ -62,6 +62,43 @@ function append(actor, action, detail) {
 }
 append(null, 'AUDIT_VERIFIED', { boot: true });
 
+/* Demo data for looking at the UI (SEYF_DEMO=1). List views only: the transfers have no ciphertext, so they
+   cannot be opened. Not part of any product build; this file is the test rig. */
+function seedDemo() {
+  const LEYLA = '6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60', RAUF = '7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071', KAMRAN = '8b3e4d5c-6f70-4b81-8c92-bd4e5f607182';
+  const H = 3_600_000, now = Date.now(), iso = (h) => new Date(now + h * H).toISOString();
+  const mk = (owner, label, ago, exp, rcpt, o = {}) => {
+    const id = crypto.randomUUID();
+    transfers.set(id, { owner, label, createdAt: iso(-ago), expiresAt: iso(exp), completed: o.completed ?? true, verdict: o.verdict ?? 'clean', ctLen: 1024, recipients: rcpt.map(([userId, maxOpens, opensUsed, revoked]) => ({ userId, maxOpens, opensUsed, lastOpenAt: opensUsed ? iso(-ago / 2) : null, revokedAt: revoked ? iso(-1) : null, sealedKey: 'AA==' })) });
+    append(owner, 'TRANSFER_CREATED', { transferId: id, label, verdict: o.verdict ?? 'clean' });
+    append(owner, 'TRANSFER_COMPLETED', { transferId: id });
+    for (const [userId, , used] of rcpt) for (let i = 0; i < used; i++) append(userId, 'OPEN_GRANTED', { transferId: id });
+    return id;
+  };
+  // to Leyla (inbox): a spread of ages, labels, expiries and open counts
+  mk(RAUF, 'internal', 2, 20, [[LEYLA, 3, 0]]);
+  mk(KAMRAN, 'confidential', 5, 4, [[LEYLA, 2, 0]]);
+  mk(RAUF, 'public', 26, 90, [[LEYLA, 10, 3]]);
+  mk(KAMRAN, 'internal', 50, 70, [[LEYLA, 5, 2]]);
+  mk(RAUF, 'strictly-confidential', 52, 10, [[LEYLA, 1, 0]]);
+  mk(KAMRAN, 'confidential', 75, 100, [[LEYLA, 5, 5]]);
+  mk(RAUF, 'internal', 100, 48, [[LEYLA, 4, 1]]);
+  mk(KAMRAN, 'public', 130, 300, [[LEYLA, 20, 6]]);
+  mk(RAUF, 'confidential', 150, -2, [[LEYLA, 5, 1]]);
+  mk(KAMRAN, 'internal', 160, 60, [[LEYLA, 3, 0, true]]);
+  // from Leyla (sent)
+  mk(LEYLA, 'internal', 3, 72, [[RAUF, 3, 1], [KAMRAN, 3, 0]]);
+  mk(LEYLA, 'confidential', 20, 120, [[RAUF, 2, 2]], { verdict: 'flagged' });
+  mk(LEYLA, 'public', 60, 200, [[KAMRAN, 10, 4]]);
+  mk(LEYLA, 'strictly-confidential', 90, 20, [[RAUF, 1, 0]], { verdict: 'not-scanned' });
+  mk(LEYLA, 'internal', 120, 40, [[KAMRAN, 3, 0, true]], { completed: true });
+  // file-request links
+  for (const [label, ago, exp, max, used, revoked] of [['internal', 10, 140, 5, 2, false], ['confidential', 40, 60, 3, 0, false], ['public', 200, -20, 4, 4, false], ['internal', 30, 90, 2, 0, true]]) {
+    requestLinks.set(crypto.randomUUID(), { owner: LEYLA, label, maxUploads: max, uploadsUsed: used, createdAt: iso(-ago), expiresAt: iso(exp), revokedAt: revoked ? iso(-3) : null });
+  }
+}
+if (process.env.SEYF_DEMO === '1') seedDemo();
+
 const pub = (id) => { const u = USERS[id]; const k = keys.get(id); return { userId: id, email: u.email, displayName: u.displayName, keyRecord: k.keyRecord, krSig: k.krSig }; };
 const reqItem = (id) => { const l = requestLinks.get(id); return { requestId: id, label: l.label, createdAt: l.createdAt, expiresAt: l.expiresAt, maxUploads: l.maxUploads, uploadsUsed: l.uploadsUsed, revokedAt: l.revokedAt, open: !l.revokedAt && new Date(l.expiresAt) > new Date() && l.uploadsUsed < l.maxUploads, uploads: [...transfers].filter(([, t]) => t.request?.requestId === id).map(([tid, t]) => ({ transferId: tid, email: t.request.email, createdAt: t.createdAt, completed: t.completed })) }; };
 function body(req) { return new Promise((r) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => { try { r(c.length ? JSON.parse(Buffer.concat(c).toString()) : undefined); } catch { r(undefined); } }); }); }

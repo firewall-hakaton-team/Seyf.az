@@ -209,7 +209,7 @@ try {
   await L.page.getByRole('button', { name: 'Add guest' }).click();
   await L.page.getByRole('button', { name: 'Encrypt and send' }).click();
   await L.page.getByText(/Encrypted for 1 guest/).waitFor({ timeout: 60000 });
-  guestLink = (await L.page.locator('.guest-secret .link-box span').innerText()).trim();
+  guestLink = (await L.page.locator('.guest-secret .link-box > span:first-child').innerText()).trim();
   const guestCode = (await L.page.locator('.guest-code').innerText()).trim();
   await shot(L.page, 'leyla-guest-link');
   ok('leyla: guest-only transfer sent; link and code shown once', /\/g\/[0-9a-f-]{36}#[A-Za-z0-9_-]{43}$/.test(guestLink));

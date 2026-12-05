@@ -3,7 +3,8 @@ import type { Label } from '@seyf/contracts';
 import { LABEL_INFO } from '../lib/labels';
 import { formatRemaining } from '../lib/format';
 import { navigate } from '../lib/router';
-import { IconAlert, IconCheck, IconCopy, IconInfo, IconShieldCheck } from './Icons';
+import { IconAlert, IconCopy, IconInfo, IconShieldCheck } from './Icons';
+import { DrawnTick } from './feedback';
 
 /* ---------------- buttons ---------------- */
 
@@ -94,32 +95,51 @@ export function Fingerprint({ value, size, changed, label }: { value: string; si
 /* ---------------- copy ---------------- */
 
 export function CopyButton({ text, label = 'Copy', size = 'sm' }: { text: string; label?: string; size?: 'sm' | 'lg' }) {
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState(0);
+  const wrap = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     if (!done) return;
-    const t = window.setTimeout(() => setDone(false), 1800);
+    const t = window.setTimeout(() => setDone(0), 1800);
     return () => window.clearTimeout(t);
   }, [done]);
   return (
-    <Button
-      size={size}
-      variant="secondary"
-      onClick={() => {
-        void navigator.clipboard.writeText(text).then(
-          () => setDone(true),
-          () => setDone(false),
-        );
-      }}
-    >
+    <span className="copy-wrap" ref={wrap}>
+      <Button
+        size={size}
+        variant="secondary"
+        onClick={() => {
+          void navigator.clipboard.writeText(text).then(
+            () => {
+              setDone((n) => n + 1);
+              flashCopied(wrap.current);
+            },
+            () => setDone(0),
+          );
+        }}
+      >
+        {done ? <DrawnTick key={done} className="copy-tick" /> : <IconCopy />}
+        {label}
+      </Button>
       {done ? (
-        <span className="swap-in" key="done">
-          <IconCheck />
+        <span className="copied-tip" role="status" key={done}>
+          Copied
         </span>
-      ) : (
-        <IconCopy />
-      )}
-      {done ? 'Copied' : label}
-    </Button>
+      ) : null}
+    </span>
+  );
+}
+
+/** The copied value's box flashes lime for a moment. */
+function flashCopied(from: Element | null) {
+  const box = from?.closest('.link-box, .code-group, .guest-secret, .guest-code, .kv, .panel');
+  if (!box || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  box.animate(
+    [
+      { boxShadow: 'inset 0 0 0 1px rgba(218, 244, 63, 0)' },
+      { boxShadow: 'inset 0 0 0 1px rgba(218, 244, 63, 0.75), 0 0 24px -6px rgba(218, 244, 63, 0.45)', offset: 0.15 },
+      { boxShadow: 'inset 0 0 0 1px rgba(218, 244, 63, 0)' },
+    ],
+    { duration: 1200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
   );
 }
 

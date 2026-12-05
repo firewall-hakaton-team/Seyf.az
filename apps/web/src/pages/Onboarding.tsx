@@ -1,3 +1,4 @@
+import { CheckField, type FieldState } from '../components/feedback';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { generateIdentity, generateRecoveryCode, toB64, wrapBackup, type IdentityKeys } from '@seyf/crypto';
 import type { Base } from '../App';
@@ -82,6 +83,12 @@ export function OnboardingPage({
     setStep('code');
   };
 
+  /** A group shakes when it is complete but wrong, and draws its check when it matches. */
+  const groupState = (v: string, want: string): FieldState => {
+    const a = norm(v);
+    if (!a || a.length < norm(want).length) return 'idle';
+    return a === norm(want) ? 'ok' : 'error';
+  };
   const allMatch = ask.length === 3 && ask.every((gi, i) => norm(typed[i] ?? '') === norm(groups[gi] ?? '#'));
 
   const register = async () => {
@@ -219,16 +226,18 @@ export function OnboardingPage({
               {ask.map((gi, i) => (
                 <label className="field" key={gi}>
                   <span className="field-label">Group {gi + 1}</span>
-                  <input
-                    className="input mono"
-                    value={typed[i]}
-                    maxLength={6}
-                    autoComplete="off"
-                    autoCorrect="off"
-                    autoCapitalize="characters"
-                    spellCheck={false}
-                    onChange={(e) => setTyped((t) => t.map((v, j) => (j === i ? e.target.value : v)))}
-                  />
+                  <CheckField state={groupState(typed[i] ?? '', groups[gi] ?? '')}>
+                    <input
+                      className="input mono"
+                      value={typed[i]}
+                      maxLength={6}
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      onChange={(e) => setTyped((t) => t.map((v, j) => (j === i ? e.target.value : v)))}
+                    />
+                  </CheckField>
                 </label>
               ))}
             </div>

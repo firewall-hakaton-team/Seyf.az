@@ -10,7 +10,7 @@ import { COUNT_FORMATS, type CountFormat } from './charts';
  *  - each card comes in as a blurred shell, then its content sharpens into place; cards follow
  *    each other in reading order, about 0.22 s apart;
  *  - inside a card, numbers count up from zero over ~2.6 s with a long ease-out, ring gauges
- *    sweep, the lime bar grows from a pill, list rows slide up one after another.
+ *    sweep, the lime bar grows from a pill, list rows rise out of a 4 px blur one after another.
  * It plays on every page, every tab switch and whenever data arrives, by watching the content
  * area: pages need no wrapper components. Motion runs it: motion/mini drives every property
  * through WAAPI (off the main thread, in step), motion's animate() counts the numbers. Styles are
@@ -25,9 +25,9 @@ const EASE_IN_OUT: Bezier = [0.77, 0, 0.175, 1];
 /** Pieces that enter on their own, in reading order. */
 const BLOCKS = '.page-head, .card, .banner, .tabs, .empty, p.tiny, p.small';
 /** Rows that slide up inside their block. */
-const ROWS = '.list-row, .table tbody tr';
-const STEP_MS = 90;
-const MAX_LEAD_MS = 600;
+const ROWS = '.list-row, .dl-row, .table tbody tr';
+const STEP_MS = 220;
+const MAX_LEAD_MS = 2000;
 /** Hidden content comes back by itself this long after its animation should have ended. */
 const FAILSAFE_MS = 600;
 const COUNT_S = 2.6;
@@ -88,7 +88,7 @@ function enter(block: HTMLElement, t: number) {
     tween(block, { opacity: '0', filter: 'blur(8px)', transform: 'translateY(8px)' }, { opacity: '1', filter: 'blur(0px)', transform: 'translateY(0px)' }, t, 0.6);
   }
   block.querySelectorAll<HTMLElement>(ROWS).forEach((row, j) => {
-    tween(row, { opacity: '0', transform: 'translateY(18px)' }, { opacity: '1', transform: 'translateY(0px)' }, t + 0.35 + Math.min(j, 8) * 0.1, 0.6);
+    tween(row, { opacity: '0', transform: 'translateY(14px)', filter: 'blur(4px)' }, { opacity: '1', transform: 'translateY(0px)', filter: 'blur(0px)' }, t + 0.35 + Math.min(j, 8) * 0.1, 0.6);
   });
   block.querySelectorAll<HTMLElement | SVGElement>('[data-count]').forEach((el) => countUp(el, t + 0.3));
   block.querySelectorAll('.ring-val').forEach((ring) => {
@@ -121,7 +121,7 @@ function enterRows(rows: HTMLElement[]) {
     const block = row.closest(BLOCKS);
     const base = Math.max(0, ((block && startsAt.get(block)) ?? now) - now) / 1000;
     if (reduced()) tween(row, { opacity: '0' }, { opacity: '1' }, base, 0.25);
-    else tween(row, { opacity: '0', transform: 'translateY(18px)' }, { opacity: '1', transform: 'translateY(0px)' }, base + 0.15 + Math.min(j, 8) * 0.1, 0.6);
+    else tween(row, { opacity: '0', transform: 'translateY(14px)', filter: 'blur(4px)' }, { opacity: '1', transform: 'translateY(0px)', filter: 'blur(0px)' }, base + 0.15 + Math.min(j, 8) * 0.1, 0.6);
   });
 }
 

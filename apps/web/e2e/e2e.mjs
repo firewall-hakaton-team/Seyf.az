@@ -503,7 +503,7 @@ try {
     await shot(L.page, 'leyla-13-send-guest');
     await L.page.getByRole('button', { name: 'Encrypt and send' }).click();
     await L.page.getByText(/Encrypted for 1 guest/).waitFor({ timeout: 30000 });
-    const link = (await L.page.locator('.guest-secret .link-box span').innerText()).trim();
+    const link = (await L.page.locator('.guest-secret .link-box > span:first-child').innerText()).trim();
     const code = (await L.page.locator('.guest-code').innerText()).trim();
     await shot(L.page, 'leyla-14-guest-link-shown-once');
     ok('guest: link carries the secret in the fragment, code shown apart', /^http:\/\/127\.0\.0\.1:5173\/g\/[0-9a-f-]{36}#[A-Za-z0-9_-]{43}$/.test(link) && /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(code), `${link.replace(/#.*/, '#…')} code ${code.length} chars`);

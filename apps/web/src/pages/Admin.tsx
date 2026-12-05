@@ -1,6 +1,7 @@
+import { RefreshButton } from '../components/feedback';
 import { useCallback, useEffect, useState } from 'react';
 import type { AdminLiveTransfer, AdminOverviewResponse } from '@seyf/contracts';
-import { IconAlert, IconBan, IconFileLock, IconLock, IconRefresh, IconShield, IconUsers } from '../components/Icons';
+import { IconAlert, IconBan, IconFileLock, IconLock, IconShield, IconUsers } from '../components/Icons';
 import { StatCard } from '../components/charts';
 import { Badge, Banner, Button, Dialog, LabelChip, Loading, PageHead } from '../components/ui';
 import { api, ApiError } from '../lib/api';
@@ -47,9 +48,7 @@ export function AdminPage() {
         title="Storage and transfers"
         sub="Sizes, owners and counts. No names, content or keys."
         actions={
-          <Button variant="ghost" size="sm" onClick={() => void load()}>
-            <IconRefresh /> Refresh
-          </Button>
+          <RefreshButton onClick={() => void load()} />
         }
       />
       {error ? <Banner tone="danger" title={error} /> : null}
