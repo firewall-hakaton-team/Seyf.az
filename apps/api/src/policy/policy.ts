@@ -217,7 +217,7 @@ export function checkCreateTransfer(f: CreateTransferFacts, now: Date): CreateTr
   if (!Number.isInteger(f.maxOpens) || f.maxOpens < 1) deny('maxOpens must be at least 1');
   if (f.maxOpens > rule.maxOpensMax) deny('maxOpens exceeds the label maximum');
 
-  if (!Number.isSafeInteger(f.ctLen) || f.ctLen < 0 || f.ctLen > SIZES.OBJECT_MAX) deny('ctLen out of range');
+  if (!Number.isSafeInteger(f.ctLen) || f.ctLen < 0 || f.ctLen > SIZES.TRANSFER_MAX) deny('ctLen out of range');
 
   // Guest links: allowed by the label, at most MAX, one per address.
   const guests = f.guestEmails ?? [];
@@ -269,6 +269,7 @@ export interface Manifest {
   recipients: ManifestRecipient[];
   chunk_size: number;
   ct_len: number;
+  parts?: number[];
   ct_hash: string;
   meta_hash: string;
   key_commit: string;
@@ -291,6 +292,12 @@ export const MANIFEST_KEYS = [
   'key_commit',
 ] as const;
 
+export const MANIFEST_KEYS_MULTI = [...MANIFEST_KEYS.slice(0, 11), 'parts', ...MANIFEST_KEYS.slice(11)] as const;
+
+export function manifestKeys(v: unknown): readonly string[] {
+  return v === 2 ? MANIFEST_KEYS_MULTI : MANIFEST_KEYS;
+}
+
 export interface ManifestBodyFacts {
   callerId: string;
   transferId: string;
@@ -302,7 +309,7 @@ export interface ManifestBodyFacts {
 }
 
 export function checkManifestMatchesBody(m: Manifest, b: ManifestBodyFacts): void {
-  if (m.v !== 1) deny('manifest version');
+  if (m.v !== 1 && m.v !== 2) deny('manifest version');
   if (m.suite !== 'seyf-v1') deny('manifest suite');
   if (!sameId(m.transfer_id, b.transferId)) deny('manifest transfer_id');
   if (!sameId(m.sender?.id, b.callerId)) deny('manifest sender');
@@ -310,6 +317,17 @@ export function checkManifestMatchesBody(m: Manifest, b: ManifestBodyFacts): voi
   if (typeof m.expires_at !== 'string' || m.expires_at !== b.expiresAt) deny('manifest expires_at');
   if (m.max_opens !== b.maxOpens) deny('manifest max_opens');
   if (m.ct_len !== b.ctLen) deny('manifest ct_len');
+  if (m.v === 1 && m.ct_len > SIZES.OBJECT_MAX) deny('ctLen out of range');
+  if (m.v === 2) {
+    const parts = Array.isArray(m.parts) ? m.parts : [];
+    if (parts.length < 2 || parts.length > SIZES.MAX_FILES) deny('manifest parts');
+    let sum = 0;
+    for (const n of parts) {
+      if (!Number.isSafeInteger(n) || n < 1 || n > SIZES.OBJECT_MAX) deny('manifest part size');
+      sum += n;
+    }
+    if (sum !== m.ct_len) deny('manifest parts');
+  }
   if (m.chunk_size !== SIZES.CHUNK_SIZE) deny('manifest chunk_size');
   if (!Array.isArray(m.recipients) || m.recipients.length !== b.recipientIds.length) deny('manifest recipients');
   m.recipients.forEach((r, i) => {

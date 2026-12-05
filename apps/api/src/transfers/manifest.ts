@@ -1,6 +1,6 @@
 import { SIZES } from '@seyf/contracts';
 import { decodeB64Strict, isUuidV4 } from '../platform/b64.js';
-import { MANIFEST_KEYS, PolicyDenied, type Manifest } from '../policy/policy.js';
+import { manifestKeys, PolicyDenied, type Manifest } from '../policy/policy.js';
 
 export const MANIFEST_SIG_LABEL = Buffer.from('seyf/v1/manifest\n', 'utf8');
 
@@ -31,7 +31,8 @@ export function parseManifest(bytes: Buffer): Manifest {
   if (!m || typeof m !== 'object' || Array.isArray(m)) bad('manifest is not an object');
   const o = m as Record<string, unknown>;
   const keys = Object.keys(o);
-  if (keys.length !== MANIFEST_KEYS.length || keys.some((k, i) => k !== MANIFEST_KEYS[i])) bad('manifest fields');
+  const expected = manifestKeys(o.v);
+  if (keys.length !== expected.length || keys.some((k, i) => k !== expected[i])) bad('manifest fields');
 
   if (typeof o.v !== 'number' || typeof o.suite !== 'string') bad('manifest version');
   if (!isUuidV4(o.transfer_id)) bad('manifest transfer_id');
@@ -52,6 +53,7 @@ export function parseManifest(bytes: Buffer): Manifest {
     if (!fp || fp.length < 16 || fp.length > 64) bad('manifest recipient x_fp');
   }
   if (!Number.isSafeInteger(o.chunk_size) || !Number.isSafeInteger(o.ct_len)) bad('manifest sizes');
+  if (o.v === 2 && (!Array.isArray(o.parts) || !(o.parts as unknown[]).every((n) => Number.isSafeInteger(n)))) bad('manifest parts');
   b64Len(o.ct_hash, 32, 'ct_hash');
   b64Len(o.meta_hash, 32, 'meta_hash');
   b64Len(o.key_commit, 32, 'key_commit');

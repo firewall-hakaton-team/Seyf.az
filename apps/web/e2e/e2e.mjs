@@ -241,6 +241,41 @@ try {
   await R.page.getByText('Marked as DOCX, but it is not one').waitFor({ timeout: 30000 });
   ok('fake DOCX: warning banner, no viewer frame', (await R.page.locator('iframe.viewer-frame').count()) === 0);
 
+  /* 6c. Several files in one transfer: one flagged file needs a reason for all; each file comes back intact */
+  {
+    const files = [
+      { name: 'contract.txt', mimeType: 'text/plain', buffer: Buffer.from('Service contract, nothing sensitive.\n') },
+      { name: 'payments.csv', mimeType: 'text/csv', buffer: Buffer.from('payee,account\nVendor,AZ21NABZ00000000137010001944\n') },
+      { name: 'scan.bin', mimeType: 'application/octet-stream', buffer: Buffer.from(Array.from({ length: 70_000 }, (_, i) => (i * 31) & 255)) },
+    ];
+    await L.page.goto(APP + '/send');
+    await L.page.locator('input[type=file]').setInputFiles(files);
+    await L.page.locator('.verdict .strong').filter({ hasText: /^Sensitive data found$/ }).waitFor({ timeout: 30000 });
+    await L.page.getByLabel('Search recipients').fill('rauf');
+    await L.page.locator('.result', { hasText: 'rauf@seyf.local' }).click();
+    await L.page.locator('.recipient-card').first().waitFor();
+    await L.page.locator('.choice:has(input[value="internal"])').click();
+    const asked = await L.page.getByRole('radiogroup', { name: 'Override reason' }).isVisible();
+    const blocked = !(await L.page.getByRole('button', { name: 'Encrypt and send' }).isEnabled());
+    ok('multi-file: one flagged file of three asks for a reason for the whole transfer', asked && blocked);
+    await L.page.locator('.choice:has(input[value="recipient-authorised"])').click();
+    await shot(L.page, 'leyla-20-multi-send');
+    await L.page.getByRole('button', { name: 'Encrypt and send' }).click();
+    await L.page.getByText(/Encrypted for 1 recipient/).waitFor({ timeout: 30000 });
+    const id = (await L.page.locator('code').filter({ hasText: /^[0-9a-f-]{36}$/ }).first().innerText()).trim();
+    await R.page.goto(`${APP}/t/${id}`);
+    await R.page.getByRole('button', { name: 'Open securely' }).click();
+    await R.page.getByRole('heading', { name: '3 files' }).waitFor({ timeout: 30000 });
+    await shot(R.page, 'rauf-20-multi-opened');
+    const same = [];
+    for (const [i, f] of files.entries()) {
+      await R.page.locator('.file-choice').nth(i).click();
+      const [d] = await Promise.all([R.page.waitForEvent('download'), R.page.getByRole('button', { name: `Download ${f.name}` }).click()]);
+      same.push(d.suggestedFilename() === f.name && fs.readFileSync(await d.path()).equals(f.buffer));
+    }
+    ok('multi-file: three files in one transfer, each download equals the original bytes', same.length === 3 && same.every(Boolean), same.join(','));
+  }
+
   /* 7. Tampered object → step 6 fails, DECRYPT_FAILED reported */
   const s4 = await sendFile(L.page, { name: 'notes.md', mime: 'text/markdown', buffer: Buffer.from('# Görüş qeydləri\nSabah 10:00.\n') });
   await fetch(`${HOOK}/tamper/${s4.id}`);

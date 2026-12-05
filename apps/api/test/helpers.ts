@@ -177,6 +177,7 @@ export interface TransferOpts {
   mutateManifest?: (m: Record<string, unknown>) => void;
   signer?: Uint8Array;
   requestReceipt?: boolean;
+  parts?: number[];
 }
 
 export function isoIn(ms: number): string {
@@ -188,10 +189,10 @@ export function buildTransfer(sender: TestUser, recipients: TestUser[], o: Trans
   const label = o.label ?? 'confidential';
   const maxOpens = o.maxOpens ?? 1;
   const expiresAt = o.expiresAt ?? isoIn(3_600_000);
-  const ctLen = o.ctLen ?? 1024;
+  const ctLen = o.ctLen ?? (o.parts ? o.parts.reduce((a, b) => a + b, 0) : 1024);
   const K = sodium.randombytes_buf(32);
   const manifestObj: Record<string, unknown> = {
-    v: 1,
+    v: o.parts ? 2 : 1,
     suite: 'seyf-v1',
     transfer_id: transferId,
     created_at: isoIn(0),
@@ -202,6 +203,7 @@ export function buildTransfer(sender: TestUser, recipients: TestUser[], o: Trans
     recipients: recipients.map((r) => ({ id: r.id, x_fp: b64(sodium.randombytes_buf(32)) })),
     chunk_size: 65536,
     ct_len: ctLen,
+    ...(o.parts ? { parts: o.parts } : {}),
     ct_hash: b64(sodium.randombytes_buf(32)),
     meta_hash: b64(sodium.randombytes_buf(32)),
     key_commit: b64(sodium.randombytes_buf(32)),

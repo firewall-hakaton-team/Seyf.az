@@ -143,6 +143,19 @@ The sender does not trust the API's check. `GET /api/transfers/:id/receipts` (ow
 
 **12. Dual control.** A `strictly-confidential` transfer (`LABEL_RULES.requiresApproval`) is created in state `pending`, and the open statement releases no key until a user with the `seyf-approver` realm role, who is not the sender, approves it (`POST /api/approvals/:id/approve`). The approver sees the label, sender, recipients, size, policy verdict and the sender's override reason, never the file, its name or a key. A rejection (`POST /api/approvals/:id/reject` with a reason) ends the transfer and erases every sealed key. A database check (`decided_by <> owner_id`) refuses self-approval even if the API is bypassed. Events: `APPROVAL_REQUESTED` on complete, `APPROVED`, `REJECTED`. Approvers are mailed on complete and recipients on approval, content-free. The expiry stays the one the sender signed in the manifest: moving it on approval would break the signature, so an approval must come before it.
 
+**13. Multi-file transfers.** One transfer carries one to ten files under one key `K`, one manifest, one sealed key per recipient and one stored object. A single file stays exactly the v1 format of sections 3 to 9. Two or more files use manifest `"v":2`:
+
+```
+ctx      = H("seyf/v1/ctx" ‖ 0x02 ‖ transfer_id(16) ‖ sender_id(16) ‖ sender_ed_pk(32) ‖ chunk_size(u32))
+K_file_i = crypto_kdf_derive_from_key(32, 16 + i, "seyffile", K)      i = 0 … n-1; K_meta and K_com as in section 3
+part_i   = "SEYF" ‖ 0x01 ‖ header_i(24) ‖ chunks                       section 4 with K_file_i and ad = ctx
+object   = part_0 ‖ … ‖ part_{n-1};  ct_len = length(object);  ct_hash = H(object)
+meta     = JSON{"files":[{name, type, size}, …]}                       one entry per part, same order, AEAD as in section 5
+manifest = the section 7 keys with "parts":[len(part_0), …] after "ct_len"
+```
+
+The recipient check is section 8 with three additions: step 2 requires 2 to 10 parts, each at least 46 bytes, adding up to `ct_len`. Step 9 requires one metadata entry per part. Each part is decrypted with its own key and must end in its own final tag. The version byte in `ctx` is bound by `key_commit`, so a v2 manifest re-signed as v1 fails at step 8, and a part moved to another position fails at step 9. One open releases `K` once and covers every file; `max_opens` counts opens of the transfer, not of a file. The recipient downloads the object once, sees the list, and views or saves each file separately. The label applies to every file. The policy check runs on each file in the sender's browser, and the transfer's verdict is the worst of them, so one flagged file needs the override for the whole transfer. Limits: 110 MB of ciphertext per file (`SIZES.OBJECT_MAX`), 250 MB per transfer (`SIZES.TRANSFER_MAX`), checked by the API against the manifest and by a database constraint. Guest links (section 10) wrap the same `K` and open every file.
+
 
 ## Audit chain
 

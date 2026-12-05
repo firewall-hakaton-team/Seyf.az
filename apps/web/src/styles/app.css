@@ -1492,6 +1492,38 @@ progress.bar::-moz-progress-bar {
   background: var(--bg-elev);
 }
 
+.file-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.file-choice {
+  display: flex;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s var(--ease);
+}
+
+.file-choice:hover {
+  border-color: var(--border-strong);
+}
+
+.file-choice.active {
+  border-color: var(--accent);
+}
+
 /* search results */
 .results {
   margin-top: 8px;

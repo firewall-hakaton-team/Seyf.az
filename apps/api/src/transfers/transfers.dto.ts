@@ -68,7 +68,7 @@ export class CreateTransferDto implements CreateTransferRequest {
   @IsString() @MaxLength(b64Max(SIZES.MANIFEST_MAX)) manifest!: string;
   @IsString() @MaxLength(b64Max(SIZES.SIGNATURE)) manifestSig!: string;
   @IsString() @MaxLength(b64Max(SIZES.META_CT_MAX)) metaCt!: string;
-  @IsInt() @Min(0) @Max(SIZES.OBJECT_MAX) ctLen!: number;
+  @IsInt() @Min(0) @Max(SIZES.TRANSFER_MAX) ctLen!: number;
   @IsIn(LABELS) label!: Label;
   @IsString() @Matches(ISO_UTC) expiresAt!: string;
   @IsInt() @Min(1) @Max(1000) maxOpens!: number;
