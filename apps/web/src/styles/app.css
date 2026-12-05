@@ -1,78 +1,61 @@
-/* Seyf design system — calm control room. One accent (vault teal), dark by default, light theme.
-   No external fonts: system stack only (CSP font-src 'self'; nothing to load). */
+/* Seyf design system. Visual language taken from the reference dashboard video:
+   near-black canvas, glossy charcoal cards lit from the top, one lime accent with glow,
+   pill controls, rows as inset tiles. Dark only (the reference has no light variant).
+   No external fonts: system stack only (CSP font-src 'self'). */
 
 :root,
-[data-theme='dark'] {
-  color-scheme: dark;
-  --bg: #090d12;
-  --bg-elev: #0c1117;
-  --surface: #11171f;
-  --surface-2: #161d27;
-  --surface-3: #1c2430;
-  --border: #212a36;
-  --border-strong: #2d3846;
-  --text: #e6ecf2;
-  --text-2: #b0bbc8;
-  --muted: #7b8796;
-  --faint: #566271;
-  --accent: #2fc4b2;
-  --accent-strong: #5ad9c8;
-  --accent-ink: #032420;
-  --accent-soft: rgba(47, 196, 178, 0.11);
-  --accent-line: rgba(47, 196, 178, 0.38);
-  --ok: #3fcf8e;
-  --ok-soft: rgba(63, 207, 142, 0.12);
-  --warn: #e9b44c;
-  --warn-soft: rgba(233, 180, 76, 0.12);
-  --danger: #f26b6e;
-  --danger-soft: rgba(242, 107, 110, 0.12);
-  --info: #74a8f7;
-  --info-soft: rgba(116, 168, 247, 0.12);
-  --shadow: 0 1px 0 rgba(255, 255, 255, 0.025) inset, 0 12px 32px -12px rgba(0, 0, 0, 0.6);
-  --shadow-pop: 0 24px 64px -16px rgba(0, 0, 0, 0.7);
-  --backdrop: rgba(4, 7, 10, 0.66);
-  --topbar: rgba(9, 13, 18, 0.78);
-}
-
+[data-theme='dark'],
 [data-theme='light'] {
-  color-scheme: light;
-  --bg: #f3f5f8;
-  --bg-elev: #eef1f5;
-  --surface: #ffffff;
-  --surface-2: #f6f8fa;
-  --surface-3: #edf1f5;
-  --border: #e0e6ec;
-  --border-strong: #cbd4de;
-  --text: #0c1520;
-  --text-2: #364352;
-  --muted: #627080;
-  --faint: #8a96a4;
-  --accent: #0c8a7c;
-  --accent-strong: #08705f;
-  --accent-ink: #ffffff;
-  --accent-soft: rgba(12, 138, 124, 0.09);
-  --accent-line: rgba(12, 138, 124, 0.36);
-  --ok: #188a55;
-  --ok-soft: rgba(24, 138, 85, 0.1);
-  --warn: #a96a00;
-  --warn-soft: rgba(196, 128, 0, 0.11);
-  --danger: #c9383c;
-  --danger-soft: rgba(201, 56, 60, 0.09);
-  --info: #2f6fd1;
-  --info-soft: rgba(47, 111, 209, 0.09);
-  --shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 8px 24px -12px rgba(16, 24, 40, 0.12);
-  --shadow-pop: 0 24px 64px -16px rgba(16, 24, 40, 0.3);
-  --backdrop: rgba(15, 23, 32, 0.4);
-  --topbar: rgba(243, 245, 248, 0.82);
+  color-scheme: dark;
+  --bg: #050505;
+  --bg-elev: #0b0b0c;
+  --surface: #111113;
+  --surface-2: #1a1c20;
+  --surface-3: #24262a;
+  --border: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.12);
+  --text: #f4f4f2;
+  --text-2: #c9c9c9;
+  --muted: #8b8b8d;
+  --faint: #5c5c60;
+  --accent: #daf43f;
+  --accent-strong: #e3f659;
+  --accent-deep: #b9cf2c;
+  --accent-ink: #0d1002;
+  --accent-soft: rgba(218, 244, 63, 0.1);
+  --accent-line: rgba(218, 244, 63, 0.34);
+  --accent-glow: 0 0 24px -4px rgba(218, 244, 63, 0.55);
+  --ok: #daf43f;
+  --ok-soft: rgba(218, 244, 63, 0.1);
+  --warn: #f2b54a;
+  --warn-soft: rgba(242, 181, 74, 0.12);
+  --danger: #ff5f5f;
+  --danger-soft: rgba(255, 95, 95, 0.12);
+  --info: #c9c9c9;
+  --info-soft: rgba(255, 255, 255, 0.06);
+  --card: linear-gradient(180deg, #1d1d1f 0%, #101012 48%, #08080a 100%);
+  --card-hi: radial-gradient(120% 70% at 50% 0%, rgba(255, 255, 255, 0.07), transparent 60%);
+  --tile: linear-gradient(180deg, #1c1e22 0%, #15161a 100%);
+  --lime-grad: linear-gradient(180deg, #e9fb6a 0%, #daf43f 45%, #c3d935 100%);
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 20px 40px -24px rgba(0, 0, 0, 0.9);
+  --shadow-pop: 0 1px 0 rgba(255, 255, 255, 0.07) inset, 0 40px 80px -24px rgba(0, 0, 0, 0.95);
+  --backdrop: rgba(0, 0, 0, 0.72);
+  --topbar: rgba(5, 5, 5, 0.82);
 }
 
 :root {
-  --font: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'Inter', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI Variable Text', 'Segoe UI', 'Inter', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --mono: ui-monospace, 'SF Mono', 'Cascadia Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
-  --r-sm: 8px;
-  --r: 12px;
-  --r-lg: 16px;
+  --r-sm: 12px;
+  --r: 18px;
+  --r-lg: 22px;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  /* motion: state changes only, transform + opacity, exits shorter than entrances */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-press: 160ms;
+  --dur-swap: 200ms;
+  --dur-modal-in: 240ms;
+  --dur-modal-out: 180ms; /* keep in sync with MODAL_EXIT_MS in components/ui.tsx */
 }
 
 /* ---------------- base ---------------- */
@@ -539,14 +522,15 @@ hr {
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease), transform 80ms var(--ease);
+  transition: background 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease), transform var(--dur-press) var(--ease-out);
   text-decoration: none;
 }
 .btn:hover {
   text-decoration: none;
 }
-.btn:active:not(:disabled) {
-  transform: translateY(1px);
+.btn:active:not(:disabled),
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 .btn svg {
   width: 16px;
@@ -614,6 +598,7 @@ hr {
   background: var(--surface);
   color: var(--text-2);
   cursor: pointer;
+  transition: background 120ms var(--ease), color 120ms var(--ease), transform var(--dur-press) var(--ease-out);
 }
 .icon-btn:hover {
   color: var(--text);
@@ -1315,7 +1300,7 @@ progress.bar::-moz-progress-bar {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-ink);
-  animation: pop 220ms var(--ease);
+  animation: pop var(--dur-swap) var(--ease-out);
 }
 .step.fail {
   color: var(--danger);
@@ -1347,7 +1332,7 @@ progress.bar::-moz-progress-bar {
 }
 @keyframes pop {
   from {
-    transform: scale(0.6);
+    transform: scale(0.9);
   }
   to {
     transform: scale(1);
@@ -1505,13 +1490,44 @@ dialog.modal {
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow-pop);
+  /* closed state = exit target; display/overlay stay discrete so the close can play */
+  opacity: 0;
+  transform: scale(0.96);
+  transition:
+    opacity var(--dur-modal-out) var(--ease-out),
+    transform var(--dur-modal-out) var(--ease-out),
+    overlay var(--dur-modal-out) var(--ease-out) allow-discrete,
+    display var(--dur-modal-out) var(--ease-out) allow-discrete;
+}
+dialog.modal:not([open]) {
+  pointer-events: none; /* no second click on a closing dialog */
+}
+dialog.modal[open] {
+  opacity: 1;
+  transform: none;
+  transition-duration: var(--dur-modal-in);
 }
 dialog.modal::backdrop {
   background: var(--backdrop);
   backdrop-filter: blur(3px);
+  opacity: 0;
+  transition:
+    opacity var(--dur-modal-out) var(--ease-out),
+    overlay var(--dur-modal-out) var(--ease-out) allow-discrete,
+    display var(--dur-modal-out) var(--ease-out) allow-discrete;
 }
-dialog.modal[open] {
-  animation: rise 180ms var(--ease);
+dialog.modal[open]::backdrop {
+  opacity: 1;
+  transition-duration: var(--dur-modal-in);
+}
+@starting-style {
+  dialog.modal[open] {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  dialog.modal[open]::backdrop {
+    opacity: 0;
+  }
 }
 .modal-head {
   display: flex;
@@ -1557,14 +1573,17 @@ dialog.modal[open] {
   background: var(--surface-2);
   border-radius: 0 0 var(--r-lg) var(--r-lg);
 }
-@keyframes rise {
-  from {
+/* icon that swaps in to confirm an action (copy → check) */
+.swap-in {
+  display: inline-grid;
+  transition:
+    opacity var(--dur-swap) var(--ease-out),
+    transform var(--dur-swap) var(--ease-out);
+}
+@starting-style {
+  .swap-in {
     opacity: 0;
-    transform: translateY(8px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: none;
+    transform: scale(0.9);
   }
 }
 
@@ -1763,13 +1782,39 @@ dialog.modal[open] {
   }
 }
 
+/* Reduced motion: keep fades and colour, drop movement. Spinners keep turning: they are the
+   only sign that work is in progress. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
+  .btn:active:not(:disabled),
+  .icon-btn:active:not(:disabled) {
+    transform: none;
+  }
+  dialog.modal,
+  dialog.modal[open],
+  .swap-in {
+    transform: none;
+  }
+  @starting-style {
+    dialog.modal[open],
+    .swap-in {
+      transform: none;
+    }
+  }
+  .step.ok .ind {
+    animation: none;
+  }
+  .bar-indeterminate::after {
+    width: 100%;
+    background: var(--accent-line);
+    animation: breathe 1.6s ease-in-out infinite alternate;
+  }
+}
+@keyframes breathe {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
   }
 }
 
