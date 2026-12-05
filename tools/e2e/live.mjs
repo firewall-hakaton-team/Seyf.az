@@ -80,9 +80,6 @@ async function onboard(page, name) {
     await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1].toLowerCase());
   }
   await page.getByRole('button', { name: 'Register my keys' }).click();
-  await page.getByText('Your keys are ready').waitFor({ timeout: 30000 });
-  await shot(page, `${name}-keys-ready`);
-  await page.getByRole('button', { name: 'Open Seyf' }).click();
   await page.getByRole('heading', { name: 'Inbox' }).waitFor({ timeout: 30000 });
 }
 
@@ -99,9 +96,7 @@ async function loginAndEnrol(browser, user) {
     if (!codes[user]) throw new Error(`${user} has keys on the server but no saved recovery code; reset the stack volumes`);
     await u.page.getByPlaceholder('XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX').fill(codes[user]);
     await u.page.getByPlaceholder('XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX').press('Enter');
-    await u.page.getByText('Keys restored on this device').waitFor({ timeout: 30000 });
     recovered.push(user);
-    await u.page.getByRole('button', { name: 'Open Seyf' }).click();
     await inbox.waitFor({ timeout: 30000 });
   }
   return u;

@@ -5,11 +5,8 @@ import { usePath } from '../lib/router';
 import {
   BrandMark,
   IconAlert,
-  IconChain,
-  IconDevice,
   IconInbox,
   IconLedger,
-  IconLock,
   IconOutbox,
   IconSend,
   IconShield,
@@ -31,35 +28,15 @@ function AnchorStatus() {
   const { anchor } = useApp();
   switch (anchor.status) {
     case 'ok':
-      return (
-        <span className="status-item ok" title="The audit entry this device remembered from an earlier visit still has the same hash.">
-          <IconChain /> Audit head #{anchor.seq} unchanged
-        </span>
-      );
+      return <div className="anchor" title="The audit entry this device saw earlier still has the same hash.">Audit log unchanged since #{anchor.seq}</div>;
     case 'first':
-      return (
-        <span className="status-item" title="This device has not remembered an audit head yet; it records one now and checks it next time.">
-          <IconChain /> Audit head recorded
-        </span>
-      );
+      return <div className="anchor">Audit log position noted</div>;
     case 'changed':
-      return (
-        <span className="status-item bad">
-          <IconAlert /> Audit history changed
-        </span>
-      );
+      return <div className="anchor bad">Audit history changed</div>;
     case 'error':
-      return (
-        <span className="status-item">
-          <IconChain /> Audit head not checked
-        </span>
-      );
+      return <div className="anchor">Audit log not checked</div>;
     default:
-      return (
-        <span className="status-item">
-          <span className="spinner" aria-hidden="true" /> Checking audit head…
-        </span>
-      );
+      return <div className="anchor">Checking audit log…</div>;
   }
 }
 
@@ -119,6 +96,7 @@ export function Shell({ children }: { children: ReactNode }) {
             <div className="fp-mini" title="Your key fingerprint">
               {ownFp.split(' ').slice(0, 3).join(' ')}
             </div>
+            <AnchorStatus />
           </div>
           <div className="foot-actions">
             <button type="button" className="text-btn" onClick={toggleTheme}>
@@ -143,17 +121,6 @@ export function Shell({ children }: { children: ReactNode }) {
             </div>
           </div>
         ) : null}
-        <div className="topbar">
-          <div className="status-strip">
-            <span className="status-item ok">
-              <IconLock /> Encrypted in this browser
-            </span>
-            <span className="status-item ok">
-              <IconDevice /> Keys on this device
-            </span>
-            <AnchorStatus />
-          </div>
-        </div>
         <main className="content">{children}</main>
       </div>
     </div>

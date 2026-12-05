@@ -1,22 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  fingerprint,
-  formatFingerprint,
-  generateIdentity,
-  generateRecoveryCode,
-  toB64,
-  wrapBackup,
-  type IdentityKeys,
-} from '@seyf/crypto';
+import { generateIdentity, generateRecoveryCode, toB64, wrapBackup, type IdentityKeys } from '@seyf/crypto';
 import type { Base } from '../App';
 import { BrandMark, IconArrowLeft } from '../components/Icons';
-import { Banner, Button, CopyButton, Fingerprint, More } from '../components/ui';
+import { Banner, Button, CopyButton, More } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { signOut } from '../lib/auth';
 import { zero } from '../lib/bytes';
 import { onWipe } from '../lib/wipe';
 
-type Step = 'intro' | 'code' | 'confirm' | 'done';
+type Step = 'intro' | 'code' | 'confirm';
 
 interface Pending {
   keys: IdentityKeys;
@@ -42,7 +34,17 @@ function pickThree(n: number): number[] {
   return idx.slice(0, 3).sort((a, b) => a - b);
 }
 
-export function OnboardingPage({ base, deviceHasKeys, onDone, onNeedRecovery }: { base: Base; deviceHasKeys: boolean; onDone: (k: IdentityKeys) => void; onNeedRecovery: () => void }) {
+export function OnboardingPage({
+  base,
+  deviceHasKeys,
+  onDone,
+  onNeedRecovery,
+}: {
+  base: Base;
+  deviceHasKeys: boolean;
+  onDone: (k: IdentityKeys) => void;
+  onNeedRecovery: () => void;
+}) {
   const [step, setStep] = useState<Step>('intro');
   const [stored, setStored] = useState(false);
   const [typed, setTyped] = useState<string[]>(['', '', '']);
@@ -50,7 +52,6 @@ export function OnboardingPage({ base, deviceHasKeys, onDone, onNeedRecovery }: 
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const pending = useRef<Pending | null>(null);
-  const [done, setDone] = useState<{ keys: IdentityKeys; fp: string } | null>(null);
 
   // The recovery code lives only in this component's memory and is zeroed when we leave.
   useEffect(() => {
@@ -71,7 +72,13 @@ export function OnboardingPage({ base, deviceHasKeys, onDone, onNeedRecovery }: 
   const create = () => {
     const id = generateIdentity(base.me.userId);
     const rc = generateRecoveryCode();
-    pending.current = { keys: id.keys, keyRecord: id.keyRecord, krSig: id.krSig, code: rc.code, display: rc.display };
+    pending.current = {
+      keys: id.keys,
+      keyRecord: id.keyRecord,
+      krSig: id.krSig,
+      code: rc.code,
+      display: rc.display,
+    };
     setStep('code');
   };
 
@@ -84,18 +91,34 @@ export function OnboardingPage({ base, deviceHasKeys, onDone, onNeedRecovery }: 
     setError(null);
     try {
       const backup = wrapBackup(p.keys, p.code);
-      await api.registerKeys({ keyRecord: toB64(p.keyRecord), krSig: toB64(p.krSig), backup: toB64(backup) });
+      await api.registerKeys({
+        keyRecord: toB64(p.keyRecord),
+        krSig: toB64(p.krSig),
+        backup: toB64(backup),
+      });
       const now = new Date().toISOString();
       await base.db.saveKeysAndPin(
-        { userId: p.keys.userId, edPk: p.keys.edPk, edSk: p.keys.edSk, xPk: p.keys.xPk, xSk: p.keys.xSk, storedAt: now },
-        { userId: p.keys.userId, edPk: p.keys.edPk, xPk: p.keys.xPk, pinnedAt: now, source: 'generated' },
+        {
+          userId: p.keys.userId,
+          edPk: p.keys.edPk,
+          edSk: p.keys.edSk,
+          xPk: p.keys.xPk,
+          xSk: p.keys.xSk,
+          storedAt: now,
+        },
+        {
+          userId: p.keys.userId,
+          edPk: p.keys.edPk,
+          xPk: p.keys.xPk,
+          pinnedAt: now,
+          source: 'generated',
+        },
       );
       zero(p.code);
       const keys = p.keys;
       pending.current = null;
       setTyped(['', '', '']);
-      setDone({ keys, fp: formatFingerprint(fingerprint(keys.userId, keys.edPk, keys.xPk)) });
-      setStep('done');
+      onDone(keys);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         setConflict(true);
@@ -108,7 +131,7 @@ export function OnboardingPage({ base, deviceHasKeys, onDone, onNeedRecovery }: 
     }
   };
 
-  const stepNo = { intro: 0, code: 1, confirm: 2, done: 3 }[step];
+  const stepNo = { intro: 0, code: 1, confirm: 2 }[step];
 
   return (
     <div className="gate">
@@ -124,7 +147,7 @@ export function OnboardingPage({ base, deviceHasKeys, onDone, onNeedRecovery }: 
         </Button>
       </div>
       <div className="steps-bar" aria-hidden="true">
-        {[0, 1, 2, 3].map((i) => (
+        {[0, 1, 2].map((i) => (
           <span key={i} className={i <= stepNo ? 'on' : ''} />
         ))}
       </div>
@@ -229,22 +252,6 @@ export function OnboardingPage({ base, deviceHasKeys, onDone, onNeedRecovery }: 
                 Register my keys
               </Button>
             )}
-          </div>
-        </div>
-      ) : null}
-
-      {step === 'done' && done ? (
-        <div className="card">
-          <div className="card-body stack">
-            <h2>Your keys are ready</h2>
-            <p className="muted">Your fingerprint. Colleagues compare it to confirm the key is yours.</p>
-            <Fingerprint value={done.fp} size="lg" />
-          </div>
-          <div className="card-foot row">
-            <span className="spacer" />
-            <Button variant="primary" onClick={() => onDone(done.keys)}>
-              Open Seyf
-            </Button>
           </div>
         </div>
       ) : null}

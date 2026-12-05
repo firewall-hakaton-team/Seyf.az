@@ -41,9 +41,6 @@ async function onboard(page, name) {
   const labels = await page.locator('.retype .field-label').allTextContents();
   for (let i = 0; i < 3; i++) await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1].toLowerCase());
   await page.getByRole('button', { name: 'Register my keys' }).click();
-  await page.getByText('Your keys are ready').waitFor();
-  await shot(page, `${name}-02-keys-ready`);
-  await page.getByRole('button', { name: 'Open Seyf' }).click();
   await page.getByRole('heading', { name: 'Inbox' }).waitFor();
   return groups.join('-');
 }
@@ -78,7 +75,7 @@ try {
     await page.waitForTimeout(2500);
     const body = await page.locator('body').innerText();
     const wasmErr = consoleLog.filter((c) => c.tag === 'nowasm' && /WebAssembly|wasm-unsafe-eval|Content Security Policy/i.test(c.text));
-    ok('negative control: without wasm-unsafe-eval libsodium cannot initialise', !/Create your encryption keys/.test(body) && wasmErr.length > 0, wasmErr[0]?.text.slice(0, 140));
+    ok('negative control: without wasm-unsafe-eval libsodium cannot initialise', !/Create your keys/.test(body) && wasmErr.length > 0, wasmErr[0]?.text.slice(0, 140));
     await shot(page, '00-negative-control-no-wasm');
     await ctx.close();
   }
@@ -201,7 +198,7 @@ try {
 
   /* 10. Audit anchor: reload matches, then the server rewrites history → loud banner */
   await L.page.goto(APP + '/');
-  await L.page.getByText(/Audit head #\d+ unchanged/).waitFor();
+  await L.page.getByText(/Audit log unchanged since #\d+/).waitFor();
   ok('audit anchor remembered and matched on reload', true);
   await fetch(`${HOOK}/rewrite-audit`);
   await L.page.goto(APP + '/');
