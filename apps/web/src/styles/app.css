@@ -1,72 +1,74 @@
-/* Seyf app styles. Palette from the landing page: warm black, paper white, one ember accent. System fonts. */
+/* Seyf app styles. System fonts. */
 
+/* Palette: Sanzo Wada, A Dictionary of Color Combinations, no. 152 (black, light glaucous blue,
+   Etruscan red, Hay's russet). The backup palette, no. 171, is kept at the end of this file. */
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
-  --bg: #101010;
-  --bg-elev: #0c0b0a;
-  --surface: #151413;
-  --surface-2: #1b1917;
-  --surface-3: #24211e;
-  --border: rgba(242, 237, 230, 0.1);
-  --border-strong: rgba(242, 237, 230, 0.2);
-  --text: #f2ede6;
-  --text-2: rgba(242, 237, 230, 0.74);
-  --muted: rgba(242, 237, 230, 0.5);
-  --faint: rgba(242, 237, 230, 0.32);
-  --accent: #ff8a3d;
-  --accent-strong: #ffa463;
-  --accent-ink: #101010;
-  --accent-soft: rgba(255, 138, 61, 0.09);
-  --accent-line: rgba(255, 138, 61, 0.42);
-  --ok: #b5cf8a;
-  --ok-soft: rgba(181, 207, 138, 0.09);
-  --warn: #ffc566;
-  --warn-soft: rgba(255, 197, 102, 0.09);
-  --danger: #ff6a55;
-  --danger-soft: rgba(255, 106, 85, 0.1);
-  --info: #d9c9ae;
-  --info-soft: rgba(217, 201, 174, 0.08);
+  --bg: #111314;
+  --bg-elev: #0d0f10;
+  --surface: #171a1b;
+  --surface-2: #1c2021;
+  --surface-3: #252a2b;
+  --border: rgba(221, 233, 236, 0.11);
+  --border-strong: rgba(221, 233, 236, 0.22);
+  --text: #dde9ec;
+  --text-2: rgba(221, 233, 236, 0.76);
+  --muted: rgba(221, 233, 236, 0.54);
+  --faint: rgba(221, 233, 236, 0.36);
+  --accent: #c55347;
+  --accent-strong: #d06a5f;
+  --accent-ink: #fbf1ee;
+  --accent-soft: rgba(197, 83, 71, 0.1);
+  --accent-line: rgba(197, 83, 71, 0.45);
+  --ok: #a5c8d1;
+  --ok-soft: rgba(165, 200, 209, 0.1);
+  --warn: #d9a06a;
+  --warn-soft: rgba(217, 160, 106, 0.1);
+  --danger: #e86a5c;
+  --danger-soft: rgba(232, 106, 92, 0.1);
+  --info: #a5c8d1;
+  --info-soft: rgba(165, 200, 209, 0.1);
   --shadow: none;
   --shadow-pop: 0 30px 80px -20px rgba(0, 0, 0, 0.8);
-  --backdrop: rgba(8, 7, 6, 0.72);
-  --topbar: rgba(16, 16, 16, 0.86);
-  --grain-opacity: 0.045;
-  --glow: radial-gradient(1100px 520px at 78% -12%, rgba(255, 138, 61, 0.075), transparent 62%);
+  --backdrop: rgba(6, 8, 9, 0.72);
+  --topbar: rgba(17, 19, 20, 0.88);
+  --grain-opacity: 0.03;
+  --glow: none;
 }
 
 [data-theme='light'] {
   color-scheme: light;
-  --bg: #f3ead8;
-  --bg-elev: #ede2cc;
-  --surface: #f8f1e4;
-  --surface-2: #efe5d2;
-  --surface-3: #e6dac3;
-  --border: rgba(16, 16, 16, 0.12);
-  --border-strong: rgba(16, 16, 16, 0.24);
-  --text: #121110;
-  --text-2: rgba(18, 17, 16, 0.76);
-  --muted: rgba(18, 17, 16, 0.56);
-  --faint: rgba(18, 17, 16, 0.38);
-  --accent: #c2500e;
-  --accent-strong: #a3430b;
-  --accent-ink: #f8f1e4;
-  --accent-soft: rgba(194, 80, 14, 0.08);
-  --accent-line: rgba(194, 80, 14, 0.42);
-  --ok: #4f6f22;
-  --ok-soft: rgba(79, 111, 34, 0.09);
-  --warn: #9a5a00;
-  --warn-soft: rgba(154, 90, 0, 0.09);
-  --danger: #b8321f;
-  --danger-soft: rgba(184, 50, 31, 0.08);
-  --info: #6b5634;
-  --info-soft: rgba(107, 86, 52, 0.08);
+  --bg: #eef3f4;
+  --bg-elev: #e4ecee;
+  --surface: #f8fbfb;
+  --surface-2: #e8eff1;
+  --surface-3: #dce6e9;
+  --border: rgba(17, 19, 20, 0.12);
+  --border-strong: rgba(17, 19, 20, 0.24);
+  --text: #111314;
+  --text-2: rgba(17, 19, 20, 0.76);
+  --muted: rgba(17, 19, 20, 0.56);
+  --faint: rgba(17, 19, 20, 0.38);
+  --accent: #b0463b;
+  --accent-strong: #933a31;
+  --accent-ink: #fbf1ee;
+  --accent-soft: rgba(176, 70, 59, 0.08);
+  --accent-line: rgba(176, 70, 59, 0.42);
+  --ok: #2f6b78;
+  --ok-soft: rgba(47, 107, 120, 0.09);
+  --warn: #8a5a00;
+  --warn-soft: rgba(138, 90, 0, 0.09);
+  --danger: #b3352a;
+  --danger-soft: rgba(179, 53, 42, 0.08);
+  --info: #3f6f7c;
+  --info-soft: rgba(63, 111, 124, 0.08);
   --shadow: none;
-  --shadow-pop: 0 30px 80px -24px rgba(60, 40, 10, 0.35);
-  --backdrop: rgba(40, 30, 15, 0.35);
-  --topbar: rgba(243, 234, 216, 0.88);
-  --grain-opacity: 0.07;
-  --glow: radial-gradient(1100px 520px at 78% -12%, rgba(194, 80, 14, 0.07), transparent 62%);
+  --shadow-pop: 0 30px 80px -24px rgba(20, 40, 45, 0.3);
+  --backdrop: rgba(17, 19, 20, 0.35);
+  --topbar: rgba(238, 243, 244, 0.88);
+  --grain-opacity: 0.05;
+  --glow: none;
 }
 
 :root {
@@ -1533,7 +1535,7 @@ progress.bar::-moz-progress-bar {
   height: min(80vh, 1100px);
   border: 1px solid var(--border);
   border-radius: var(--r);
-  background: #1a1816;
+  background: #15181a;
 }
 .viewer-frame.hidden {
   position: absolute;
@@ -2200,3 +2202,9 @@ body {
 .input {
   font-size: 14.5px;
 }
+
+/* Backup palette, Wada no. 171 (black, glaucous green, yellow orange, burnt lake). To switch, replace the
+   dark token values above with these:
+   --bg #111314; --text #dbe8e1; --accent #f99d1b; --accent-strong #fab04a; --accent-ink #111314;
+   --accent-soft rgba(249,157,27,.1); --accent-line rgba(249,157,27,.45); --ok #b4cdc2; --info #b4cdc2;
+   --warn #f99d1b; --danger #e0605a; borders and text tints from rgba(219,232,225,a). */
