@@ -3,6 +3,7 @@
 # stdin: a gzipped tar with images.tar (docker save of the three Seyf images) and files.tar
 # (compose files and infra/ from the commit). Loads the images, unpacks a new release, starts it,
 # waits for every service to be healthy, and rolls back to the previous release if it is not.
+# Installed by hand at /opt/seyf/bin/receive.sh (root-owned, so CI cannot change it); reinstall after edits.
 set -euo pipefail
 BASE=/opt/seyf
 REL="$(date -u +%Y%m%d%H%M%S)"
@@ -39,7 +40,7 @@ if up "$DIR"; then
   log "release $REL is live"
   for old in $(ls -1dt "$BASE"/releases/* | tail -n +6); do
     for i in $IMAGES; do docker rmi "$i:rel-$(basename "$old")" >/dev/null 2>&1 || true; done
-    rm -rf "$old"
+    rm -rf "$old" 2>/dev/null || log "could not remove $(basename "$old"); remove it as root"
   done
   docker image prune -f >/dev/null || true
 else
@@ -48,6 +49,10 @@ else
   if [ -n "$PREV" ] && [ -d "$PREV" ]; then
     log "rolling back to $(basename "$PREV")"
     use_release "$(basename "$PREV")" && up "$PREV" || true
+  else
+    # Nothing to roll back to: stop the failed release, or its restarting containers keep
+    # recreating bind-mount paths (as root) inside the folder removed below.
+    (cd "$DIR" && docker compose -f compose.yaml -f infra/deploy/compose.prod.yaml down) || true
   fi
   for i in $IMAGES; do docker rmi "$i:rel-$REL" >/dev/null 2>&1 || true; done
   rm -rf "$DIR"
