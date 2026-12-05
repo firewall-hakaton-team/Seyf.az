@@ -107,7 +107,7 @@ describe('recipient-consented sandbox detonation (#67)', () => {
     const t = await opened();
     const n = sb.received.length;
     const before = await dbDigest(ctx);
-    for (const h of [{}, { 'X-Seyf-Consent': 'yes' }, { 'X-Seyf-Consent': 'DETONATE' }]) {
+    for (const h of [{}, { 'X-Seyf-Consent': 'yes' }, { 'X-Seyf-Consent': 'DETONATE' }] as Record<string, string>[]) {
       const r = await submit(rauf, t.transferId, Buffer.from('data'), h);
       expect(r.status, JSON.stringify(h)).toBe(400);
     }
