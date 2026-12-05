@@ -8,8 +8,9 @@ import { chromium } from 'playwright';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const APP = 'https://seyf.localhost';
 const SHOTS = process.env.SEYF_SHOTS ?? path.join(ROOT, 'infra/data/e2e-shots');
 fs.mkdirSync(SHOTS, { recursive: true });
@@ -79,10 +80,7 @@ async function onboard(page, name) {
     await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1].toLowerCase());
   }
   await page.getByRole('button', { name: 'Register my keys' }).click();
-  await page.getByText('Your keys are ready').waitFor({ timeout: 30000 });
-  await shot(page, `${name}-keys-ready`);
-  await page.getByRole('button', { name: 'Open Seyf' }).click();
-  await page.getByText('Files sent to you').waitFor({ timeout: 30000 });
+  await page.getByRole('heading', { name: 'Inbox' }).waitFor({ timeout: 30000 });
 }
 
 async function loginAndEnrol(browser, user) {
@@ -90,7 +88,7 @@ async function loginAndEnrol(browser, user) {
   await login(u.page, user);
   // Wait until the app has decided: first-time onboarding, or the inbox of an enrolled device.
   const create = u.page.getByRole('button', { name: 'Create keys' });
-  const inbox = u.page.getByText('Files sent to you');
+  const inbox = u.page.getByRole('heading', { name: 'Inbox' });
   const restore = u.page.getByText('This device has no keys yet');
   await create.or(inbox).or(restore).first().waitFor({ timeout: 30000 });
   if (await create.isVisible()) await onboard(u.page, user);
@@ -98,15 +96,14 @@ async function loginAndEnrol(browser, user) {
     if (!codes[user]) throw new Error(`${user} has keys on the server but no saved recovery code; reset the stack volumes`);
     await u.page.getByPlaceholder('XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX').fill(codes[user]);
     await u.page.getByPlaceholder('XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX').press('Enter');
-    await u.page.getByText('Keys restored on this device').waitFor({ timeout: 30000 });
     recovered.push(user);
-    await u.page.getByRole('button', { name: 'Open Seyf' }).click();
     await inbox.waitFor({ timeout: 30000 });
   }
   return u;
 }
 
-const browser = await chromium.launch();
+// SEYF_BROWSER_CHANNEL=chrome|msedge uses an installed browser instead of Playwright's own Chromium.
+const browser = await chromium.launch(process.env.SEYF_BROWSER_CHANNEL ? { channel: process.env.SEYF_BROWSER_CHANNEL } : {});
 try {
   /* 1. Real logins and key enrolment for the recipient and the sender */
   const R = await loginAndEnrol(browser, 'rauf');

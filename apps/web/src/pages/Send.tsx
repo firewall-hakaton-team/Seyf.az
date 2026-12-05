@@ -14,12 +14,8 @@ import {
 import { encryptTransfer, randomUuidV4, toB64 } from '@seyf/crypto';
 import {
   IconAlert,
-  IconFile,
-  IconFingerprint,
-  IconLock,
   IconScan,
   IconSearch,
-  IconSend,
   IconShieldCheck,
   IconUpload,
   IconX,
@@ -28,14 +24,14 @@ import {
 } from '../components/Icons';
 import { TrustBadge } from '../components/Trust';
 import { ViewerFrame } from '../components/ViewerFrame';
-import { Badge, Banner, Button, CopyButton, Dialog, Fingerprint, LabelChip, PageHead, initials } from '../components/ui';
+import { Badge, Banner, Button, CopyButton, Dialog, Fingerprint, LabelChip, PageHead, initials, More } from '../components/ui';
 import { api, ApiError, uploadWithRetry } from '../lib/api';
 import { toArrayBuffer } from '../lib/bytes';
 import { useApp } from '../lib/context';
 import { ENV } from '../lib/env';
 import { formatBytes, formatHours, isoSeconds } from '../lib/format';
 import { sanitizeFileName } from '../lib/filename';
-import { LABEL_INFO, OVERRIDE_INFO, RULE_INFO, expiryChoices, labelImplications } from '../lib/labels';
+import { LABEL_INFO, OVERRIDE_INFO, RULE_INFO, expiryChoices } from '../lib/labels';
 import { navigate } from '../lib/router';
 import { acceptKeyChange, checkContact, TrustError, type CheckedContact } from '../lib/trust';
 import type { ViewerChannel } from '../lib/viewer';
@@ -180,7 +176,7 @@ export function SendPage() {
         },
         (e) => {
           setSearching(false);
-          setSearchError(e instanceof ApiError && e.status === 429 ? 'Too many searches — wait a moment.' : 'Search failed.');
+          setSearchError(e instanceof ApiError && e.status === 429 ? 'Too many searches. Wait a moment.' : 'Search failed.');
         },
       );
     }, 300);
@@ -300,7 +296,7 @@ export function SendPage() {
       setStage(null);
     } catch (e) {
       const where = STAGES.find((s) => s.id === current)?.title ?? current;
-      const why = e instanceof ApiError ? `${e.code}${e.message && e.message !== e.code ? ` — ${e.message}` : ''}` : e instanceof Error ? e.message : 'unknown error';
+      const why = e instanceof ApiError ? `${e.code}${e.message && e.message !== e.code ? `: ${e.message}` : ''}` : e instanceof Error ? e.message : 'unknown error';
       setSendError(`${where} failed: ${why}. Nothing was shared with anyone.`);
       setStage(null);
     }
@@ -320,20 +316,16 @@ export function SendPage() {
 
   return (
     <>
-      <PageHead eyebrow="New transfer" title="Send a file securely" sub="The file is encrypted in this browser for each recipient. The server stores ciphertext it cannot read." />
+      <PageHead title="New transfer" sub="Encrypted in this browser, separately for each recipient." />
 
       <div className="grid-side">
         <div className="stack-lg">
-          {/* 1. File */}
-          <section className="card card-pad stack">
-            <div className="section-title">
-              <span className={`num ${file ? 'done' : ''}`}>1</span> File
-            </div>
+          <div className="card form-card">
+          <section className="form-sec">
+            <div className="form-sec-label">File</div>
+            <div className="stack">
             {file ? (
               <div className="file-pill">
-                <div className="file-icon accent">
-                  <IconFile />
-                </div>
                 <div className="spacer ellipsis">
                   <div className="strong ellipsis">{sanitizeFileName(file.name)}</div>
                   <div className="muted small">
@@ -363,11 +355,9 @@ export function SendPage() {
                   else void pick(e.dataTransfer.files[0]);
                 }}
               >
-                <div className="dz-icon">
-                  <IconUpload />
-                </div>
-                <div className="strong">Drop a file here, or click to choose</div>
-                <div className="muted small">One file, up to {formatBytes(MAX_FILE)}. It stays in this browser until it is encrypted.</div>
+                <IconUpload className="dz-glyph" />
+                <div className="strong">Drop a file or click to choose</div>
+                <div className="muted small">One file, up to {formatBytes(MAX_FILE)}</div>
               </div>
             )}
             <input
@@ -382,19 +372,18 @@ export function SendPage() {
               }}
             />
             {fileError ? <Banner tone="danger" title={fileError} /> : null}
+            </div>
           </section>
 
-          {/* 2. Recipients */}
-          <section className="card card-pad stack">
-            <div className="section-title">
-              <span className={`num ${recipients.length && !blocked ? 'done' : ''}`}>2</span> Recipients
-            </div>
+          <section className="form-sec">
+            <div className="form-sec-label">Recipients</div>
+            <div className="stack">
             <div>
               <div className="input-icon">
                 <IconSearch />
                 <input
                   className="input"
-                  placeholder="Search colleagues by name or e-mail (3+ characters)"
+                  placeholder="Search by name or e-mail"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   autoComplete="off"
@@ -404,7 +393,7 @@ export function SendPage() {
               {results ? (
                 <div className="results" role="listbox">
                   {results.length === 0 ? (
-                    <div className="result muted small">No enrolled user matches. People appear here once they have set up Seyf.</div>
+                    <div className="result muted small">No one found. People appear once they set up Seyf.</div>
                   ) : (
                     results.map((r) => {
                       const self = r.userId === me.userId;
@@ -450,13 +439,10 @@ export function SendPage() {
                         <IconX />
                       </button>
                     </div>
-                    <div className="row wrap">
-                      <IconFingerprint width={15} height={15} className="muted" />
-                      <Fingerprint value={r.fpText} changed={r.trust === 'changed'} />
-                    </div>
+                    <Fingerprint value={r.fpText} changed={r.trust === 'changed'} />
                     {r.trust === 'changed' ? (
                       <div className="row wrap">
-                        <span className="small">This person’s key is different from the one you pinned. Sending is blocked.</span>
+                        <span className="small">Key changed. Sending is blocked.</span>
                         <span className="spacer" />
                         <Button size="sm" variant="danger" onClick={() => openReview(r)}>
                           Review key change
@@ -467,13 +453,12 @@ export function SendPage() {
                 ))}
               </div>
             ) : null}
+            </div>
           </section>
 
-          {/* 3. Classification */}
-          <section className="card card-pad stack">
-            <div className="section-title">
-              <span className="num done">3</span> Classification
-            </div>
+          <section className="form-sec">
+            <div className="form-sec-label">Classification</div>
+            <div className="stack">
             <div className="choices" role="radiogroup" aria-label="Sensitivity label">
               {LABELS.map((l) => (
                 <label className="choice" key={l}>
@@ -482,25 +467,20 @@ export function SendPage() {
                     <LabelChip label={l} />
                   </span>
                   <span className="choice-sub">{LABEL_INFO[l].blurb}</span>
-                  <ul>
-                    {labelImplications(l).map((t) => (
-                      <li key={t}>{t}</li>
-                    ))}
-                  </ul>
                 </label>
               ))}
             </div>
             <div className="grid-2">
               <div className="field">
                 <span className="field-label">Expires after</span>
-                <div className="segmented" role="group" aria-label="Expiry">
+                <select className="input select" aria-label="Expiry" value={expiry} onChange={(e) => setExpiry(Number(e.target.value))}>
                   {expiryChoices(label).map((h) => (
-                    <button type="button" key={h} aria-pressed={expiry === h} onClick={() => setExpiry(h)}>
+                    <option key={h} value={h}>
                       {formatHours(h)}
-                    </button>
+                    </option>
                   ))}
-                </div>
-                <span className="field-hint">At most {formatHours(rule.maxExpiryHours)} for this label.</span>
+                </select>
+                <span className="field-hint">Up to {formatHours(rule.maxExpiryHours)} for this label</span>
               </div>
               <div className="field">
                 <span className="field-label">Opens per recipient</span>
@@ -513,16 +493,15 @@ export function SendPage() {
                     +
                   </button>
                 </div>
-                <span className="field-hint">At most {rule.maxOpensMax} for this label. Each open is one key release by the server.</span>
+                <span className="field-hint">Up to {rule.maxOpensMax} for this label</span>
               </div>
+            </div>
             </div>
           </section>
 
-          {/* 4. Policy check */}
-          <section className="card card-pad stack">
-            <div className="section-title">
-              <span className={`num ${scanSettled ? 'done' : ''}`}>4</span> Policy check
-            </div>
+          <section className="form-sec">
+            <div className="form-sec-label">Policy check</div>
+            <div className="stack">
             <PolicyResult scan={scan} hasFile={!!file} />
             {needsOverride ? (
               <div className="stack">
@@ -530,12 +509,11 @@ export function SendPage() {
                   tone="warn"
                   title={
                     notScanned
-                      ? `“${LABEL_INFO[label].title}” does not accept files the check could not read`
-                      : `“${LABEL_INFO[label].title}” does not accept flagged files`
+                      ? `${LABEL_INFO[label].title} does not allow unchecked files`
+                      : `${LABEL_INFO[label].title} does not allow flagged files`
                   }
                 >
-                  Raise the label to Confidential (watermarked, shorter expiry), or state why this file may be sent as it is. The reason is
-                  recorded in the audit log.
+                  Raise the label, or give a reason. The reason goes to the audit log.
                 </Banner>
                 <div className="row">
                   <Button size="sm" variant="secondary" onClick={() => chooseLabel('confidential')}>
@@ -553,21 +531,26 @@ export function SendPage() {
               </div>
             ) : null}
             <ViewerFrame visible={false} title="Policy check (isolated)" onChannel={setChannel} onBroken={setViewerBroken} />
+            </div>
           </section>
+          </div>
         </div>
 
         {/* Summary */}
         <aside className="card sticky-side">
           <div className="card-head">
             <h3>Summary</h3>
-            <LabelChip label={label} />
           </div>
           <div className="card-body stack">
             <dl className="kv">
+              <dt>Label</dt>
+              <dd>
+                <LabelChip label={label} />
+              </dd>
               <dt>File</dt>
-              <dd>{file ? sanitizeFileName(file.name) : <span className="muted">—</span>}</dd>
+              <dd>{file ? sanitizeFileName(file.name) : <span className="muted">not chosen</span>}</dd>
               <dt>Recipients</dt>
-              <dd>{recipients.length || <span className="muted">—</span>}</dd>
+              <dd>{recipients.length || <span className="muted">none yet</span>}</dd>
               <dt>Expires</dt>
               <dd>after {formatHours(expiry)}</dd>
               <dt>Opens</dt>
@@ -576,9 +559,8 @@ export function SendPage() {
               <dd>{rule.watermark ? 'Yes (PDF viewer)' : 'No'}</dd>
             </dl>
             {firstContacts > 0 ? (
-              <Banner tone="warn" title={`${firstContacts} first contact${firstContacts > 1 ? 's' : ''} — not verified`}>
-                Their keys were pinned now, from the directory. Compare fingerprints in person or on a call to be sure the server did not
-                substitute a key.
+              <Banner tone="warn" title={`${firstContacts} new contact${firstContacts > 1 ? 's' : ''}, not verified`}>
+                Compare fingerprints with them in person or on a call.
               </Banner>
             ) : null}
             {blocked ? <Banner tone="danger" title="A recipient’s key changed. Review it before sending." /> : null}
@@ -606,16 +588,14 @@ export function SendPage() {
             {sendError ? <Banner tone="danger" title={sendError} /> : null}
 
             <Button variant="primary" size="lg" block disabled={!canSend} busy={stage !== null} onClick={() => void send()}>
-              <IconLock /> Encrypt and send
+              Encrypt and send
             </Button>
             {!canSend && stage === null ? <p className="muted tiny">{whyDisabled(!!file, recipients.length, blocked, scan, needsOverride && !override)}</p> : null}
           </div>
-          <div className="card-foot stack small">
-            <div className="strong">What the server learns</div>
-            <div className="muted">
-              Who sent to whom and when, the exact size, the label, the policy verdict and rule ids, and when each recipient opens it. It
-              does not learn the file’s name, type or content.
-            </div>
+          <div className="card-foot small">
+            <More label="What the server sees">
+              <p className="muted">Sender, recipients, times, size, label and policy result. Never the file name, type or content.</p>
+            </More>
           </div>
         </aside>
       </div>
@@ -645,29 +625,25 @@ export function SendPage() {
       >
         {review ? (
           <>
-            <p>
-              The directory now returns a different key for this person than the one this device pinned. That happens after an administrator
-              reset — or when someone with server access is trying to read files sent to them.
-            </p>
+            <p>The directory returned a different key than the one this device pinned. This follows an admin reset, or an attempt to intercept.</p>
             <div className="panel stack small">
               <div>
-                <div className="muted tiny">Pinned fingerprint (first seen {review.previous ? new Date(review.previous.firstSeen).toLocaleDateString() : '—'})</div>
-                <Fingerprint value={review.previous?.fpText ?? '—'} />
+                <div className="muted tiny">Pinned {review.previous ? new Date(review.previous.firstSeen).toLocaleDateString() : ''}</div>
+                <Fingerprint value={review.previous?.fpText ?? 'none'} />
               </div>
               <div>
-                <div className="muted tiny">New fingerprint from the directory</div>
+                <div className="muted tiny">New</div>
                 <Fingerprint value={review.fpText} changed />
               </div>
             </div>
             <label className="check">
               <input type="checkbox" checked={compared} onChange={(e) => setCompared(e.target.checked)} />
-              <span>I compared the new fingerprint with {review.displayName || review.email} in person or on a call I trust.</span>
+              <span>I checked the new fingerprint with {review.displayName || review.email} directly</span>
             </label>
             <label className="check">
               <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} />
-              <span>I understand that accepting an unexpected key change could hand this file to someone else.</span>
+              <span>I understand a wrong key could expose the file</span>
             </label>
-            <p className="tiny muted">Your decision is recorded in this device’s key log (Contacts &amp; keys).</p>
           </>
         ) : null}
       </Dialog>
@@ -676,10 +652,10 @@ export function SendPage() {
 }
 
 function whyDisabled(hasFile: boolean, n: number, blocked: boolean, scan: Scan, needReason: boolean): string {
-  if (!hasFile) return 'Choose a file to continue.';
+  if (!hasFile) return 'Choose a file.';
   if (n === 0) return 'Add at least one recipient.';
-  if (blocked) return 'Review the changed key first.';
-  if (scan.s !== 'done') return 'Waiting for the policy check…';
+  if (blocked) return 'Review the changed key.';
+  if (scan.s !== 'done') return 'Checking the file…';
   if (needReason) return 'Choose a reason or raise the label.';
   return '';
 }
@@ -691,10 +667,7 @@ function PolicyResult({ scan, hasFile }: { scan: Scan; hasFile: boolean }) {
         <div className="v-icon">
           <IconScan />
         </div>
-        <div className="small muted">
-          After you choose a file, its text is checked for personal and financial identifiers inside an isolated, sandboxed frame that
-          cannot reach the network. Only rule names come back.
-        </div>
+        <div className="small muted">Runs after you choose a file, in an isolated frame with no network.</div>
       </div>
     );
   }
@@ -705,8 +678,7 @@ function PolicyResult({ scan, hasFile }: { scan: Scan; hasFile: boolean }) {
           <span className="spinner" aria-hidden="true" />
         </div>
         <div>
-          <div className="strong">Checking in the isolated frame…</div>
-          <div className="muted small">The file is read inside a sandbox with no network access.</div>
+          <div className="strong">Checking…</div>
         </div>
       </div>
     );
@@ -719,7 +691,7 @@ function PolicyResult({ scan, hasFile }: { scan: Scan; hasFile: boolean }) {
         </div>
         <div>
           <div className="strong">No sensitive data found</div>
-          <div className="muted small">Checked for FİN, VÖEN, AZ IBAN, card and phone numbers, and secrecy markings. The check is advisory.</div>
+          <div className="muted small">Checked for FİN, VÖEN, IBAN, card and phone numbers, and secrecy marks.</div>
         </div>
       </div>
     );
@@ -741,7 +713,7 @@ function PolicyResult({ scan, hasFile }: { scan: Scan; hasFile: boolean }) {
               </li>
             ))}
           </ul>
-          <div className="muted tiny mt-8">The matched text never leaves this browser. Only the rule ids are sent to the server.</div>
+          <div className="muted tiny mt-8">Matched text stays in this browser.</div>
         </div>
       </div>
     );
@@ -754,7 +726,7 @@ function PolicyResult({ scan, hasFile }: { scan: Scan; hasFile: boolean }) {
       <div>
         <div className="strong">Not scanned</div>
         <div className="muted small">
-          {scan.note ?? 'Only PDFs with a text layer and plain-text formats (.txt, .csv, .json, .md) can be checked. This file was not read, so it is not reported as clean.'}
+          {scan.note ?? 'Only PDFs with text and plain text files (.txt, .csv, .json, .md) are checked.'}
         </div>
       </div>
     </div>
@@ -765,32 +737,26 @@ function SentCard({ sent, onAnother }: { sent: Sent; onAnother: () => void }) {
   const link = `${ENV.APP_ORIGIN}/t/${sent.transferId}`;
   return (
     <>
-      <PageHead eyebrow="New transfer" title="Sent" />
+      <PageHead title="Transfer sent" />
       <div className="card">
         <div className="card-body stack-lg">
-          <div className="hero-ok">
-            <div className="seal">
-              <IconShieldCheck />
-            </div>
-            <div className="stack">
+          <div className="stack">
               <h2>
                 Encrypted for {sent.recipients.length} recipient{sent.recipients.length > 1 ? 's' : ''}
               </h2>
               <p className="muted">
-                <span className="strong">{sent.name}</span> left this browser only as ciphertext. Recipients find it in their inbox; you can
-                also send them the link — it is not a secret, and it opens nothing on its own.
+                <span className="strong">{sent.name}</span> is in their inbox. The link alone opens nothing.
               </p>
               <div className="link-box">
                 <span>{link}</span>
                 <CopyButton text={link} label="Copy link" />
               </div>
               <div className="muted small">
-                Transfer id <code>{sent.transferId}</code>
+                ID <code>{sent.transferId}</code>
               </div>
-            </div>
           </div>
           <div>
-            <div className="strong small">Sealed to these keys</div>
+            <div className="strong small">Recipients</div>
             {sent.recipients.map((r) => (
               <div className="recip" key={r.userId}>
                 <div className="ellipsis">
@@ -811,7 +777,7 @@ function SentCard({ sent, onAnother }: { sent: Sent; onAnother: () => void }) {
           </Button>
           <span className="spacer" />
           <Button variant="primary" onClick={onAnother}>
-            <IconSend /> Send another file
+            Send another file
           </Button>
         </div>
       </div>

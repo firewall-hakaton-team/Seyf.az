@@ -1,8 +1,9 @@
 import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 
 const APP = 'http://127.0.0.1:5173', NOWASM = 'http://127.0.0.1:5176', HOOK = 'http://127.0.0.1:5178';
-const SHOTS = process.env.SEYF_SHOTS ?? new URL('./shots/', import.meta.url).pathname; fs.mkdirSync(SHOTS, { recursive: true });
+const SHOTS = process.env.SEYF_SHOTS ?? fileURLToPath(new URL('./shots/', import.meta.url)); fs.mkdirSync(SHOTS, { recursive: true });
 const LEYLA = { sub: '6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60', email: 'leyla@seyf.local', name: 'Leyla Məmmədova', roles: ['seyf-auditor'], accessToken: 'harness:6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60' };
 const RAUF = { sub: '7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071', email: 'rauf@seyf.local', name: 'Rauf Əliyev', roles: [], accessToken: 'harness:7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071' };
 
@@ -40,10 +41,7 @@ async function onboard(page, name) {
   const labels = await page.locator('.retype .field-label').allTextContents();
   for (let i = 0; i < 3; i++) await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1].toLowerCase());
   await page.getByRole('button', { name: 'Register my keys' }).click();
-  await page.getByText('Your keys are ready').waitFor();
-  await shot(page, `${name}-02-keys-ready`);
-  await page.getByRole('button', { name: 'Open Seyf' }).click();
-  await page.getByText('Files sent to you').waitFor();
+  await page.getByRole('heading', { name: 'Inbox' }).waitFor();
   return groups.join('-');
 }
 
@@ -67,7 +65,7 @@ async function sendFile(page, { name, mime, buffer, label, override, shotName })
   return { id, vtext, rules, trust };
 }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.SEYF_BROWSER_CHANNEL ? { channel: process.env.SEYF_BROWSER_CHANNEL } : {});
 try {
   /* 0. Negative control: same app, CSP without 'wasm-unsafe-eval' → libsodium must fail to start */
   {
@@ -77,7 +75,7 @@ try {
     await page.waitForTimeout(2500);
     const body = await page.locator('body').innerText();
     const wasmErr = consoleLog.filter((c) => c.tag === 'nowasm' && /WebAssembly|wasm-unsafe-eval|Content Security Policy/i.test(c.text));
-    ok('negative control: without wasm-unsafe-eval libsodium cannot initialise', !/Create your encryption keys/.test(body) && wasmErr.length > 0, wasmErr[0]?.text.slice(0, 140));
+    ok('negative control: without wasm-unsafe-eval libsodium cannot initialise', !/Create your keys/.test(body) && wasmErr.length > 0, wasmErr[0]?.text.slice(0, 140));
     await shot(page, '00-negative-control-no-wasm');
     await ctx.close();
   }
@@ -87,7 +85,7 @@ try {
 
   /* 1. App shell + libsodium under the real CSP; onboarding */
   await L.page.goto(APP + '/');
-  await L.page.getByText('Create your encryption keys').waitFor();
+  await L.page.getByText('Create your keys').waitFor();
   await shot(L.page, 'leyla-00-onboarding-intro');
   ok('app shell renders and libsodium initialises under the app CSP', true);
   await onboard(L.page, 'leyla');
@@ -98,7 +96,7 @@ try {
   const txt = Buffer.from('Müştəri məlumatları\nFİN: 5ZK8L2M\nHesab: AZ21 NABZ 0000 0000 1370 1000 1944\n', 'utf8');
   const s1 = await sendFile(L.page, { name: 'müştəri.txt', mime: 'text/plain', buffer: txt, override: 'business-need-approved', shotName: 'leyla-03-send-flagged' });
   ok('viewer scan: text with IBAN + FIN → flagged with AZ_FIN, AZ_IBAN', s1.vtext === 'Sensitive data found' && s1.rules.join(',') === 'AZ_FIN,AZ_IBAN', `${s1.vtext} [${s1.rules}]`);
-  ok('first contact shown as not verified', /First contact/.test(s1.trust), s1.trust);
+  ok('first contact shown as not verified', /Not verified/.test(s1.trust), s1.trust);
   await shot(L.page, 'leyla-04-sent-card');
   ok('send: encrypt → create → PUT → complete', /^[0-9a-f-]{36}$/.test(s1.id), s1.id);
 
@@ -114,7 +112,7 @@ try {
 
   /* 5. Rauf: inbox, open text, download */
   await R.page.goto(APP + '/');
-  await R.page.getByText('Ready to open (3)').waitFor();
+  await R.page.getByRole('tab', { name: /Ready to open\s*3/ }).waitFor();
   await shot(R.page, 'rauf-01-inbox');
   await R.page.goto(`${APP}/t/${s1.id}`);
   await R.page.getByRole('button', { name: 'Open securely' }).waitFor();
@@ -177,10 +175,10 @@ try {
 
   /* 9. Sent, revoke dialog, contacts, audit */
   await L.page.goto(APP + '/sent');
-  await L.page.getByText('Files you sent').waitFor();
+  await L.page.getByRole('heading', { name: 'Sent', exact: true }).waitFor();
   await shot(L.page, 'leyla-07-sent');
   await L.page.getByRole('button', { name: 'Revoke' }).first().click();
-  await L.page.getByText(/Revoking stops/).waitFor();
+  await L.page.getByText(/will not be able to open/).waitFor();
   await shot(L.page, 'leyla-08-revoke-dialog');
   await L.page.getByRole('button', { name: 'Revoke access' }).click();
   await L.page.getByText('Revoked').first().waitFor();
@@ -200,7 +198,7 @@ try {
 
   /* 10. Audit anchor: reload matches, then the server rewrites history → loud banner */
   await L.page.goto(APP + '/');
-  await L.page.getByText(/Audit anchor #\d+ matches/).waitFor();
+  await L.page.getByText(/Audit log unchanged since #\d+/).waitFor();
   ok('audit anchor remembered and matched on reload', true);
   await fetch(`${HOOK}/rewrite-audit`);
   await L.page.goto(APP + '/');
@@ -209,9 +207,9 @@ try {
   ok('rewritten audit history → loud banner', true);
 
   /* 11. Light theme */
-  await L.page.getByRole('button', { name: 'Switch to light theme' }).click();
+  await L.page.getByRole('button', { name: 'Light theme' }).click();
   await L.page.goto(APP + '/sent');
-  await L.page.getByText('Files you sent').waitFor();
+  await L.page.getByRole('heading', { name: 'Sent', exact: true }).waitFor();
   await shot(L.page, 'leyla-12-light-sent');
 } catch (e) {
   ok('script error', false, String(e).slice(0, 400));
@@ -221,7 +219,7 @@ try {
 
 const csp = consoleLog.filter((c) => c.tag !== 'nowasm' && !/csp-probe/.test(c.text) && /Content Security Policy|Refused to|Trusted Type|TrustedHTML|TrustedScript/i.test(c.text));
 const errors = consoleLog.filter((c) => c.tag !== 'nowasm' && !/csp-probe/.test(c.text) && (c.type === 'error' || c.type === 'pageerror'));
-fs.writeFileSync((process.env.SEYF_SHOTS ?? new URL('./shots/', import.meta.url).pathname) + 'console.json', JSON.stringify(consoleLog, null, 2));
+fs.writeFileSync((process.env.SEYF_SHOTS ?? fileURLToPath(new URL('./shots/', import.meta.url))) + 'console.json', JSON.stringify(consoleLog, null, 2));
 console.log(`\nconsole messages: ${consoleLog.length}, CSP-related (excluding negative control): ${csp.length}, errors: ${errors.length}`);
 for (const c of [...csp, ...errors].slice(0, 20)) console.log(' ', c.tag, c.type, c.text.slice(0, 220));
 console.log(`\n${results.filter((r) => r.pass).length}/${results.length} passed`);
