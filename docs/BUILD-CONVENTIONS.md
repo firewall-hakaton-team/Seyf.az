@@ -19,7 +19,7 @@ Caddy publishes `127.0.0.1:443` and `127.0.0.1:80` only. Every other service is 
 - Realm `seyf`; public client `seyf-web`; redirect `https://seyf.localhost/callback`; post-logout `https://seyf.localhost/`; PKCE S256; audience mapper adds `seyf-api`.
 - Realm roles `seyf-auditor`, `seyf-admin`, mapped into the client scope so they appear in `realm_access.roles`.
 - Issuer (public): `https://auth.seyf.localhost/realms/seyf`. JWKS (internal): `http://keycloak:8080/realms/seyf/protocol/openid-connect/certs`.
-- Demo users (created by `infra/scripts/seed-users.sh`, password from `DEMO_USER_PASSWORD`): `leyla@seyf.local` (sender), `rauf@seyf.local` (recipient), `kamran@seyf.local` (third user), `audit@seyf.local` (has `seyf-auditor`), `admin@seyf.local` (has `seyf-admin`). Usernames equal the e-mail local part (`leyla`, `rauf`, `kamran`, `audit`, `admin`).
+- Demo users (created by `infra/scripts/seed-users.sh`, password from `DEMO_USER_PASSWORD`): `leyla@seyf.local` (sender), `rauf@seyf.local` (recipient), `kamran@seyf.local` (third user), `audit@seyf.local` (has `seyf-auditor`), `nigar@seyf.local` (has `seyf-approver`), `admin@seyf.local` (has `seyf-admin`). Usernames equal the e-mail local part (`leyla`, `rauf`, `kamran`, `nigar`, `audit`, `admin`).
 
 ## API environment (apps/api reads exactly these)
 

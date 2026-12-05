@@ -129,6 +129,86 @@ A transfer with guests and no member recipient lists the sender as its only reci
 
 **What it protects against, and what it does not.** Someone with the e-mail alone (A) has to guess B online: 40 bits and five tries. Someone with the code alone (B) has nothing: A is 256 bits. The server alone has `V` and `wrapped`, which are useless without A. **The server together with the e-mail (A) can brute-force B offline**, because B is short and the standard libsodium build has no slow password hash. That is the price of a code a person can read out on the phone; the label `strictly-confidential` refuses guest links for this reason.
 
+**11. Signed read receipt.** Optional per transfer (the sender ticks "Request a signed receipt"); always on for `strictly-confidential` (`LABEL_RULES.receiptRequired`). After all nine steps pass, the recipient's browser signs:
+
+```
+RC  = "seyf/v1/receipt\n"(16) ‖ transfer_id(16) ‖ recipient_id(16) ‖ manifest_hash(64) ‖ recipient_ed_pk(32) ‖ opened_at(u64, unix ms)
+manifest_hash = SHA-512(manifest_bytes)            libsodium crypto_hash; the API recomputes it with node:crypto
+rc_sig = crypto_sign_detached(RC, recipient_ed_sk)  152 + 64 bytes, both stored verbatim
+```
+
+The API accepts one receipt per recipient (`POST /api/transfers/:id/receipt`) only if: the caller is a recipient (else 404), a receipt was requested and the caller has opened at least once (else 409), `transfer_id` and `recipient_id` equal the path and the token `sub`, `manifest_hash` equals the hash of the stored manifest, `recipient_ed_pk` equals the caller's registered key, `rc_sig` verifies, and `opened_at` lies between the transfer's creation and now, with five minutes of slack. It then writes `RECEIPT_SIGNED` to the audit chain. Everything else is 400 and changes nothing.
+
+The sender does not trust the API's check. `GET /api/transfers/:id/receipts` (owner only) returns the stored manifest, its signature and the receipts. The sender's browser verifies its own signature on the manifest with its locally held `ed_pk`, fetches the recipient's `KR`, verifies `kr_sig`, requires `fp` to equal that recipient's `x_fp` in the manifest (the key the file was sealed to), then verifies `rc_sig` and every field of `RC`. An edited receipt row shows as invalid. If the recipient's keys were reset after sending, the receipt shows as unverifiable ("key changed"), never as verified. A receipt proves that the holder of the recipient's key completed the nine-step check; it does not prove that a person read the document.
+
+**12. Dual control.** A `strictly-confidential` transfer (`LABEL_RULES.requiresApproval`) is created in state `pending`, and the open statement releases no key until a user with the `seyf-approver` realm role, who is not the sender, approves it (`POST /api/approvals/:id/approve`). The approver sees the label, sender, recipients, size, policy verdict and the sender's override reason, never the file, its name or a key. A rejection (`POST /api/approvals/:id/reject` with a reason) ends the transfer and erases every sealed key. A database check (`decided_by <> owner_id`) refuses self-approval even if the API is bypassed. Events: `APPROVAL_REQUESTED` on complete, `APPROVED`, `REJECTED`. Approvers are mailed on complete and recipients on approval, content-free. The expiry stays the one the sender signed in the manifest: moving it on approval would break the signature, so an approval must come before it.
+
+**13. Multi-file transfers.** One transfer carries one to ten files under one key `K`, one manifest, one sealed key per recipient and one stored object. A single file stays exactly the v1 format of sections 3 to 9. Two or more files use manifest `"v":2`:
+
+```
+ctx      = H("seyf/v1/ctx" ‖ 0x02 ‖ transfer_id(16) ‖ sender_id(16) ‖ sender_ed_pk(32) ‖ chunk_size(u32))
+K_file_i = crypto_kdf_derive_from_key(32, 16 + i, "seyffile", K)      i = 0 … n-1; K_meta and K_com as in section 3
+part_i   = "SEYF" ‖ 0x01 ‖ header_i(24) ‖ chunks                       section 4 with K_file_i and ad = ctx
+object   = part_0 ‖ … ‖ part_{n-1};  ct_len = length(object);  ct_hash = H(object)
+meta     = JSON{"files":[{name, type, size}, …]}                       one entry per part, same order, AEAD as in section 5
+manifest = the section 7 keys with "parts":[len(part_0), …] after "ct_len"
+```
+
+The recipient check is section 8 with three additions: step 2 requires 2 to 10 parts, each at least 46 bytes, adding up to `ct_len`. Step 9 requires one metadata entry per part. Each part is decrypted with its own key and must end in its own final tag. The version byte in `ctx` is bound by `key_commit`, so a v2 manifest re-signed as v1 fails at step 8, and a part moved to another position fails at step 9. One open releases `K` once and covers every file; `max_opens` counts opens of the transfer, not of a file. The recipient downloads the object once, sees the list, and views or saves each file separately. The label applies to every file. The policy check runs on each file in the sender's browser, and the transfer's verdict is the worst of them, so one flagged file needs the override for the whole transfer. Limits: 110 MB of ciphertext per file (`SIZES.OBJECT_MAX`), 250 MB per transfer (`SIZES.TRANSFER_MAX`), checked by the API against the manifest and by a database constraint. Guest links (section 10) wrap the same `K` and open every file.
+
+
+**14. File-request links (inbound files from people without an account).** Added after the freeze; sections 1–13 are unchanged.
+
+```
+request_id = random UUIDv4, generated by the member's client
+R          = H_{x_sk}("seyf/v1/request-secret" ‖ request_id(16))      link secret; only the member's keys can compute it
+fp         = fingerprint(member)                                     section 3, 32 bytes
+fragment   = b64url_nopad(fp ‖ R)                                    86 characters  https://seyf.localhost/r/<request_id>#<fragment>
+(e_ed, e_x) = generateIdentity(request_id)                           one-time key pair per upload, made in the uploader's browser
+tag        = H_R("seyf/v1/request-sender" ‖ request_id(16) ‖ transfer_id(16) ‖ e_ed_pk(32))
+```
+
+`R` is derived, not stored: the member's client recomputes the link on any device that holds the keys (a recovered device included), so the server keeps only the request id, the label, the expiry and the upload limit. Using `x_sk` as a BLAKE2b key is domain-separated by the label and never feeds back into X25519.
+
+**Upload.** The uploader opens the link; the browser takes the fragment and removes it from the address bar. It fetches the member's signed key record from the public landing, verifies it (section 3) and requires its fingerprint to equal `fp` from the fragment; a different key (a server key swap) stops the upload with `KEY_MISMATCH`. The uploader proves an e-mail address with a 6-digit code sent by the server (10 minutes, 5 tries, 3 codes per address per window); the server stores only SHA-256 of the code, then of a one-upload token (30 minutes). The file is then sealed exactly as in sections 5–7 with `sender = (request_id, e_ed, e_x)` and `recipients = [member]`. The browser sends the manifest, its signature, `metaCt`, the sealed key, `e_ed_pk` and `tag`; `e_ed_sk` and `e_x_sk` are wiped. The server checks that the manifest is signed by `e_ed_pk` and names the request id as sender and the member as the only recipient. It stores the transfer as owned by and addressed to the member.
+
+**Member check.** In this order; any failure stops with no plaintext.
+
+| Step | Check |
+|---|---|
+| R1 | Recompute `R` from own `x_sk` and `request_id`; recompute `tag` with the requested `transfer_id` and `e_ed_pk` from the server; compare in constant time. Failure is reported as step 1 |
+| R2 | The nine steps of section 8 with `pinned_sender = (request_id, e_ed_pk)` |
+
+**What it protects against, and what it does not.** The server cannot read an upload: it has no `x_sk`. The server cannot inject a file the member accepts: it knows `fp` (public) but not `R`, so it cannot make a valid `tag`. Swapping the member's key on the landing page is caught by the uploader's fingerprint check. The fragment never reaches the server. **Whoever holds the link can upload**, after proving some e-mail address; the e-mail is a contact address the server checked, not an identity. The member sees "external" and that address, never a verified name. The policy verdict is computed in the uploader's browser and is advisory, as for members.
+
+
+**15. Guardian recovery (Shamir 3-of-5).** Added after the freeze; sections 1–14 are unchanged. Optional; the recovery code of section 2 keeps working.
+
+```
+G          = randombytes_buf(16)                                   guardian code; never stored, never sent
+gbackup    = section 2 backup of (x_sk ‖ ed_seed) wrapped under G instead of the recovery code     104 bytes
+(x_i, y_i) = Shamir split of G over GF(2^8), polynomial x^8+x^4+x^3+x+1, threshold 3, x_i = 1..5, fresh random coefficients per byte
+share_i    = 0x03 ‖ setup_id(16) ‖ owner_id(16) ‖ guardian_id(16) ‖ x_i(1) ‖ y_i(16)          66 bytes
+sealed_i   = crypto_box_seal(share_i, guardian_i.x_pk)                                         114 bytes
+```
+
+**Setup.** The user picks five distinct colleagues (not themself) whose keys the browser has already checked (section 1, pinned or verified). The browser stores `gbackup` and `sealed_1..5` on the server and wipes `G`, the coefficients and the shares. A new setup replaces the old one.
+
+**Request.** On a new device the user signs in and makes a one-time X25519 pair `(r_pk, r_sk)`; `r_sk` stays in memory. The device shows
+
+```
+code = Crockford(H("seyf/v1/recovery-request" ‖ request_id(16) ‖ r_pk)[0..5])   "XXXX-XXXX"
+```
+
+**Approve.** A guardian's browser computes the same code from the `request_id` and `r_pk` the server relays. The guardian compares it with the person by phone or in person and approves only on a match. The browser opens `sealed_i` with its own `x_sk`, requires version `0x03`, the expected `setup_id` and `owner_id`, its own `guardian_id` and `x_i ≠ 0`, and re-seals
+
+```
+released_i = crypto_box_seal(0x04 ‖ request_id(16) ‖ setup_id(16) ‖ owner_id(16) ‖ x_i ‖ y_i, r_pk)    114 bytes
+```
+
+**Restore.** After three approvals the server releases `gbackup` and the `released_i`. The new device opens each with `r_sk` and keeps those with version `0x04`, its own `request_id`, the expected `setup_id` and `owner_id`, and a distinct `x_i` in 1..5. With fewer than three it stops (`NOT_ENOUGH_SHARES`). Otherwise it rebuilds `G` from three of them by Lagrange interpolation at 0 and unwraps `gbackup` with the section 2 check (both public keys must equal the verified key record). A failed unwrap tries the next combination of three, so one wrong share cannot block recovery while three good ones exist. `G` and the shares are wiped.
+
+**What it protects against, and what it does not.** The server holds `gbackup` and five sealed shares and can open none of them. Two guardians together learn nothing about `G` (Shamir, information-theoretic). If the server invents a request with its own `r_pk`, the code a guardian computes differs from the one the person reads out, so a guardian who compares the code does not release a share to it. **Three guardians who collude can rebuild `G`** and, with the server's copy of `gbackup`, the user's keys; the user picks guardians knowing this. **A guardian who approves without comparing the code** helps a server-made request. The UI says so on every approval screen.
 
 ## Audit chain
 
@@ -159,5 +239,5 @@ The anchor is what makes the demo claim true. The API returns the current head `
 | API operator | All of the above, and omit events at the source | Nothing for omission; anchors for rewrites |
 | Anyone | Show different auditors different histories | Auditors comparing heads |
 
-Four further limits are stated in the threat model. The chain proves order, not time: the operator controls the clock. "Decrypted", "viewed" and the policy verdict are reported by a client the user controls and are labelled `client-reported`. On one Compose host the database admin and the API host admin are the same person. A restored backup brings consumed opens back. We choose **ids only in the chain**, with source addresses in the ordinary rotated access log, so checklist item 5 stays true and an immutable log holds no personal data it cannot delete. The "send with a logged justification" action uses a fixed list of reasons plus an optional note capped at 200 characters and run through the same detectors, because users will paste the very FIN that triggered the rule. The event list is closed: `KEY_REGISTERED`, `KEY_CHANGED`, `KEY_RESET`, `RECOVERY_USED`, `TRANSFER_CREATED`, `POLICY_OVERRIDE`, `UNVERIFIED_RECIPIENT_OVERRIDE`, `OPEN_GRANTED`, `OPEN_DENIED` (reason enum), `RECIPIENT_REVOKED`, `TRANSFER_DELETED`, `DECRYPT_FAILED`, `AUDIT_VERIFIED`, and for guest links (section 10) `GUEST_OPEN_GRANTED`, `GUEST_OPEN_DENIED`, `GUEST_REVOKED`; a guest has no user id, so these carry `actor = null` and the link id in the detail.
+Four further limits are stated in the threat model. The chain proves order, not time: the operator controls the clock. "Decrypted", "viewed" and the policy verdict are reported by a client the user controls and are labelled `client-reported`. On one Compose host the database admin and the API host admin are the same person. A restored backup brings consumed opens back. We choose **ids only in the chain**, with source addresses in the ordinary rotated access log, so checklist item 5 stays true and an immutable log holds no personal data it cannot delete. The "send with a logged justification" action uses a fixed list of reasons plus an optional note capped at 200 characters and run through the same detectors, because users will paste the very FIN that triggered the rule. The event list is closed: `KEY_REGISTERED`, `KEY_CHANGED`, `KEY_RESET`, `RECOVERY_USED`, `TRANSFER_CREATED`, `POLICY_OVERRIDE`, `UNVERIFIED_RECIPIENT_OVERRIDE`, `OPEN_GRANTED`, `OPEN_DENIED` (reason enum), `RECIPIENT_REVOKED`, `TRANSFER_DELETED`, `DECRYPT_FAILED`, `AUDIT_VERIFIED`, `RECEIPT_SIGNED`, `APPROVAL_REQUESTED`, `APPROVED`, `REJECTED`, and for guest links (section 10) `GUEST_OPEN_GRANTED`, `GUEST_OPEN_DENIED`, `GUEST_REVOKED`; a guest has no user id, so these carry `actor = null` and the link id in the detail. File requests (section 14) add `REQUEST_LINK_CREATED` and `REQUEST_LINK_REVOKED` (actor: the member) and `REQUEST_UPLOAD` (actor `null`, request id, transfer id and verdict in the detail); the upload's `TRANSFER_COMPLETED` also has `actor = null`. Guardian recovery (section 15) adds `RECOVERY_SETUP`, `RECOVERY_REQUESTED`, `RECOVERY_APPROVED`, `RECOVERY_REFUSED` and `RECOVERY_RELEASED`, with request and setup ids only.
 

@@ -27,12 +27,16 @@ function takeSecret(): string | null {
   return SECRET.test(raw) ? raw : null;
 }
 
-interface Result {
+interface OpenedFile {
   name: string;
   meta: FileMeta;
   /** what the isolated viewer shows (bytes and declared type agree), or null: download only */
   preview: DocKind | null;
   declared: DocKind | null;
+}
+
+interface Result {
+  files: OpenedFile[];
   watermark: boolean;
   guestEmail: string;
   watermarkCode: string;
@@ -49,7 +53,8 @@ export function GuestPage({ linkId }: { linkId: string }) {
   const [stage, setStage] = useState('');
   const [error, setError] = useState<{ title: string; text?: string } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
-  const plaintext = useRef<Uint8Array | null>(null);
+  const [selected, setSelected] = useState(0);
+  const plaintext = useRef<Uint8Array[]>([]);
   const [channel, setChannel] = useState<ViewerChannel | null>(null);
   const [render, setRender] = useState<{ s: 'idle' | 'running' | 'done' | 'error'; pages?: number }>({ s: 'idle' });
 
@@ -60,8 +65,8 @@ export function GuestPage({ linkId }: { linkId: string }) {
       setLandingError(e instanceof ApiError && e.status === 404 ? 'This link does not exist.' : 'The link could not be loaded. Try again later.'),
     );
     return () => {
-      zero(plaintext.current);
-      plaintext.current = null;
+      zero(...plaintext.current);
+      plaintext.current = [];
     };
   }, [linkId]);
 
@@ -110,16 +115,15 @@ export function GuestPage({ linkId }: { linkId: string }) {
         wrappedKey: fromB64(opened.wrappedKey),
         now: new Date(),
       });
-      plaintext.current = out.file;
-      const name = sanitizeFileName(out.meta.name);
-      const preview = previewKind(out.file, out.meta.type, name);
-      const declared = declaredKind(out.meta.type, name);
+      plaintext.current = out.files.map((f) => f.file);
+      const files = out.files.map((f) => {
+        const name = sanitizeFileName(f.meta.name);
+        return { name, meta: f.meta, preview: previewKind(f.file, f.meta.type, name), declared: declaredKind(f.meta.type, name) };
+      });
       const labelRule = (LABEL_RULES as Record<string, { watermark: boolean } | undefined>)[out.manifest.label];
+      setSelected(0);
       setResult({
-        name,
-        meta: out.meta,
-        preview,
-        declared,
+        files,
         watermark: opened.watermarkRequired || !!labelRule?.watermark,
         guestEmail: opened.guestEmail,
         watermarkCode: opened.watermarkCode,
@@ -134,28 +138,37 @@ export function GuestPage({ linkId }: { linkId: string }) {
     }
   };
 
+  const shown = result?.files[selected];
   useEffect(() => {
-    if (!result?.preview || !channel || render.s !== 'idle' || !plaintext.current) return;
+    const bytes = plaintext.current[selected];
+    if (!result || !shown?.preview || !channel || render.s !== 'idle' || !bytes) return;
     setRender({ s: 'running' });
     channel
       .request({
         kind: 'render',
-        data: toArrayBuffer(plaintext.current),
+        data: toArrayBuffer(bytes),
         watermark: { enabled: result.watermark, text: `${result.guestEmail} · ${formatUtc(new Date())}`, code: result.watermarkCode },
       })
       .then(
         (r) => setRender(r.kind === 'rendered' ? { s: 'done', pages: r.pages } : { s: 'error' }),
         () => setRender({ s: 'error' }),
       );
-  }, [result, channel, render.s]);
+  }, [result, shown, selected, channel, render.s]);
+
+  const select = (i: number) => {
+    if (i === selected) return;
+    setChannel(null);
+    setRender({ s: 'idle' });
+    setSelected(i);
+  };
 
   const download = () => {
-    const b = plaintext.current;
-    if (!b || !result) return;
+    const b = plaintext.current[selected];
+    if (!b || !shown) return;
     const url = URL.createObjectURL(new Blob([b as Uint8Array<ArrayBuffer>], { type: 'application/octet-stream' }));
     const el = document.createElement('a');
     el.href = url;
-    el.download = result.name;
+    el.download = shown.name;
     el.rel = 'noopener';
     el.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
@@ -164,39 +177,50 @@ export function GuestPage({ linkId }: { linkId: string }) {
   let body;
   if (landingError) body = <Banner tone="danger" title={landingError} />;
   else if (!landing || !booted) body = <Loading text="Loading…" />;
-  else if (result) {
+  else if (result && shown) {
     body = (
       <div className="stack-lg">
         <Banner tone="accent" title="Verified and decrypted in this browser" icon={<IconShieldCheck />}>
           The signature, the file hashes and the key commitment all checked out.
         </Banner>
         <div className="card card-pad stack">
-          <div className="strong break">{result.name}</div>
-          <div className="muted small">{formatBytes(result.meta.size)}</div>
-          {result.preview && result.watermark ? (
+          {result.files.length > 1 ? (
+            <ul className="file-list">
+              {result.files.map((f, i) => (
+                <li key={i}>
+                  <button type="button" className={`file-choice ${i === selected ? 'active' : ''}`} aria-pressed={i === selected} onClick={() => select(i)}>
+                    <span className="ellipsis">{f.name}</span> <span className="muted">· {formatBytes(f.meta.size)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="strong break">{shown.name}</div>
+          <div className="muted small">{formatBytes(shown.meta.size)}</div>
+          {shown.preview && result.watermark ? (
             <p className="small muted">Pages carry your e-mail, the time and a trace code. Download is off for this label.</p>
           ) : (
             <Button variant="primary" onClick={download}>
-              <IconDownload /> Download {result.name}
+              <IconDownload /> Download {shown.name}
             </Button>
           )}
           <p className="tiny muted">Closing this page clears the file from memory.</p>
         </div>
-        {!result.preview && result.declared ? (
-          <Banner tone="warn" title={`Marked as ${DOC_KIND_LABEL[result.declared]}, but it is not one`} icon={<IconAlert />}>
+        {!shown.preview && shown.declared ? (
+          <Banner tone="warn" title={`Marked as ${DOC_KIND_LABEL[shown.declared]}, but it is not one`} icon={<IconAlert />}>
             Not previewed. Download only if you expected it.
           </Banner>
         ) : null}
-        {result.preview ? (
+        {shown.preview ? (
           <section className="stack">
-            {render.s === 'error' ? <Banner tone="danger" title={`The viewer could not render this ${DOC_KIND_LABEL[result.preview]} file.`} /> : null}
+            {render.s === 'error' ? <Banner tone="danger" title={`The viewer could not render this ${DOC_KIND_LABEL[shown.preview]} file.`} /> : null}
             {render.s === 'done' ? (
               <div className="small muted">
                 {render.pages} page{render.pages === 1 ? '' : 's'}
                 {result.watermark ? ' · watermarked' : ''}
               </div>
             ) : null}
-            <ViewerFrame visible title="Document viewer (isolated)" onChannel={setChannel} />
+            <ViewerFrame key={selected} visible title="Document viewer (isolated)" onChannel={setChannel} />
           </section>
         ) : null}
       </div>

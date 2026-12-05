@@ -5,11 +5,12 @@
 //
 // The browser ignores certificate errors for the local Caddy CA only; production uses the organisation's CA.
 import { chromium } from 'playwright';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { ORIGINS, request } from '../lib/common.mjs';
+import { ORIGINS, readEnv, request } from '../lib/common.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const APP = 'https://seyf.localhost';
@@ -105,6 +106,7 @@ async function loginAndEnrol(browser, user) {
 
 // SEYF_BROWSER_CHANNEL=chrome|msedge uses an installed browser instead of Playwright's own Chromium.
 let guestLink = '';
+let requestLink = '';
 const browser = await chromium.launch(process.env.SEYF_BROWSER_CHANNEL ? { channel: process.env.SEYF_BROWSER_CHANNEL } : {});
 try {
   /* 1. Real logins and key enrolment for the recipient and the sender */
@@ -209,6 +211,81 @@ try {
   ok('public guest landing counts the open and names no file', !!gl && gl.opensUsed === 1 && !JSON.stringify(gl).includes(CANARY) && !('name' in gl), `${again.status} opensUsed=${gl?.opensUsed}`);
   await G.ctx.close();
 
+  /* 5c. Several files in one transfer: one flagged file needs a reason for the whole transfer; each file comes back intact */
+  const parts = [
+    { name: 'contract.txt', mimeType: 'text/plain', buffer: Buffer.from(`Service contract\nReference ${CANARY}\n`) },
+    { name: 'annex-payments.csv', mimeType: 'text/csv', buffer: Buffer.from('payee,account\nVendor,AZ21NABZ00000000137010001944\n') },
+    { name: 'annex-scan.bin', mimeType: 'application/octet-stream', buffer: crypto.randomBytes(150_000) },
+  ];
+  await L.page.goto(APP + '/send');
+  await L.page.locator('input[type=file]').setInputFiles(parts);
+  await L.page.locator('.file-pill').nth(2).waitFor({ timeout: 30000 });
+  await L.page.locator('.verdict .strong').filter({ hasText: /^Sensitive data found$/ }).waitFor({ timeout: 60000 });
+  await L.page.getByLabel('Search recipients').fill('rauf');
+  await L.page.locator('.result', { hasText: 'rauf@seyf.local' }).click();
+  await L.page.locator('.recipient-card').first().waitFor();
+  await L.page.locator('.choice:has(input[value="internal"])').click();
+  const needsReason = await L.page.getByRole('radiogroup', { name: 'Override reason' }).isVisible();
+  ok('one flagged file among three asks for a reason for the whole transfer', needsReason && !(await L.page.getByRole('button', { name: 'Encrypt and send' }).isEnabled()));
+  await L.page.locator('.choice:has(input[value="recipient-authorised"])').click();
+  await shot(L.page, 'leyla-multi-send-form');
+  await L.page.getByRole('button', { name: 'Encrypt and send' }).click();
+  await L.page.getByText(/Encrypted for 1 recipient/).waitFor({ timeout: 60000 });
+  const multiId = (await L.page.locator('code').filter({ hasText: /^[0-9a-f-]{36}$/ }).first().innerText()).trim();
+  ok('leyla: three files sent as one transfer', /^[0-9a-f-]{36}$/.test(multiId), multiId);
+
+  await R.page.goto(`${APP}/t/${multiId}`);
+  await R.page.getByRole('button', { name: 'Open securely' }).click({ timeout: 30000 });
+  await R.page.getByRole('heading', { name: '3 files' }).waitFor({ timeout: 60000 });
+  await shot(R.page, 'rauf-multi-opened');
+  const same = [];
+  for (const [i, p] of parts.entries()) {
+    await R.page.locator('.file-choice').nth(i).click();
+    const [dl] = await Promise.all([R.page.waitForEvent('download'), R.page.getByRole('button', { name: `Download ${p.name}` }).click()]);
+    const got = fs.readFileSync(await dl.path());
+    same.push(dl.suggestedFilename() === p.name && got.equals(p.buffer));
+  }
+  ok('rauf: each of the three files opens and matches the original bytes', same.length === 3 && same.every(Boolean), same.join(','));
+
+  /* 5e. File request: an external address without an account uploads a file encrypted to Leyla */
+  await L.page.goto(APP + '/requests');
+  await L.page.getByRole('heading', { name: 'File requests', exact: true }).waitFor();
+  await L.page.getByLabel('Label', { exact: true }).selectOption('confidential');
+  await L.page.getByLabel('Uploads allowed').fill('1');
+  await L.page.getByRole('button', { name: 'Make link' }).click();
+  requestLink = (await L.page.locator('.request-link span').first().innerText()).trim();
+  ok('leyla: file request link made; fingerprint and secret only in the fragment', /\/r\/[0-9a-f-]{36}#[A-Za-z0-9_-]{86}$/.test(requestLink));
+  const supplier = `supplier-${Date.now().toString(36)}@external.test`;
+  const X = await userContext(browser, 'external');
+  await X.page.goto(requestLink);
+  await X.page.getByLabel('Your e-mail').fill(supplier);
+  await X.page.getByRole('button', { name: 'Send code' }).click();
+  await X.page.getByLabel('Code').waitFor();
+  const mailAuth = { authorization: `Basic ${Buffer.from(`demo:${readEnv().MAIL_UI_PASSWORD ?? ''}`).toString('base64')}` };
+  let otp = '';
+  for (let i = 0; i < 20 && !otp; i++) {
+    const found = await request(`${ORIGINS.mail}/api/v1/search?query=${encodeURIComponent(`to:"${supplier}"`)}`, { headers: mailAuth });
+    const id = found.status === 200 ? JSON.parse(found.body.toString()).messages?.[0]?.ID : undefined;
+    if (id) otp = /\b(\d{6})\b/.exec(JSON.parse((await request(`${ORIGINS.mail}/api/v1/message/${encodeURIComponent(id)}`, { headers: mailAuth })).body.toString()).Text ?? '')?.[1] ?? '';
+    if (!otp) await new Promise((r) => setTimeout(r, 500));
+  }
+  ok('external: the one-time code arrived by mail', /^\d{6}$/.test(otp));
+  await X.page.getByLabel('Code').fill(otp);
+  await X.page.getByRole('button', { name: 'Check code' }).click();
+  await X.page.getByLabel('File').setInputFiles({ name: `invoice-${CANARY}.pdf`, mimeType: 'application/pdf', buffer: makePdf(['Supplier invoice', `Reference ${CANARY}`, 'IBAN AZ21NABZ00000000137010001944']) });
+  await X.page.waitForSelector('button:has-text("Encrypt and send"):not([disabled])', { timeout: 60000 });
+  await X.page.getByRole('button', { name: 'Encrypt and send' }).click();
+  await X.page.getByText('Sent, encrypted').waitFor({ timeout: 60000 });
+  await shot(X.page, 'external-request-sent');
+  ok('external (no account): e-mail code → file encrypted to Leyla and uploaded', !X.page.url().includes('#'));
+  await X.ctx.close();
+  await L.page.reload();
+  await L.page.locator('[data-request]').first().getByRole('button', { name: 'Open' }).click({ timeout: 30000 });
+  await L.page.getByRole('button', { name: 'Open securely' }).click();
+  await L.page.getByText('Verified and decrypted in this browser').waitFor({ timeout: 60000 });
+  await shot(L.page, 'leyla-request-upload-opened');
+  ok('leyla: the request upload passes the link tag and nine checks; sender shown as external', (await L.page.getByText(supplier).count()) >= 1);
+
   /* 5d. Server's eye on a Drive file (#21): the dialog shows ciphertext fields; the name only on the local side */
   {
     const driveName = `eye-${Date.now().toString(36)}.txt`;
@@ -257,6 +334,16 @@ if (guestLink) {
     ok('blindness test: guest link secret absent from store, pg_dump, all logs and all mail', true);
   } catch {
     ok('blindness test: guest link secret absent from store, pg_dump, all logs and all mail', false);
+  }
+}
+
+/* 7c. Blindness for the file-request link: fingerprint and secret live only in the URL fragment */
+if (requestLink) {
+  try {
+    execFileSync('node', [path.join(ROOT, 'tools/blindness/run.mjs'), requestLink.split('#')[1]], { stdio: 'inherit' });
+    ok('blindness test: file-request link fragment absent from store, pg_dump, all logs and all mail', true);
+  } catch {
+    ok('blindness test: file-request link fragment absent from store, pg_dump, all logs and all mail', false);
   }
 }
 

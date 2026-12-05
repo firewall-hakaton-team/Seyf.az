@@ -55,6 +55,24 @@ export function newTransferMessage(t: CompletedTransfer, to: string, appOrigin: 
   };
 }
 
+export function approvalRequestMessage(t: CompletedTransfer, to: string, appOrigin: string): MailMessage {
+  const sender = headerSafe(t.senderName || t.senderEmail, 120);
+  return {
+    to,
+    subject: `Approval needed for a file from ${sender} in Seyf`,
+    text: [
+      `${sender} (${headerSafe(t.senderEmail, 320)}) wants to send a ${LABEL_TITLE[t.label]} file in Seyf.`,
+      'The recipients cannot open it until a second person approves it.',
+      '',
+      `Available until: ${utc(t.expiresAt)}`,
+      '',
+      `Review it in Seyf: ${appOrigin.replace(/\/+$/, '')}/approvals`,
+      '',
+      'You see the label, the recipients and the size, never the file or its name.',
+    ].join('\n'),
+  };
+}
+
 @Injectable()
 export class TransferNotifications {
   private readonly log = new Logger('Notify');
@@ -67,19 +85,39 @@ export class TransferNotifications {
 
   /** Never throws. Returns how many messages were handed to the mail server. */
   async transferCompleted(t: CompletedTransfer, ownerId: string): Promise<number> {
+    return this.deliver(
+      t,
+      `SELECT u.email FROM recipient r JOIN app_user u ON u.id = r.user_id
+        WHERE r.transfer_id = $1 AND r.user_id <> $2 AND r.revoked_at IS NULL AND r.sealed_key IS NOT NULL
+        ORDER BY r.position`,
+      [t.id, ownerId],
+      newTransferMessage,
+    );
+  }
+
+  async approvalRequested(t: CompletedTransfer, ownerId: string): Promise<number> {
+    return this.deliver(
+      t,
+      'SELECT email FROM app_user WHERE is_approver AND id <> $1 ORDER BY email',
+      [ownerId],
+      approvalRequestMessage,
+    );
+  }
+
+  private async deliver(
+    t: CompletedTransfer,
+    sql: string,
+    params: unknown[],
+    message: (t: CompletedTransfer, to: string, appOrigin: string) => MailMessage,
+  ): Promise<number> {
     if (!this.mailer.enabled) return 0;
     let sent = 0;
     let failed = 0;
     try {
-      const r = await this.db.query<{ email: string }>(
-        `SELECT u.email FROM recipient r JOIN app_user u ON u.id = r.user_id
-          WHERE r.transfer_id = $1 AND r.user_id <> $2 AND r.revoked_at IS NULL AND r.sealed_key IS NOT NULL
-          ORDER BY r.position`,
-        [t.id, ownerId],
-      );
+      const r = await this.db.query<{ email: string }>(sql, params);
       for (const row of r.rows) {
         try {
-          await this.mailer.send(newTransferMessage(t, row.email, this.config.appOrigin));
+          await this.mailer.send(message(t, row.email, this.config.appOrigin));
           sent++;
         } catch {
           failed++;

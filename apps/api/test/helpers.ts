@@ -176,6 +176,8 @@ export interface TransferOpts {
   /** mutate the manifest object before it is serialised and signed */
   mutateManifest?: (m: Record<string, unknown>) => void;
   signer?: Uint8Array;
+  requestReceipt?: boolean;
+  parts?: number[];
 }
 
 export function isoIn(ms: number): string {
@@ -187,10 +189,10 @@ export function buildTransfer(sender: TestUser, recipients: TestUser[], o: Trans
   const label = o.label ?? 'confidential';
   const maxOpens = o.maxOpens ?? 1;
   const expiresAt = o.expiresAt ?? isoIn(3_600_000);
-  const ctLen = o.ctLen ?? 1024;
+  const ctLen = o.ctLen ?? (o.parts ? o.parts.reduce((a, b) => a + b, 0) : 1024);
   const K = sodium.randombytes_buf(32);
   const manifestObj: Record<string, unknown> = {
-    v: 1,
+    v: o.parts ? 2 : 1,
     suite: 'seyf-v1',
     transfer_id: transferId,
     created_at: isoIn(0),
@@ -201,6 +203,7 @@ export function buildTransfer(sender: TestUser, recipients: TestUser[], o: Trans
     recipients: recipients.map((r) => ({ id: r.id, x_fp: b64(sodium.randombytes_buf(32)) })),
     chunk_size: 65536,
     ct_len: ctLen,
+    ...(o.parts ? { parts: o.parts } : {}),
     ct_hash: b64(sodium.randombytes_buf(32)),
     meta_hash: b64(sodium.randombytes_buf(32)),
     key_commit: b64(sodium.randombytes_buf(32)),
@@ -220,6 +223,7 @@ export function buildTransfer(sender: TestUser, recipients: TestUser[], o: Trans
     verdict: o.verdict ?? 'clean',
     verdictRules: o.verdictRules ?? [],
     ...(o.override ? { override: o.override } : {}),
+    ...(o.requestReceipt !== undefined ? { requestReceipt: o.requestReceipt } : {}),
     recipients: recipients.map((r) => ({
       userId: r.id,
       sealedKey: b64(
@@ -247,6 +251,11 @@ export async function sendTransfer(ctx: TestCtx, sender: TestUser, recipients: T
   return { transferId: body.transferId, objectKey, body };
 }
 
+export async function approveTransfer(ctx: TestCtx, approver: TestUser, transferId: string) {
+  const r = await request(ctx.http).post(`/api/approvals/${transferId}/approve`).set(auth(approver));
+  if (r.status !== 204) throw new Error(`approve failed ${r.status} ${JSON.stringify(r.body)}`);
+}
+
 /* ------------------------------ database snapshots ------------------------------ */
 
 const TABLES = [
@@ -261,6 +270,9 @@ const TABLES = [
   'drive_chunk',
   'drive_token',
   'guest_link',
+  'receipt',
+  'request_link',
+  'request_challenge',
 ] as const;
 
 /** A digest of every row of every table: equal digests mean the database did not change. */

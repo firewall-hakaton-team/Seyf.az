@@ -59,6 +59,14 @@ function describe(e: AuditEvent, who: (id: unknown) => string): { text: ReactNod
       return { text: <>Opened transfer <Tx id={d.transferId} />{has(d.openSeq) ? ` (open ${num(d.openSeq)})` : ''}</> };
     case 'OPEN_DENIED':
       return { text: <>Was refused opening <Tx id={d.transferId} /> ({humanize(str(d.reason))})</>, tone: 'danger' };
+    case 'RECEIPT_SIGNED':
+      return { text: <>Signed a read receipt for transfer <Tx id={d.transferId} /></> };
+    case 'APPROVAL_REQUESTED':
+      return { text: <>Asked for approval to send transfer <Tx id={d.transferId} /></> };
+    case 'APPROVED':
+      return { text: <>Approved transfer <Tx id={d.transferId} /></> };
+    case 'REJECTED':
+      return { text: <>Rejected transfer <Tx id={d.transferId} /> ({humanize(str(d.reason))})</>, tone: 'danger' };
     case 'DOWNLOAD_URL_ISSUED':
       return { text: <>Fetched transfer <Tx id={d.transferId} /> again after an interrupted download</> };
     case 'RECIPIENT_REVOKED':
@@ -81,8 +89,27 @@ function describe(e: AuditEvent, who: (id: unknown) => string): { text: ReactNod
         text: <>Wrong code on guest link <code>{shortId(str(d.linkId))}</code> for <Tx id={d.transferId} />{d.reason === 'LOCKED' ? ': link locked' : ` (try ${num(d.attempts)})`}</>,
         tone: d.reason === 'LOCKED' ? 'danger' : 'warn',
       };
+    case 'REQUEST_LINK_CREATED':
+      return { text: <>Created file request <code>{shortId(str(d.requestId))}</code> ({LABEL_INFO[d.label as Label]?.title ?? str(d.label)}, up to {num(d.maxUploads)} uploads)</> };
+    case 'REQUEST_LINK_REVOKED':
+      return { text: <>Closed file request <code>{shortId(str(d.requestId))}</code></>, tone: 'warn' };
+    case 'REQUEST_UPLOAD':
+      return {
+        text: <>External upload <Tx id={d.transferId} /> through file request <code>{shortId(str(d.requestId))}</code>, {(VERDICT_INFO[d.verdict as Verdict]?.title ?? str(d.verdict)).toLowerCase()}</>,
+        tone: d.verdict === 'flagged' ? 'warn' : undefined,
+      };
     case 'GUEST_REVOKED':
       return { text: <>Revoked guest link <code>{shortId(str(d.linkId))}</code> on <Tx id={d.transferId} /></>, tone: 'warn' };
+    case 'RECOVERY_SETUP':
+      return { text: 'Chose 5 recovery guardians (any 3 can restore the keys)' };
+    case 'RECOVERY_REQUESTED':
+      return { text: <>Asked guardians to restore keys (request <code>{shortId(str(d.requestId))}</code>)</>, tone: 'warn' };
+    case 'RECOVERY_APPROVED':
+      return { text: <>Guardian approved recovery request <code>{shortId(str(d.requestId))}</code></> };
+    case 'RECOVERY_REFUSED':
+      return { text: <>Guardian refused recovery request <code>{shortId(str(d.requestId))}</code></>, tone: 'warn' };
+    case 'RECOVERY_RELEASED':
+      return { text: <>Guardian shares released for request <code>{shortId(str(d.requestId))}</code></>, tone: 'warn' };
     default:
       // A server newer than this page may log actions it does not know yet: show the raw name, never crash.
       return { text: <code>{String((e as { action: unknown }).action)}</code> };
@@ -338,7 +365,7 @@ export function AuditPage() {
                   return (
                     <tr key={e.seq}>
                       <td className="nowrap muted">{formatDateTime(e.ts)}</td>
-                      <td className="nowrap">{e.actor ? who(e.actor) : <span className="muted">{e.action.startsWith('GUEST_OPEN') ? 'Guest' : 'System'}</span>}</td>
+                      <td className="nowrap">{e.actor ? who(e.actor) : <span className="muted">{e.action.startsWith('GUEST_OPEN') ? 'Guest' : e.action === 'REQUEST_UPLOAD' ? 'External' : 'System'}</span>}</td>
                       <td className={d.tone ? `tone-${d.tone}` : undefined}>{d.text}</td>
                       {raw ? (
                         <>

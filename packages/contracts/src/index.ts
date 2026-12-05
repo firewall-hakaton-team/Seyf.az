@@ -30,6 +30,10 @@ export const SIZES = {
   META_CT_MAX: 4_096,
   /** MVP single-PUT upload cap (ciphertext bytes) */
   OBJECT_MAX: 110 * 1024 * 1024,
+  /** Files per transfer (crypto-spec section 13) */
+  MAX_FILES: 10,
+  /** Ciphertext bytes per transfer, all files together */
+  TRANSFER_MAX: 250 * 1024 * 1024,
   MAX_RECIPIENTS: 50,
   /** Guest links per transfer (docs/crypto-spec.md section 10) */
   MAX_GUESTS: 10,
@@ -38,8 +42,24 @@ export const SIZES = {
   /** SHA3-256 verifier the server stores; the proof the guest sends is also 32 bytes */
   GUEST_VERIFIER: 32,
   GUEST_PROOF: 32,
+  /** Guardian recovery (docs/crypto-spec.md section 15): 5 guardians, any 3 restore */
+  GUARDIANS: 5,
+  GUARDIAN_THRESHOLD: 3,
+  /** crypto_box_seal of a 66-byte share: sealed to a guardian, or re-sealed to a recovery request */
+  GUARDIAN_SHARE: 114,
+  RECOVERY_REQUEST_TTL_HOURS: 48,
   /** Wrong access codes before a guest link locks */
   GUEST_MAX_FAILED_ATTEMPTS: 5,
+  RECEIPT: 152,
+  /** File-request links (crypto-spec section 14) */
+  MAX_REQUEST_UPLOADS: 20,
+  REQUEST_MAX_HOURS: 720,
+  REQUEST_SENDER_TAG: 32,
+  /** E-mail code for an external uploader: 6 digits, valid 10 minutes, 5 tries */
+  REQUEST_CODE_TTL_MINUTES: 10,
+  REQUEST_CODE_MAX_ATTEMPTS: 5,
+  /** An upload token is valid this long after the code is accepted and covers one upload */
+  REQUEST_TOKEN_TTL_MINUTES: 30,
   CHUNK_SIZE: 65_536,
 } as const;
 
@@ -61,14 +81,28 @@ export interface LabelRule {
   acceptsNotScanned: boolean;
   /** Guest links (external recipients without an account) are allowed at this label */
   allowsGuests: boolean;
+  receiptRequired: boolean;
+  requiresApproval: boolean;
 }
 
 export const LABEL_RULES: Record<Label, LabelRule> = {
-  public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false, acceptsNotScanned: false, allowsGuests: true },
-  internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false, acceptsNotScanned: false, allowsGuests: true },
-  confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true, acceptsNotScanned: true, allowsGuests: true },
-  'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true, acceptsNotScanned: true, allowsGuests: false },
+  public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false, acceptsNotScanned: false, allowsGuests: true, receiptRequired: false, requiresApproval: false },
+  internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false, acceptsNotScanned: false, allowsGuests: true, receiptRequired: false, requiresApproval: false },
+  confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true, acceptsNotScanned: true, allowsGuests: true, receiptRequired: false, requiresApproval: false },
+  'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true, acceptsNotScanned: true, allowsGuests: false, receiptRequired: true, requiresApproval: true },
 };
+
+export const APPROVAL_STATES = ['pending', 'approved', 'rejected'] as const;
+export type ApprovalState = (typeof APPROVAL_STATES)[number];
+
+export const REJECT_REASONS = ['wrong-recipient', 'wrong-label', 'not-authorised', 'needs-more-information'] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+
+export interface TransferApproval {
+  state: ApprovalState;
+  decidedAt: string | null;
+  reason: RejectReason | null;
+}
 
 /* ---------------- Policy verdict (computed in the browser, never trusted for security) ---------------- */
 
@@ -92,7 +126,7 @@ export type OverrideReason = (typeof OVERRIDE_REASONS)[number];
 
 /* ---------------- Roles (realm roles, read only from the verified token) ---------------- */
 
-export const ROLES = { AUDITOR: 'seyf-auditor', ADMIN: 'seyf-admin' } as const;
+export const ROLES = { AUDITOR: 'seyf-auditor', ADMIN: 'seyf-admin', APPROVER: 'seyf-approver' } as const;
 
 /* ---------------- Uniform errors ---------------- */
 
@@ -209,7 +243,7 @@ export interface CreateTransferRequest {
   manifest: string; // b64 of the exact manifest bytes (≤ SIZES.MANIFEST_MAX)
   manifestSig: string; // b64, 64
   metaCt: string; // b64, ≤ SIZES.META_CT_MAX
-  ctLen: number; // ciphertext object length in bytes, ≤ SIZES.OBJECT_MAX; must equal manifest.ct_len
+  ctLen: number; // ciphertext object length in bytes, ≤ SIZES.OBJECT_MAX per file and SIZES.TRANSFER_MAX in all; must equal manifest.ct_len
   label: Label; // must equal manifest.label
   expiresAt: string; // must equal manifest.expires_at and respect the label
   maxOpens: number; // must equal manifest.max_opens and respect the label
@@ -217,6 +251,7 @@ export interface CreateTransferRequest {
   verdictRules: PolicyRule[]; // rule ids only
   override?: { reason: OverrideReason }; // required when verdict = 'flagged' or 'not-scanned' and the label does not accept it; 'false-positive' only for 'flagged'
   recipients: { userId: string; sealedKey: string /* b64, 113 */ }[]; // ids must equal manifest.recipients ids, same order
+  requestReceipt?: boolean;
   /** Guest links (crypto-spec section 10), ≤ SIZES.MAX_GUESTS; not allowed at labels with allowsGuests = false.
    *  With at least one guest, `recipients` may be the sender alone. Each guest gets maxOpens opens. */
   guests?: CreateGuestLink[];
@@ -261,8 +296,17 @@ export interface InboxItem {
   maxOpens: number;
   opensUsed: number;
   revoked: boolean;
+  approval: ApprovalState | null;
   /** true when the API would currently release the key (completed, not expired, not revoked, opens left) */
   openable: boolean;
+  /** set when an external party uploaded this through one of your request links (crypto-spec section 14) */
+  external?: ExternalSender;
+}
+
+/** The external uploader of a request-link transfer. The e-mail was checked with a one-time code by the server only. */
+export interface ExternalSender {
+  requestId: string;
+  email: string;
 }
 /** GET /api/transfers/inbox */
 export type InboxResponse = InboxItem[];
@@ -275,6 +319,7 @@ export interface SentRecipient {
   opensUsed: number;
   lastOpenAt: string | null;
   revokedAt: string | null;
+  receiptSigned: boolean;
 }
 export interface SentItem {
   transferId: string;
@@ -284,6 +329,8 @@ export interface SentItem {
   completed: boolean;
   deleted: boolean; // ended by the sender, an admin, expiry or the sweep; no key is released any more
   verdict: Verdict;
+  receiptRequested: boolean;
+  approval: TransferApproval | null;
   recipients: SentRecipient[];
   guests: SentGuest[];
 }
@@ -314,12 +361,15 @@ export interface TransferLanding {
   createdAt: string;
   expiresAt: string;
   completed: boolean;
+  approval: ApprovalState | null;
   /** recipient view: own counters only; owner view: undefined */
-  self?: { maxOpens: number; opensUsed: number; revoked: boolean; openable: boolean };
+  self?: { maxOpens: number; opensUsed: number; revoked: boolean; openable: boolean; receiptRequested: boolean };
   /** owner view only */
   recipients?: SentRecipient[];
   /** owner view only */
   guests?: SentGuest[];
+  /** request-link upload: what the member's browser needs to check the one-time sender key (crypto-spec section 14) */
+  external?: ExternalSender & { senderEdPk: string; senderTag: string; verdict: Verdict };
 }
 
 /**
@@ -338,6 +388,24 @@ export interface OpenTransferResponse {
   watermarkCode: string;
   /** Echo of what the label requires; the viewer draws the mark when true */
   watermarkRequired: boolean;
+  receiptRequested: boolean;
+}
+
+export interface SubmitReceiptRequest {
+  receipt: string;
+  sig: string;
+}
+
+export interface TransferReceipt {
+  userId: string;
+  receipt: string;
+  sig: string;
+}
+
+export interface TransferReceiptsResponse {
+  manifest: string;
+  manifestSig: string;
+  receipts: TransferReceipt[];
 }
 
 /* ---------------- Guest links (public, no account; crypto-spec section 10) ---------------- */
@@ -377,8 +445,114 @@ export interface GuestOpenResponse {
   guestEmail: string;
 }
 
+/* ---------------- File-request links (crypto-spec section 14) ---------------- */
+
+/** POST /api/requests — member. The link fragment (fingerprint ‖ R) is made in the browser and never sent. */
+export interface CreateRequestLinkRequest {
+  requestId: string; // UUIDv4 from the client
+  label: Label;
+  expiresAt: string; // ≤ SIZES.REQUEST_MAX_HOURS ahead
+  maxUploads: number; // 1..SIZES.MAX_REQUEST_UPLOADS
+}
+
+export interface RequestUploadSummary {
+  transferId: string;
+  email: string;
+  createdAt: string;
+  completed: boolean;
+}
+
+/** GET /api/requests — the caller's request links, newest first */
+export interface RequestLinkItem {
+  requestId: string;
+  label: Label;
+  createdAt: string;
+  expiresAt: string;
+  maxUploads: number;
+  uploadsUsed: number;
+  revokedAt: string | null;
+  /** true while uploads are accepted */
+  open: boolean;
+  uploads: RequestUploadSummary[];
+}
+export type RequestLinkListResponse = RequestLinkItem[];
+
+/** GET /api/request/:requestId — public, no side effects. Unknown → 404. */
+export interface RequestLanding {
+  requestId: string;
+  memberId: string;
+  memberEmail: string;
+  memberDisplayName: string;
+  /** the member's signed key record; the uploader checks it against the fingerprint in the link */
+  memberKeyRecord: string;
+  memberKrSig: string;
+  label: Label;
+  expiresAt: string;
+  open: boolean;
+}
+
+/** POST /api/request/:requestId/email — public. Always 204 for an open link (no hint whether mail went out). */
+export interface RequestEmailRequest {
+  email: string;
+}
+
+/** POST /api/request/:requestId/verify — public. Wrong code → 422; expired or used up → 410. */
+export interface RequestVerifyRequest {
+  email: string;
+  code: string; // 6 digits
+}
+export interface RequestVerifyResponse {
+  uploadToken: string; // b64url, 32 bytes; one upload
+  expiresAt: string;
+}
+
+/** POST /api/request/:requestId/uploads — public, needs the upload token. Same checks as a transfer create;
+ *  the only recipient is the member and the manifest sender id is the request id. */
+export interface RequestUploadRequest {
+  uploadToken: string;
+  transferId: string;
+  manifest: string;
+  manifestSig: string;
+  metaCt: string;
+  ctLen: number;
+  expiresAt: string;
+  maxOpens: number;
+  verdict: Verdict;
+  verdictRules: PolicyRule[];
+  sealedKey: string; // b64, SIZES.SEALED_KEY
+  senderEdPk: string; // b64, 32
+  senderTag: string; // b64, SIZES.REQUEST_SENDER_TAG
+}
+
+/** POST /api/request/:requestId/uploads/:transferId/complete — public, same token */
+export interface RequestCompleteRequest {
+  uploadToken: string;
+}
+
 export const GUEST_DENIAL_REASONS = ['WRONG_CODE', 'LOCKED', 'REVOKED', 'EXPIRED', 'EXHAUSTED', 'NOT_AVAILABLE'] as const;
 export type GuestDenialReason = (typeof GUEST_DENIAL_REASONS)[number];
+
+export interface ApprovalItem {
+  transferId: string;
+  label: Label;
+  senderId: string;
+  senderEmail: string;
+  senderDisplayName: string;
+  createdAt: string;
+  expiresAt: string;
+  ctLen: number;
+  maxOpens: number;
+  verdict: Verdict;
+  verdictRules: PolicyRule[];
+  overrideReason: OverrideReason | null;
+  recipients: { userId: string; email: string; displayName: string }[];
+}
+
+export type ApprovalsResponse = ApprovalItem[];
+
+export interface RejectTransferRequest {
+  reason: RejectReason;
+}
 
 /** POST /api/transfers/:id/download-url — fresh URL within 10 minutes of the caller's own last open; no key release, no counter change. Else 410. */
 export interface DownloadUrlResponse {
@@ -407,6 +581,77 @@ export interface ClientEventRequest {
   reason: ClientEventReason;
 }
 
+/* ---------------- Guardian recovery (docs/crypto-spec.md section 15) ---------------- */
+// The server stores and relays sealed shares only. It never holds a share in the clear, the guardian code G,
+// or a request's private key. Every route below needs a signed-in member.
+
+/** PUT /api/recovery/guardians — replaces any earlier setup (and cancels its open request). 400 unless exactly
+ *  SIZES.GUARDIANS distinct guardians, none the caller, each with registered keys. 204. */
+export interface SetGuardiansRequest {
+  setupId: string; // UUIDv4 from the client
+  guardianBackup: string; // b64, SIZES.BACKUP (104): §2 backup wrapped under G
+  shares: { guardianId: string; sealedShare: string /* b64, SIZES.GUARDIAN_SHARE */ }[];
+}
+
+/** GET /api/recovery/guardians — the caller's own setup; 404 if none. */
+export interface GuardianSetup {
+  setupId: string;
+  threshold: number;
+  createdAt: string;
+  guardians: { userId: string; email: string; displayName: string }[];
+}
+
+/** DELETE /api/recovery/guardians — removes the setup and its shares. 204. */
+
+/** POST /api/recovery/requests — from the new device. 404 if the caller has no setup; 409 if one is open. 201 → RecoveryRequestStatus.
+ *  The server notifies the guardians (content-free mail). */
+export interface CreateRecoveryRequest {
+  requestId: string; // UUIDv4 from the client
+  requestPk: string; // b64, 32: one-time X25519 public key; its private half never leaves the new device
+}
+
+/** GET /api/recovery/requests/mine — the caller's open request; 404 if none. */
+export interface RecoveryRequestStatus {
+  requestId: string;
+  requestPk: string;
+  createdAt: string;
+  expiresAt: string; // createdAt + SIZES.RECOVERY_REQUEST_TTL_HOURS
+  threshold: number;
+  approvals: number;
+  /** true once approvals >= threshold */
+  released: boolean;
+}
+
+/** DELETE /api/recovery/requests/:requestId — the owner cancels. 204. */
+
+/** GET /api/recovery/requests/pending — open requests where the caller is a guardian and has not answered. */
+export interface PendingRecoveryItem {
+  requestId: string;
+  requestPk: string;
+  ownerId: string;
+  ownerEmail: string;
+  ownerDisplayName: string;
+  setupId: string;
+  /** this guardian's share, as stored at setup */
+  sealedShare: string;
+  createdAt: string;
+  expiresAt: string;
+}
+
+/** POST /api/recovery/requests/:requestId/approve — guardian only (else 404); once per guardian (409); open request only (410). 204. */
+export interface ApproveRecoveryRequest {
+  releasedShare: string; // b64, SIZES.GUARDIAN_SHARE: the share re-sealed to requestPk
+}
+
+/** POST /api/recovery/requests/:requestId/refuse — guardian only. 204. Refusals are audited, not counted. */
+
+/** GET /api/recovery/requests/:requestId/shares — owner only; 409 until approvals >= threshold; 410 if expired or cancelled. */
+export interface ReleasedSharesResponse {
+  setupId: string;
+  guardianBackup: string;
+  releasedShares: string[];
+}
+
 /* ---------------- Audit ---------------- */
 
 export const AUDIT_ACTIONS = [
@@ -429,6 +674,18 @@ export const AUDIT_ACTIONS = [
   'GUEST_OPEN_GRANTED',
   'GUEST_OPEN_DENIED',
   'GUEST_REVOKED',
+  'RECEIPT_SIGNED',
+  'APPROVAL_REQUESTED',
+  'APPROVED',
+  'REJECTED',
+  'REQUEST_LINK_CREATED',
+  'REQUEST_LINK_REVOKED',
+  'REQUEST_UPLOAD',
+  'RECOVERY_SETUP',
+  'RECOVERY_REQUESTED',
+  'RECOVERY_APPROVED',
+  'RECOVERY_REFUSED',
+  'RECOVERY_RELEASED',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
