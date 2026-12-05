@@ -11,6 +11,7 @@ import {
 import { fromB64, openTransfer, SeyfCryptoError, type FileMeta, type Manifest } from '@seyf/crypto';
 import { IconAlert, IconCheck, IconClock, IconDownload, IconEye, IconFileLock, IconLock, IconRefresh, IconShieldCheck, IconX } from '../components/Icons';
 import { TrustBadge } from '../components/Trust';
+import { VerifyDialog, type VerifyTarget } from '../components/VerifyDialog';
 import { ViewerFrame } from '../components/ViewerFrame';
 import { Badge, Banner, Button, Countdown, Fingerprint, LabelChip, Loading, PageHead, useNow } from '../components/ui';
 import { api, ApiError, downloadObject } from '../lib/api';
@@ -20,7 +21,7 @@ import type { ContactPin } from '../lib/db';
 import { formatBytes, formatDateTime, formatUtc, shortId } from '../lib/format';
 import { extensionOf, sanitizeFileName } from '../lib/filename';
 import { navigate } from '../lib/router';
-import { acceptKeyChange, checkContact, TrustError, type CheckedContact } from '../lib/trust';
+import { acceptKeyChange, checkContact, TrustError, type CheckedContact, type TrustState } from '../lib/trust';
 import type { ViewerChannel } from '../lib/viewer';
 import { onWipe } from '../lib/wipe';
 
@@ -486,6 +487,8 @@ function ResultView({
 }) {
   const m = result.manifest;
   const s = result.sender;
+  const [senderTrust, setSenderTrust] = useState<TrustState>(s.trust);
+  const [verifying, setVerifying] = useState<VerifyTarget | null>(null);
   const others = m.recipients.filter((r) => r.id !== selfId);
   const label = m.label as Label;
   return (
@@ -506,7 +509,7 @@ function ResultView({
                 <div className="row wrap">
                   <span className="strong">{s.displayName || s.email}</span>
                   <span className="muted">{s.email}</span>
-                  <TrustBadge trust={s.trust} />
+                  <TrustBadge trust={senderTrust} onVerify={() => setVerifying(s)} />
                 </div>
                 <div className="mt-8">
                   <Fingerprint value={s.fpText} />
@@ -593,6 +596,7 @@ function ResultView({
           It was not sent to the viewer. Download it only if you expected this file.
         </Banner>
       ) : null}
+      <VerifyDialog target={verifying} onClose={() => setVerifying(null)} onVerified={() => setSenderTrust('verified')} />
     </div>
   );
 }

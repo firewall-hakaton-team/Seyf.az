@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { IconDevice, IconFingerprint, IconShieldCheck, IconUsers } from '../components/Icons';
-import { Badge, Button, Dialog, Empty, Fingerprint, Loading, PageHead } from '../components/ui';
+import { Badge, Button, Empty, Fingerprint, Loading, PageHead } from '../components/ui';
+import { VerifyDialog } from '../components/VerifyDialog';
 import { useApp } from '../lib/context';
 import type { ContactPin, KeyLogEntry } from '../lib/db';
 import { formatDateTime } from '../lib/format';
@@ -27,9 +28,8 @@ export function ContactsPage() {
   }, [db]);
   useEffect(load, [load]);
 
-  const toggle = async (c: ContactPin, v: boolean) => {
-    await setVerified(db, c, v);
-    setConfirm(null);
+  const unmark = async (c: ContactPin) => {
+    await setVerified(db, c, false);
     load();
   };
 
@@ -108,12 +108,12 @@ export function ContactsPage() {
                       </td>
                       <td className="nowrap">
                         {c.verified ? (
-                          <Button size="sm" variant="ghost" onClick={() => void toggle(c, false)}>
+                          <Button size="sm" variant="ghost" onClick={() => void unmark(c)}>
                             Unmark
                           </Button>
                         ) : (
                           <Button size="sm" onClick={() => setConfirm(c)}>
-                            Mark verified
+                            Verify
                           </Button>
                         )}
                       </td>
@@ -168,33 +168,7 @@ export function ContactsPage() {
         </section>
       </div>
 
-      <Dialog
-        open={confirm !== null}
-        onClose={() => setConfirm(null)}
-        icon={<IconShieldCheck />}
-        title={`Verify ${confirm?.displayName || confirm?.email || ''}`}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setConfirm(null)}>
-              Cancel
-            </Button>
-            <Button variant="primary" onClick={() => confirm && void toggle(confirm, true)}>
-              They match
-            </Button>
-          </>
-        }
-      >
-        <p>
-          Ask {confirm?.displayName || confirm?.email} to open <b>Contacts &amp; keys</b> in their Seyf and read their fingerprint to you — in
-          person or on a call where you recognise their voice. Do not use e-mail or chat: whoever controls those could also control the key.
-        </p>
-        {confirm ? (
-          <div className="panel">
-            <Fingerprint value={confirm.fpText} size="lg" />
-          </div>
-        ) : null}
-        <p className="small">Mark verified only if every group matches.</p>
-      </Dialog>
+      <VerifyDialog target={confirm} onClose={() => setConfirm(null)} onVerified={load} />
     </>
   );
 }
