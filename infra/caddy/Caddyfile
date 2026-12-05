@@ -99,7 +99,12 @@
 			Cache-Control "no-store"
 			defer
 		}
-		reverse_proxy seyf-api:3000
+		reverse_proxy seyf-api:3000 {
+			# One X-Forwarded-For entry: the real client (resolved through trusted_proxies when a front
+			# proxy sits before this Caddy). The API trusts one hop, so per-address rate limits on the
+			# public routes see each client, not the proxy.
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 	handle {
 		root * /srv/app
