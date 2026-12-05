@@ -1,6 +1,6 @@
 # AGENTS.md — rules for every contributor, human or AI
 
-Seyf is an on-prem file exchange where files are encrypted in the browser and the server never holds plaintext or a usable key. Read `docs/plan.md` (sections 3–5) and `docs/crypto-spec.md` before changing code. Anything below is an invariant: a change that breaks one is a bug, whatever the tests say.
+Seyf is an on-prem file exchange where files are encrypted in the browser and the server never holds plaintext or a usable key. Read `docs/crypto-spec.md` and `docs/BUILD-CONVENTIONS.md` before changing code. Anything below is an invariant: a change that breaks one is a bug, whatever the tests say.
 
 ## Layout
 
