@@ -93,7 +93,7 @@ internal sealed class TrayApp : ApplicationContext
     {
         var fp = Session.Fingerprint(keys);
         var ok = MessageBox.Show(
-            $"Your key fingerprint is:\n\n{fp}\n\nIt must match the fingerprint shown in the Seyf web app (Contacts, Your keys). Does it match?",
+            $"Your key fingerprint is:\n\n{fp}\n\nIt must match the fingerprint shown in the Seyf web app (Contacts, Your fingerprint). Does it match?",
             "Seyf: confirm your keys", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
         if (ok != DialogResult.Yes)
         {

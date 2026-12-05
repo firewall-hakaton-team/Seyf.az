@@ -119,6 +119,7 @@ Known limits are stated in the threat model, not hidden.
 | [`docs/plan.md`](docs/plan.md) | Build plan |
 | [`docs/crypto-spec.md`](docs/crypto-spec.md) | Protocol `seyf-v1`: byte formats, the nine-step recipient check, audit hash |
 | [`docs/BUILD-CONVENTIONS.md`](docs/BUILD-CONVENTIONS.md) | Origins, environment variables, Keycloak realm, database roles |
+| [`docs/windows-client.md`](docs/windows-client.md) | Seyf for Windows: My files as drive `S:` (setup, security, tests) |
 | [`packages/contracts/src/index.ts`](packages/contracts/src/index.ts) | API contract: routes, bodies, sizes, labels, error codes |
 | [`AGENTS.md`](AGENTS.md) | Security invariants every change must keep |
 

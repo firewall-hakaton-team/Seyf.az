@@ -1,0 +1,149 @@
+# Seyf for Windows
+
+Seyf for Windows is a tray app that mounts **My files** as a drive letter (`S:` by default) in File Explorer. Every
+name and file is decrypted on the PC, in memory, with the same `seyf-drive-v1` crypto the web app uses. The server
+still sees only ciphertext. For the design, see [windows-client-plan.md](windows-client-plan.md).
+
+## What works
+
+| In Explorer | What happens |
+|---|---|
+| Browse `S:\` and its folders | `GET /api/storage?dirId=`, then each name is decrypted locally. The server UUID is the node id. A listing is cached for 3 s. |
+| Open, preview or copy a file out | Each 4 MiB chunk is fetched on demand and authenticated before any byte reaches the caller. Random reads work. |
+| Copy a file in, save from an app | Writes go into a plaintext buffer in memory. On save or close, the file is encrypted and uploaded chunk by chunk, each chunk with its SHA-256 checksum. |
+| New folder, rename, move, delete | `POST /storage` (with `mime: dir`), `PUT /storage/:id`, `POST /storage/move-many`, `DELETE /storage/:id` |
+| Properties | Sizes, modified times and free space (from `POST /storage/stats`) |
+| Zero-byte, multi-chunk, Unicode and long names | Supported. A zero-byte file is one 40-byte chunk. Names up to 255 UTF-16 units. |
+| Items this PC cannot decrypt | Shown as `Unreadable file <id>`, read-only. Opening one fails, and nothing crashes. |
+| Corrupted ciphertext | The read fails with `STATUS_DATA_ERROR`. No byte of the bad chunk is returned, and nothing is written to disk. |
+
+### Limits and deliberate choices
+
+- **Saving re-uploads the whole file.** Chunks are authenticated with their index and the total count, so a change
+  in place re-encrypts everything. The file is uploaded under a new id with a temporary name (`.seyf-saving-xxxxxxxx`),
+  then the old one is deleted and the new one is renamed. A failure leaves the old file intact.
+- **Write buffers live in memory.** A file being written is held in RAM until it is saved, and nothing goes to a
+  temp file. For that reason, files written through the drive (copied in or edited) are capped at 1 GiB; beyond that,
+  writes fail with `STATUS_FILE_TOO_LARGE`. Reading has no cap. To upload larger files, use the web app.
+- **Name mapping.** Windows forbids some characters that web names may contain (`\ / : * ? " < > |`, trailing dots
+  and spaces, reserved names such as `CON`). These are shown with full-width look-alikes. If two names differ only in
+  case, the second gets a ` (<id8>)` suffix, because Windows is case-insensitive.
+- **Search tokens.** Files created on Windows get the same name hash and search tokens as files from the web app,
+  so web search finds them.
+- **Timestamps.** The server stores `fileModifiedAt` when a file is uploaded. Changing a time without changing the
+  content lasts only until remount.
+
+### Non-goals in this version
+
+Shell extension and overlay icons, thumbnails (beyond what Explorer makes from file content), offline mode or sync,
+the inbox and shared items, more than one Windows user per process, a signed MSI installer, ACLs (every item is
+owned by the signed-in user), and alternate data streams.
+
+## Security
+
+The server stays zero-knowledge. This client sits inside the trust boundary, next to the browser
+([THREAT_MODEL.md](THREAT_MODEL.md), threats W1 to W6).
+
+| Secret | Where it lives |
+|---|---|
+| Identity keys (`x_sk`, Ed25519 seed) | `%LOCALAPPDATA%\Seyf\keys.bin`: DPAPI (CurrentUser) with app entropy. The blob also pins the fingerprint of your key record. If the server later serves a different, validly signed record (a reset or a substitution), Seyf stops instead of trusting it. |
+| File keys, plaintext | Process memory only. Zeroed on close, eviction, lock and unmount. The chunk cache is bounded (64 MiB by default). |
+| Access token | Memory only |
+| Refresh token | Windows Credential Manager (`Seyf/seyf-windows/refresh`), stored for the local machine and never roamed |
+
+Also:
+
+- **Lock** (from the tray, after 15 minutes idle, or when Windows locks) saves open files, unmounts and wipes every
+  key and plaintext byte from memory. **Unlock** reads the keys from DPAPI again. Lock protects memory and the
+  mounted drive. It does not protect against malware already running as you, which could also call DPAPI. That is
+  the same limit the browser has.
+- **No logs.** Seyf writes no log file. Errors appear in the tray without file names or content. Seyf excludes
+  itself from Windows Error Reporting, so a crash ships no heap.
+- **Sign-in.** Sign-in uses OIDC authorization code with PKCE (S256) in your default browser, with a loopback
+  redirect to `http://127.0.0.1:47613/callback`. `seyf-windows` is a public client, so Seyf never sees your
+  password. The callback is checked against a random `state`.
+- **TLS.** TLS is validated normally. For the local stack, you can either trust Caddy's root in Windows or set
+  `caFile`. That CA is then trusted only for Seyf's own connections, and a name mismatch is never forgiven.
+- **Keys come only from you.** They come from your recovery code, or from a passphrase-wrapped `.seyfkey` file that
+  you export from the web app (Contacts → **Export for Windows**: Argon2id, then XChaCha20-Poly1305 with your user
+  id in the AAD). Seyf never creates or resets keys, never asks for your Keycloak password and never reads browser
+  storage. Before saving, it shows your key fingerprint so you can compare it with the web app.
+
+## Prerequisites
+
+1. **Windows 10 or 11, 64-bit.**
+2. **WinFsp 2.1 or later.** Install the MSI from <https://winfsp.dev/rel/> with the default "Core" feature. This is
+   the only part that needs administrator rights. Without it, mounting fails with "WinFsp is not installed".
+   - **Licence.** WinFsp is GPLv3 with a FLOSS exception. Seyf links to it from open-source code, which the
+     exception allows. If you distribute Seyf as proprietary software, you need a commercial WinFsp licence from
+     its author. Bundling the MSI in an installer counts as distribution too.
+3. **The Seyf stack.** For local testing, run `infra/scripts/up.sh`. The Keycloak realm contains the public client
+   `seyf-windows`, and `infra/scripts/seed-users.sh` adds it to an existing realm. The API accepts tokens for
+   `OIDC_AZP=seyf-web,seyf-windows`.
+4. **Trust for `https://seyf.localhost`** (local stack only). Run `infra/scripts/trust-local-ca.sh`, which writes
+   `infra/data/caddy-local-root.crt`. Then either import that file into *Current User → Trusted Root
+   Certification Authorities*, or set `"caFile"` in the config to the file's path.
+5. **An account with keys.** Sign in to the web app once, set up keys, and keep your recovery code. You can also
+   export a key file under Contacts → Export for Windows.
+
+## Install and first run
+
+Build from source on Windows with the .NET 8 SDK:
+
+```powershell
+pwsh apps/windows/publish.ps1      # runs the C# tests, then writes apps/windows/publish/Seyf.exe
+```
+
+`Seyf.exe` is self-contained and includes libsodium, so it does not need the .NET runtime. To install it, copy it
+anywhere, such as `%LOCALAPPDATA%\Programs\Seyf\`. To start it at sign-in, put a shortcut in `shell:startup`.
+
+First run:
+
+1. Start `Seyf.exe`. A shield icon appears in the tray.
+2. Choose **Sign in…** and finish signing in in the browser tab that opens.
+3. Choose **Set up this PC → With my recovery code…** (or **With a key file**).
+4. Compare the fingerprint with the web app (Contacts → Your fingerprint) and confirm.
+5. `S:` appears. Double-click the tray icon to open it.
+
+Later runs resume silently, using the stored refresh token. They mount after **Unlock and mount S:**, or at once if
+started with `Seyf.exe --mount`. `Seyf.exe --exit` saves, unmounts, wipes and quits the running instance.
+
+### Configuration
+
+The config file is `%LOCALAPPDATA%\Seyf\config.json`. It is written with these defaults on first run and holds no
+secrets.
+
+```json
+{
+  "apiBase": "https://seyf.localhost/api",
+  "issuer": "https://auth.seyf.localhost/realms/seyf",
+  "clientId": "seyf-windows",
+  "redirectPort": 47613,
+  "webApp": "https://seyf.localhost/",
+  "caFile": null,
+  "drive": "S:",
+  "idleLockMinutes": 15,
+  "cacheMiB": 64
+}
+```
+
+If you change `redirectPort`, also change the redirect URI of the `seyf-windows` client in Keycloak.
+
+### Remove
+
+To remove Seyf from this PC, choose **Sign out and remove keys from this PC…**. This unmounts the drive, revokes the
+refresh token, deletes it from Credential Manager and overwrites and deletes `keys.bin`. Then delete `Seyf.exe` and
+`%LOCALAPPDATA%\Seyf`.
+
+## Tests
+
+| What | Where | How |
+|---|---|---|
+| Crypto known-answer tests (sealed key, names, 4 MiB, empty and multi-chunk, wrong key, flipped byte, key export) | `apps/windows/Seyf.Core.Tests/CryptoKatTests.cs`, vectors from `tools/windows-e2e/gen-kats.mjs` | `dotnet test apps/windows/Seyf.Core.Tests` (Linux or Windows) |
+| Volume logic against an in-memory server with the real API rules | `VolumeTests.cs`, `FakeStorageApi.cs` | same |
+| Sign-in (PKCE, loopback state) and key vault (pin, wrong user, tampered record) | `AuthTests.cs` | same |
+| Live API: the volume against the compose stack as Leyla | `LiveApiTests.cs` | `node tools/windows-e2e/seed.mjs && node tools/windows-e2e/run-live-api.mjs` |
+| Drive E2E steps 1 to 9, the plaintext scan, server blindness | `tools/windows-e2e/e2e.ps1`, `security-scan.ps1` | `pwsh tools/windows-e2e/e2e.ps1` on Windows, with the stack up and the PC set up once as Leyla |
+
+The E2E reads the demo password from `.env`, and the recovery codes from `infra/data/e2e-recovery-codes.json`
+(written by `tools/e2e/live.mjs`). It reads them only at run time and never prints them.
