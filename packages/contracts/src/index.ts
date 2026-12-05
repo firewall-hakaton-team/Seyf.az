@@ -155,6 +155,40 @@ export interface ResetKeysResponse {
   userId: string;
 }
 
+/** GET /api/admin/overview — seyf-admin only. Metadata the server already holds; never names or keys. */
+export interface AdminUserUsage {
+  userId: string;
+  email: string;
+  displayName: string;
+  enrolled: boolean;
+  usedBytes: number; // ciphertext bytes in live (not deleted) transfers, counted against the quota
+  liveTransfers: number;
+}
+export interface AdminLiveTransfer {
+  transferId: string;
+  ownerId: string;
+  ownerEmail: string;
+  label: Label;
+  ctLen: number;
+  createdAt: string;
+  expiresAt: string;
+  completed: boolean;
+  recipients: number;
+  opensUsed: number;
+}
+export interface AdminOverviewResponse {
+  quotaBytes: number;
+  totals: { users: number; enrolledUsers: number; liveTransfers: number; usedBytes: number };
+  users: AdminUserUsage[]; // highest usage first, max 200
+  transfers: AdminLiveTransfer[]; // newest first, max 200
+}
+
+/** DELETE /api/admin/transfers/:id — seyf-admin only; deletes now: sealed keys nulled, object removed by the
+ *  sweep, audited as TRANSFER_DELETED with reason ADMIN. 404 if unknown or already deleted. */
+export interface AdminDeleteTransferResponse {
+  transferId: string;
+}
+
 /* ---------------- Transfers ---------------- */
 
 export interface CreateTransferRequest {

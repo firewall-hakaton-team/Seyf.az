@@ -15,6 +15,8 @@ const CONTRACT_ROUTES = [
   'GET /api/users',
   'GET /api/users/:userId/key',
   'POST /api/admin/keys/:userId/reset',
+  'GET /api/admin/overview',
+  'DELETE /api/admin/transfers/:id',
   'POST /api/transfers',
   'GET /api/transfers/inbox',
   'GET /api/transfers/sent',

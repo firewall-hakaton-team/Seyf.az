@@ -6,6 +6,8 @@
 import {
   API_PREFIX,
   AUDIT_HEAD_HEADER,
+  type AdminDeleteTransferResponse,
+  type AdminOverviewResponse,
   type ApiError as ApiErrorBody,
   type AuditHeadResponse,
   type AuditListResponse,
@@ -147,6 +149,9 @@ export const api = {
   auditVerify: () => call<AuditVerifyResponse>('GET', '/audit/verify'),
   auditHead: (seq: number) => call<AuditHeadResponse>('GET', `/audit/head?seq=${seq}`),
   watermark: (code: string) => call<WatermarkLookupResponse>('GET', `/watermark/${enc(code)}`),
+
+  adminOverview: () => call<AdminOverviewResponse>('GET', '/admin/overview'),
+  adminDeleteTransfer: (id: string) => call<AdminDeleteTransferResponse>('DELETE', `/admin/transfers/${enc(id)}`),
 };
 
 /* ---------------- object store (presigned URLs; no Authorization header, ever) ---------------- */

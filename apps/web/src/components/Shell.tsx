@@ -14,6 +14,7 @@ import {
   IconMoon,
   IconOutbox,
   IconSend,
+  IconShield,
   IconSun,
   IconUsers,
 } from './Icons';
@@ -66,7 +67,7 @@ function AnchorStatus() {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { me, ownFp, isAuditor, anchor, theme, toggleTheme } = useApp();
+  const { me, ownFp, isAuditor, isAdmin, anchor, theme, toggleTheme } = useApp();
   const path = usePath();
   const name = me.displayName || me.email;
 
@@ -98,6 +99,11 @@ export function Shell({ children }: { children: ReactNode }) {
           {isAuditor ? (
             <NavItem to="/audit" icon={<IconLedger />} path={path}>
               Audit log
+            </NavItem>
+          ) : null}
+          {isAdmin ? (
+            <NavItem to="/admin" icon={<IconShield />} path={path}>
+              Administration
             </NavItem>
           ) : null}
         </nav>

@@ -9,6 +9,7 @@ export type Route =
   | { name: 'onboarding' }
   | { name: 'recover' }
   | { name: 'audit' }
+  | { name: 'admin' }
   | { name: 'contacts' }
   | { name: 'callback' }
   | { name: 'not-found' };
@@ -30,6 +31,8 @@ export function parseRoute(path: string): Route {
       return { name: 'recover' };
     case '/audit':
       return { name: 'audit' };
+    case '/admin':
+      return { name: 'admin' };
     case '/contacts':
       return { name: 'contacts' };
     case '/callback':
