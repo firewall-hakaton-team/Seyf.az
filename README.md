@@ -45,7 +45,7 @@ The server never holds `K` or any usable private key. It still sees metadata: wh
 | API | NestJS + PostgreSQL |
 | Identity | Keycloak (OIDC + PKCE) |
 | Object store | RustFS (S3-compatible) |
-| Edge | Caddy (TLS 1.3) |
+| Edge | Caddy (HTTPS + HSTS, four origins) |
 | Delivery | Docker Compose, one command |
 
 ## Quick start
@@ -99,7 +99,7 @@ There are no demo-mode or tamper endpoints: attacks (byte flip in the store, aud
 - Validated input, parameterized SQL only
 - No secrets in the repository; no sensitive data in logs
 - Dependency and image scanning in CI
-- Threat model: `docs/THREAT_MODEL.md` *(in progress)*
+- Threat model: [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md)
 
 Known limits are stated in the threat model, not hidden.
 
