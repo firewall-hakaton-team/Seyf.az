@@ -616,6 +616,9 @@ export function SendPage() {
                 </span>
               </span>
             </label>
+            {rule.requiresApproval ? (
+              <p className="field-hint">A second person with the approver role must approve this transfer before the recipients can open it.</p>
+            ) : null}
             </div>
           </section>
 

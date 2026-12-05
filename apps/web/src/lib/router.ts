@@ -10,6 +10,7 @@ export type Route =
   | { name: 'recover' }
   | { name: 'audit' }
   | { name: 'admin' }
+  | { name: 'approvals' }
   | { name: 'contacts' }
   | { name: 'drive'; dirId: string | null }
   | { name: 'callback' }
@@ -35,6 +36,8 @@ export function parseRoute(path: string): Route {
       return { name: 'audit' };
     case '/admin':
       return { name: 'admin' };
+    case '/approvals':
+      return { name: 'approvals' };
     case '/contacts':
       return { name: 'contacts' };
     case '/drive':

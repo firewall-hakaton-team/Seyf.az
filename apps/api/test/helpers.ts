@@ -249,6 +249,11 @@ export async function sendTransfer(ctx: TestCtx, sender: TestUser, recipients: T
   return { transferId: body.transferId, objectKey, body };
 }
 
+export async function approveTransfer(ctx: TestCtx, approver: TestUser, transferId: string) {
+  const r = await request(ctx.http).post(`/api/approvals/${transferId}/approve`).set(auth(approver));
+  if (r.status !== 204) throw new Error(`approve failed ${r.status} ${JSON.stringify(r.body)}`);
+}
+
 /* ------------------------------ database snapshots ------------------------------ */
 
 const TABLES = [

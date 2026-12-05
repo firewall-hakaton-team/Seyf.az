@@ -427,6 +427,10 @@ export function OpenPage({ transferId }: { transferId: string }) {
                         <p className="muted small">The server releases your key once. The file is checked and decrypted here. If the download breaks, you can retry for 10 minutes.</p>
                       </More>
                     </>
+                  ) : landing.approval === 'pending' ? (
+                    <Banner tone="warn" title="Waiting for approval">
+                      A second person at the sender’s organisation must approve this strictly confidential file before you can open it. You get an e-mail when it is approved.
+                    </Banner>
                   ) : (
                     <Banner tone="info" title={self?.revoked ? 'Access was revoked by the sender' : left === 0 ? 'You have used all opens' : 'This transfer can no longer be opened'}>
                       {self?.revoked ? null : 'Ask the sender to send it again.'}

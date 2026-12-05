@@ -8,6 +8,7 @@ import {
   ROLES,
   SIZES,
   STORAGE_DIR_MIME,
+  type ApprovalState,
   type Label,
   type OverrideReason,
   type PolicyRule,
@@ -47,6 +48,22 @@ export function requireRole(p: WithRoles | null | undefined, role: string): void
 
 export const requireAuditor = (p: WithRoles | null | undefined) => requireRole(p, ROLES.AUDITOR);
 export const requireAdmin = (p: WithRoles | null | undefined) => requireRole(p, ROLES.ADMIN);
+export const requireApprover = (p: WithRoles | null | undefined) => requireRole(p, ROLES.APPROVER);
+
+export function canDecideApproval(
+  p: { userId: string } | null | undefined,
+  t: { owner_id: string; approval_state: string | null; completed_at: Date | null; deleted_at: Date | null; expires_at: Date } | null | undefined,
+  now: Date,
+): boolean {
+  if (!p || !t || typeof p.userId !== 'string' || p.userId.length === 0) return false;
+  return (
+    t.approval_state === 'pending' &&
+    t.owner_id !== p.userId &&
+    t.completed_at !== null &&
+    t.deleted_at === null &&
+    t.expires_at.getTime() > now.getTime()
+  );
+}
 
 export function requireUser(p: WithUserId | null | undefined): asserts p is { userId: string } {
   if (!p || typeof p.userId !== 'string' || p.userId.length === 0) throw new PolicyDenied('FORBIDDEN', 'no caller');
@@ -102,13 +119,14 @@ export function requireFound(ok: boolean): void {
 
 /** Whether the API would release the key now (mirrors the open statement's WHERE clause). */
 export function isOpenable(
-  t: { completed_at: Date | null; expires_at: Date | null; deleted_at: Date | null },
+  t: { completed_at: Date | null; expires_at: Date | null; deleted_at: Date | null; approval_state: ApprovalState | null },
   r: { revoked_at: Date | null; opens_used: number; max_opens: number; has_key: boolean },
   now: Date,
 ): boolean {
   return (
     t.completed_at !== null &&
     t.deleted_at === null &&
+    (t.approval_state === null || t.approval_state === 'approved') &&
     t.expires_at !== null &&
     t.expires_at.getTime() > now.getTime() &&
     r.revoked_at === null &&
@@ -121,7 +139,9 @@ export type OpenDenialReason =
   | 'UNKNOWN_TRANSFER'
   | 'NOT_RECIPIENT'
   | 'INCOMPLETE'
+  | 'REJECTED'
   | 'DELETED'
+  | 'AWAITING_APPROVAL'
   | 'REVOKED'
   | 'EXPIRED'
   | 'EXHAUSTED'
@@ -133,6 +153,7 @@ export interface OpenFacts {
   is_recipient: boolean;
   completed_at: Date | null;
   deleted_at: Date | null;
+  approval_state: ApprovalState | null;
   expires_at: Date | null;
   revoked_at: Date | null;
   opens_used: number | null;
@@ -146,7 +167,9 @@ export function openDenialReason(f: OpenFacts | null | undefined): OpenDenialRea
   if (!f || !f.transfer_exists) return 'UNKNOWN_TRANSFER';
   if (!f.is_recipient) return 'NOT_RECIPIENT';
   if (f.completed_at === null) return 'INCOMPLETE';
+  if (f.approval_state === 'rejected') return 'REJECTED';
   if (f.deleted_at !== null) return 'DELETED';
+  if (f.approval_state === 'pending') return 'AWAITING_APPROVAL';
   if (f.revoked_at !== null) return 'REVOKED';
   if (f.expires_at === null || f.expires_at.getTime() <= f.now.getTime()) return 'EXPIRED';
   if (f.opens_used === null || f.max_opens === null || f.opens_used >= f.max_opens) return 'EXHAUSTED';

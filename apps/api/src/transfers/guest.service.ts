@@ -37,6 +37,7 @@ interface GuestStateRow {
   revoked_at: Date | null;
   completed_at: Date | null;
   deleted_at: Date | null;
+  approval_state: string | null;
   expires_at: Date;
   label: Label;
   owner_email: string;
@@ -46,7 +47,7 @@ interface GuestStateRow {
 
 const STATE_SQL = `
   SELECT g.id, g.transfer_id, g.email, g.wrapped_key, g.verifier, g.max_opens, g.opens_used, g.failed_attempts,
-         g.locked_at, g.revoked_at, t.completed_at, t.deleted_at, t.expires_at, t.label,
+         g.locked_at, g.revoked_at, t.completed_at, t.deleted_at, t.approval_state, t.expires_at, t.label,
          u.email AS owner_email, u.display_name AS owner_display_name, clock_timestamp() AS now
     FROM guest_link g
     JOIN transfer t ON t.id = g.transfer_id
@@ -58,6 +59,7 @@ export function guestBlock(g: GuestStateRow): Exclude<GuestDenialReason, 'WRONG_
   if (g.locked_at) return 'LOCKED';
   if (g.revoked_at) return 'REVOKED';
   if (!g.completed_at || g.deleted_at || !g.wrapped_key) return 'NOT_AVAILABLE';
+  if (g.approval_state !== null && g.approval_state !== 'approved') return 'NOT_AVAILABLE';
   if (g.expires_at.getTime() <= g.now.getTime()) return 'EXPIRED';
   if (g.opens_used >= g.max_opens) return 'EXHAUSTED';
   return null;
@@ -122,6 +124,7 @@ export class GuestService {
            FROM transfer t
           WHERE g.transfer_id = t.id AND g.id = $1
             AND t.completed_at IS NOT NULL AND t.deleted_at IS NULL AND t.expires_at > clock_timestamp()
+            AND (t.approval_state IS NULL OR t.approval_state = 'approved')
             AND g.revoked_at IS NULL AND g.locked_at IS NULL AND g.wrapped_key IS NOT NULL AND g.opens_used < g.max_opens
         RETURNING g.opens_used, t.manifest, t.manifest_sig, t.meta_ct, t.object_key`,
         [linkId],
