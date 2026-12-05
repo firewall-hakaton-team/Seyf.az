@@ -120,7 +120,7 @@ Known limits are stated in the threat model, not hidden.
 ## Team
 | Name | Role |
 |---|---|
-| Umud | Team lead, UI |
-| Nijat | Cryptography and keys |
+| Umud | Team lead, full-stack |
+| Nijat | Frontend and UX |
 | Aliyyiakbar | Backend |
 | Artoghrul | Platform, security and compliance |
