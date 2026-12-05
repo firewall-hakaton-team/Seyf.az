@@ -15,7 +15,7 @@ services:
     <<: *cap
     mem_limit: 768m
     environment:
-      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=55 -XX:+UseSerialGC"
+      JAVA_OPTS_KC_HEAP: "-XX:MaxRAMPercentage=55"
   store:
     <<: *cap
     mem_limit: 192m
