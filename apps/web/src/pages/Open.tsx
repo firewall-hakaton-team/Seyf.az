@@ -360,7 +360,7 @@ export function OpenPage({ transferId }: { transferId: string }) {
           </div>
 
           {landing.role === 'recipient' ? (
-            <aside className="card sticky-side">
+            <aside className="card sticky-side action-side">
               <div className="card-body stack">
                 {failure ? (
                   <Banner tone="danger" title={failure.title}>

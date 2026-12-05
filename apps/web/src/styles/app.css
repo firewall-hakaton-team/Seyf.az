@@ -2208,3 +2208,154 @@ body {
    --bg #111314; --text #dbe8e1; --accent #f99d1b; --accent-strong #fab04a; --accent-ink #111314;
    --accent-soft rgba(249,157,27,.1); --accent-line rgba(249,157,27,.45); --ok #b4cdc2; --info #b4cdc2;
    --warn #f99d1b; --danger #e0605a; borders and text tints from rgba(219,232,225,a). */
+
+/* ---------------- responsive, second pass ---------------- */
+.card-head,
+.card-head > .row,
+.page-head > .row {
+  flex-wrap: wrap;
+}
+@media (max-width: 1180px) {
+  .grid-side {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sticky-side {
+    position: static;
+  }
+  /* On the open page the action comes before the long checklist. */
+  .grid-side > .action-side {
+    order: -1;
+  }
+}
+@media (max-width: 860px) {
+  .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px 12px;
+    height: auto;
+    padding: 12px 16px 0;
+    background: var(--bg);
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .brand {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .sidebar-foot {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0;
+    flex-direction: row;
+    align-items: center;
+  }
+  .sidebar-foot .device-card {
+    display: none;
+  }
+  .nav {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 2px;
+    overflow-x: auto;
+    margin: 0 -16px;
+    padding: 0 16px 10px;
+    scrollbar-width: none;
+  }
+  .nav::-webkit-scrollbar {
+    display: none;
+  }
+  .nav-label {
+    display: none;
+  }
+  .nav a {
+    flex: none;
+    white-space: nowrap;
+  }
+  .content {
+    padding: 24px 16px 64px;
+  }
+}
+@media (max-width: 640px) {
+  .page-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .page-head h1 {
+    font-size: 24px;
+  }
+  .card-pad,
+  .card-body,
+  .card-head,
+  .card-foot,
+  .form-sec {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .dl-head,
+  .dl-row {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  /* Tables become stacked rows: no sideways scrolling on a phone. */
+  .table thead {
+    display: none;
+  }
+  .table,
+  .table tbody,
+  .table tr,
+  .table td {
+    display: block;
+    width: 100%;
+  }
+  .table tr {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .table tr:last-child {
+    border-bottom: 0;
+  }
+  .table td {
+    padding: 2px 0;
+    border: 0;
+    white-space: normal;
+  }
+  .table td:empty {
+    display: none;
+  }
+  .table tbody tr:hover td {
+    background: none;
+  }
+  .recip {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .recip > :nth-child(3) {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  .retype {
+    grid-template-columns: 1fr;
+  }
+  .grid-2 {
+    grid-template-columns: 1fr;
+  }
+  .modal-head {
+    padding: 20px 16px 8px;
+  }
+  .modal-body {
+    padding: 8px 16px 18px;
+  }
+  .modal-foot {
+    padding: 12px 16px;
+    flex-wrap: wrap;
+  }
+  .banner-loud {
+    padding: 12px 16px;
+  }
+}
