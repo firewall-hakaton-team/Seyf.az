@@ -229,12 +229,11 @@ export const IconChain = (p: P) => (
 
 /** The Seyf mark: a vault dial. */
 export function BrandMark({ className }: { className?: string }) {
+  // The landing page's mark: a block S on an ember square.
   return (
-    <svg viewBox="0 0 32 32" className={className} aria-hidden="true" focusable="false">
-      <rect x="2.75" y="2.75" width="26.5" height="26.5" rx="7.25" fill="currentColor" fillOpacity="0.1" stroke="currentColor" strokeWidth="1.5" />
-      <circle cx="16" cy="16" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
-      <circle cx="16" cy="16" r="2" fill="currentColor" />
-      <path d="M16 9v3M16 20v3M9 16h3M20 16h3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    <svg viewBox="0 0 16 16" className={className} aria-hidden="true" focusable="false">
+      <rect className="bm-bg" width="16" height="16" rx="2" />
+      <path className="bm-s" d="M4 3h8v2H6v2h6v6H4v-2h6V9H4z" />
     </svg>
   );
 }
