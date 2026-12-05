@@ -46,7 +46,14 @@ DOMAIN="$(grep -E '^SEYF_DOMAIN=' "$BASE/shared/.env" | cut -d= -f2-)"
 sed -i "s#https://seyf.localhost#https://${DOMAIN}#g" "$DIR/infra/keycloak/realm-seyf.json"
 
 PREV="$(readlink -f "$BASE/current" 2>/dev/null || true)"
-up() { (cd "$1" && docker compose -f compose.yaml -f infra/deploy/compose.prod.yaml up -d --no-build --remove-orphans --wait --wait-timeout 300); }
+# Compose always runs through the fixed link $BASE/live, never a release path: bind-mount sources then
+# stay the same between releases, so services whose image and config did not change keep running.
+LIVE="$BASE/live"
+up() {
+  ln -sfn "$1" "$LIVE"
+  docker compose --project-directory "$LIVE" -f "$LIVE/compose.yaml" -f "$LIVE/infra/deploy/compose.prod.yaml" \
+    up -d --no-build --remove-orphans --wait --wait-timeout 300
+}
 
 trap - ERR
 log "starting release $REL"
@@ -63,14 +70,14 @@ if up "$DIR"; then
   docker image prune -f >/dev/null || true
 else
   log "release $REL failed its health checks"
-  (cd "$DIR" && docker compose -f compose.yaml -f infra/deploy/compose.prod.yaml ps -a) || true
+  docker compose --project-directory "$LIVE" -f "$LIVE/compose.yaml" -f "$LIVE/infra/deploy/compose.prod.yaml" ps -a || true
   if [ -n "$PREV" ] && [ -d "$PREV" ]; then
     log "rolling back to $(basename "$PREV")"
     use_release "$(basename "$PREV")" && up "$PREV" || true
   else
     # Nothing to roll back to: stop the failed release, or its restarting containers keep
     # recreating bind-mount paths (as root) inside the folder removed below.
-    (cd "$DIR" && docker compose -f compose.yaml -f infra/deploy/compose.prod.yaml down) || true
+    docker compose --project-directory "$LIVE" -f "$LIVE/compose.yaml" -f "$LIVE/infra/deploy/compose.prod.yaml" down || true
   fi
   for i in $IMAGES; do docker rmi "$i:rel-$REL" >/dev/null 2>&1 || true; done
   rm -rf "$DIR"

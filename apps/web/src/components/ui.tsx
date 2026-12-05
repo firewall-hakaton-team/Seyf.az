@@ -27,11 +27,12 @@ export function Button({
 }
 
 /** In-app link using the history router. */
-export function Link({ to, className, children, current }: { to: string; className?: string; children: ReactNode; current?: boolean }) {
+export function Link({ to, className, children, current, 'aria-label': ariaLabel }: { to: string; className?: string; children: ReactNode; current?: boolean; 'aria-label'?: string }) {
   return (
     <a
       href={to}
       className={className}
+      aria-label={ariaLabel}
       aria-current={current ? 'page' : undefined}
       onClick={(e) => {
         if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -110,13 +111,22 @@ export function CopyButton({ text, label = 'Copy', size = 'sm' }: { text: string
         );
       }}
     >
-      {done ? <IconCheck /> : <IconCopy />}
+      {done ? (
+        <span className="swap-in" key="done">
+          <IconCheck />
+        </span>
+      ) : (
+        <IconCopy />
+      )}
       {done ? 'Copied' : label}
     </Button>
   );
 }
 
 /* ---------------- dialog (native <dialog>, never window.confirm) ---------------- */
+
+/** Matches --dur-modal-out in styles/app.css. */
+const MODAL_EXIT_MS = 180;
 
 export function Dialog({
   open,
@@ -136,11 +146,21 @@ export function Dialog({
   footer: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Content stays rendered while the close transition plays, then unmounts.
+  const [closing, setClosing] = useState(false);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
+    if (open) {
+      setClosing(false);
+      if (!d.open) d.showModal();
+      return;
+    }
+    if (!d.open) return;
+    d.close();
+    setClosing(true);
+    const t = window.setTimeout(() => setClosing(false), MODAL_EXIT_MS);
+    return () => window.clearTimeout(t);
   }, [open]);
   return (
     <dialog
@@ -152,7 +172,7 @@ export function Dialog({
       }}
       aria-labelledby="modal-title"
     >
-      {open ? (
+      {open || closing ? (
         <>
           <div className="modal-head">
             <div className={`modal-icon ${tone === 'danger' ? 'danger' : ''}`}>{icon ?? <IconAlert />}</div>

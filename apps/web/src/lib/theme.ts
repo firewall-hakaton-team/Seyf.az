@@ -3,12 +3,9 @@ import { useCallback, useState } from 'react';
 export type Theme = 'dark' | 'light';
 const KEY = 'seyf-theme';
 
+/** Dark only: the design reference has no light variant, so the toggle is not offered. */
 export function initialTheme(): Theme {
-  try {
-    return localStorage.getItem(KEY) === 'light' ? 'light' : 'dark';
-  } catch {
-    return 'dark';
-  }
+  return 'dark';
 }
 
 export function applyTheme(t: Theme): void {
