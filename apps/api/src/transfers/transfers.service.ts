@@ -12,6 +12,8 @@ import {
   type SentRecipient,
   type SentResponse,
   type TransferLanding,
+  type UploadTarget,
+  type UploadUrlResponse,
   type Verdict,
 } from '@seyf/contracts';
 import type { PoolClient } from 'pg';
@@ -99,6 +101,12 @@ interface RecipientRow {
 }
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+const uploadTarget = (url: string): UploadTarget => ({
+  url,
+  method: 'PUT',
+  headers: { 'content-type': 'application/octet-stream', 'if-none-match': '*' },
+});
 
 function sentRecipient(r: RecipientRow): SentRecipient {
   return {
@@ -261,14 +269,23 @@ export class TransfersService {
     });
     if (result.conflict) throw conflict('transfer id already exists');
 
-    return {
-      transferId: body.transferId,
-      upload: {
-        url: result.url,
-        method: 'PUT',
-        headers: { 'content-type': 'application/octet-stream', 'if-none-match': '*' },
-      },
-    };
+    return { transferId: body.transferId, upload: uploadTarget(result.url) };
+  }
+
+  /* ------------------------------ upload retry ------------------------------ */
+
+  /**
+   * A fresh PUT target for a transfer whose upload failed. The PUT is write-once, so a retry can
+   * never overwrite stored ciphertext: once the object exists the client must call /complete instead.
+   */
+  async uploadUrl(p: Principal, transferId: string): Promise<UploadUrlResponse> {
+    requireUser(p);
+    const t = await this.loadTransfer(this.db, transferId);
+    requireFound(isOwner(p, t));
+    if (t!.deleted_at) throw notFound();
+    if (t!.completed_at) throw conflict('transfer already completed');
+    if (await this.store.head(t!.object_key)) throw conflict('object already stored; complete the transfer');
+    return { upload: uploadTarget(await this.store.presignPut(t!.object_key, t!.ct_len)) };
   }
 
   /* ------------------------------ complete ------------------------------ */
