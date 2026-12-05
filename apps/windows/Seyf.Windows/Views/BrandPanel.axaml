@@ -2,37 +2,53 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:v="using:Seyf.Windows.Views"
              x:Class="Seyf.Windows.Views.BrandPanel">
-  <Border>
-    <Border.Background>
-      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-        <GradientStop Color="#0F766E" Offset="0" />
-        <GradientStop Color="#134E4A" Offset="1" />
-      </LinearGradientBrush>
-    </Border.Background>
-    <Grid RowDefinitions="Auto,*,Auto" Margin="44,40">
-      <StackPanel Orientation="Horizontal" Spacing="10">
-        <v:Icon Data="{StaticResource I.Shield}" Foreground="White" Width="30" Height="30" Thickness="1.9" />
-        <TextBlock Text="Seyf" FontSize="24" FontWeight="Bold" Foreground="White" VerticalAlignment="Center" />
+  <!-- The floating sidebar card of the web shell, used as the brand side of the sign-in and set-up screens. -->
+  <Border Margin="10" CornerRadius="20" Background="{StaticResource SideBrush}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1">
+    <Grid RowDefinitions="Auto,*,Auto" Margin="36,34,36,30">
+      <StackPanel Spacing="22">
+        <StackPanel Orientation="Horizontal" Spacing="14">
+          <v:BrandMark Width="30" Height="30" />
+          <TextBlock VerticalAlignment="Center" FontSize="14" FontWeight="Medium" LetterSpacing="2.5" Foreground="White">
+            <Run Text="SEYF" /><Run Text="  SECURE" Foreground="{StaticResource Muted}" />
+          </TextBlock>
+        </StackPanel>
+        <Rectangle Height="1" Fill="{StaticResource Hairline}" Opacity="0.35" />
       </StackPanel>
-      <StackPanel Grid.Row="1" VerticalAlignment="Center" Spacing="26">
-        <TextBlock Text="Your files, encrypted on this PC before they go anywhere."
-                   FontSize="30" FontWeight="SemiBold" Foreground="White" TextWrapping="Wrap" LineHeight="40" />
-        <StackPanel Spacing="16">
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <v:Icon Data="{StaticResource I.Lock}" Foreground="#99F6E4" Width="20" Height="20" />
-            <TextBlock Text="End-to-end encrypted. The server only ever stores ciphertext." Foreground="#E6FFFA" TextWrapping="Wrap" MaxWidth="360" />
-          </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <v:Icon Data="{StaticResource I.Drive}" Foreground="#99F6E4" Width="20" Height="20" />
-            <TextBlock Text="Browse here, or use My files as a drive in File Explorer." Foreground="#E6FFFA" TextWrapping="Wrap" MaxWidth="360" />
-          </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="12">
-            <v:Icon Data="{StaticResource I.Key}" Foreground="#99F6E4" Width="20" Height="20" />
-            <TextBlock Text="Your keys stay on your devices, protected by Windows." Foreground="#E6FFFA" TextWrapping="Wrap" MaxWidth="360" />
-          </StackPanel>
+
+      <StackPanel Grid.Row="1" VerticalAlignment="Center" Spacing="30">
+        <TextBlock FontSize="34" FontWeight="Bold" Foreground="White" TextWrapping="Wrap" LineHeight="42" LetterSpacing="-0.6"
+                   Text="Your files, encrypted on this PC before they go anywhere." />
+        <StackPanel Spacing="14">
+          <Grid ColumnDefinitions="Auto,*">
+            <Border Classes="chip" Margin="0,0,14,0"><v:Icon Data="{StaticResource I.Lock}" /></Border>
+            <TextBlock Grid.Column="1" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Ink2}"
+                       Text="End-to-end encrypted. The server only ever stores ciphertext." />
+          </Grid>
+          <Grid ColumnDefinitions="Auto,*">
+            <Border Classes="chip" Margin="0,0,14,0"><v:Icon Data="{StaticResource I.Drive}" /></Border>
+            <TextBlock Grid.Column="1" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Ink2}"
+                       Text="Browse here, or use My files as a drive in File Explorer." />
+          </Grid>
+          <Grid ColumnDefinitions="Auto,*">
+            <Border Classes="chip" Margin="0,0,14,0"><v:Icon Data="{StaticResource I.Key}" /></Border>
+            <TextBlock Grid.Column="1" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{StaticResource Ink2}"
+                       Text="Your keys stay on your devices, protected by Windows." />
+          </Grid>
         </StackPanel>
       </StackPanel>
-      <TextBlock Grid.Row="2" Text="Seyf for Windows" Foreground="#99F6E4" FontSize="12" />
+
+      <!-- Help card (web shell, bottom of the sidebar) -->
+      <Border Grid.Row="2" CornerRadius="15" Background="{StaticResource HelpBrush}" Padding="18">
+        <Grid ColumnDefinitions="Auto,*">
+          <Border Width="35" Height="35" CornerRadius="12" Background="White" Margin="0,0,14,0">
+            <v:Icon Data="{StaticResource I.Shield}" Foreground="{StaticResource AccentInk}" Width="17" Height="17" />
+          </Border>
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="Encrypted here" FontWeight="Bold" Foreground="{StaticResource AccentInk}" />
+            <TextBlock Text="Keys never leave this device" FontSize="12" Foreground="#3B4509" />
+          </StackPanel>
+        </Grid>
+      </Border>
     </Grid>
   </Border>
 </UserControl>

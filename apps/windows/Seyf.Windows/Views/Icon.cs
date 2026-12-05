@@ -10,7 +10,7 @@ public sealed class Icon : Viewbox
 {
     public static readonly StyledProperty<Geometry?> DataProperty = AvaloniaProperty.Register<Icon, Geometry?>(nameof(Data));
     public static readonly StyledProperty<IBrush?> ForegroundProperty = Avalonia.Controls.Documents.TextElement.ForegroundProperty.AddOwner<Icon>();
-    public static readonly StyledProperty<double> ThicknessProperty = AvaloniaProperty.Register<Icon, double>(nameof(Thickness), 1.8);
+    public static readonly StyledProperty<double> ThicknessProperty = AvaloniaProperty.Register<Icon, double>(nameof(Thickness), 1.75);
 
     private readonly Avalonia.Controls.Shapes.Path _path = new() { StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round };
 
@@ -39,5 +39,28 @@ public sealed class Icon : Viewbox
         _path.Stroke = Foreground;
         _path.StrokeThickness = Thickness;
         _path.Data = Data;
+    }
+}
+
+/// <summary>The Seyf mark: a lime rounded square with a block S (apps/web/public/favicon.svg).</summary>
+public sealed class BrandMark : Viewbox
+{
+    public BrandMark()
+    {
+        Width = Height = 34;
+        Stretch = Stretch.Uniform;
+        var lime = Avalonia.Application.Current?.FindResource("Accent") as IBrush;
+        var ink = Avalonia.Application.Current?.FindResource("AccentInk") as IBrush;
+        var s = Avalonia.Application.Current?.FindResource("Mark.S") as Geometry;
+        Child = new Canvas
+        {
+            Width = 16,
+            Height = 16,
+            Children =
+            {
+                new Rectangle { Width = 16, Height = 16, RadiusX = 3, RadiusY = 3, Fill = lime },
+                new Avalonia.Controls.Shapes.Path { Data = s, Fill = ink },
+            },
+        };
     }
 }

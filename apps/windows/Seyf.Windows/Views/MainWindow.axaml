@@ -5,39 +5,130 @@
         x:Class="Seyf.Windows.Views.MainWindow"
         x:DataType="vm:ShellViewModel"
         Title="{Binding Title}"
-        Width="1180" Height="760" MinWidth="880" MinHeight="580"
+        Width="1240" Height="800" MinWidth="960" MinHeight="620"
         WindowStartupLocation="CenterScreen"
         Background="{StaticResource Canvas}">
   <Grid>
+    <!-- Canvas glows (skin.css :72-86) -->
+    <Border IsHitTestVisible="False">
+      <Border.Background>
+        <RadialGradientBrush Center="72%,38%" GradientOrigin="72%,38%" RadiusX="55%" RadiusY="60%">
+          <GradientStop Color="#13DAF43F" Offset="0" />
+          <GradientStop Color="#00DAF43F" Offset="1" />
+        </RadialGradientBrush>
+      </Border.Background>
+    </Border>
+    <Border IsHitTestVisible="False">
+      <Border.Background>
+        <RadialGradientBrush Center="18%,92%" GradientOrigin="18%,92%" RadiusX="40%" RadiusY="45%">
+          <GradientStop Color="#0ADAF43F" Offset="0" />
+          <GradientStop Color="#00DAF43F" Offset="1" />
+        </RadialGradientBrush>
+      </Border.Background>
+    </Border>
+
     <ContentControl Content="{Binding Page}" />
+
+    <!-- Settings sheet (any screen) -->
+    <Grid IsVisible="{Binding Settings, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{StaticResource Backdrop}">
+      <Border Width="460" HorizontalAlignment="Right" Margin="10" CornerRadius="20" Background="{StaticResource ModalBg}"
+              BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" BoxShadow="0 40 80 -24 #E6000000"
+              DataContext="{Binding Settings}" x:DataType="vm:SettingsViewModel">
+        <Grid RowDefinitions="Auto,*,Auto">
+          <Grid ColumnDefinitions="Auto,*,Auto" Margin="24,22,20,0">
+            <Border Classes="chip lime" Width="34" Height="34" Margin="0,0,12,0"><v:Icon Data="{StaticResource I.Gear}" /></Border>
+            <TextBlock Grid.Column="1" Classes="h3" Text="Settings" VerticalAlignment="Center" />
+            <Button Grid.Column="2" Classes="icon" Command="{Binding CloseCommand}" ToolTip.Tip="Close" AutomationProperties.Name="Close settings">
+              <v:Icon Data="{StaticResource I.Close}" Thickness="2.5" />
+            </Button>
+          </Grid>
+          <ScrollViewer Grid.Row="1" Margin="0,18,0,0">
+            <StackPanel Spacing="22" Margin="24,0,26,12">
+              <StackPanel Spacing="8">
+                <TextBlock Classes="label" Text="File Explorer drive" />
+                <ComboBox ItemsSource="{Binding DriveLetters}" SelectedItem="{Binding Drive}" Width="130" />
+                <CheckBox IsChecked="{Binding MountOnUnlock}" Content="Show My files in File Explorer as soon as Seyf unlocks" />
+              </StackPanel>
+              <StackPanel Spacing="8">
+                <TextBlock Classes="label" Text="Lock automatically" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                  <NumericUpDown Value="{Binding IdleLockMinutes}" Minimum="1" Maximum="1440" Increment="5" Width="140" FormatString="0" />
+                  <TextBlock Text="minutes without activity" VerticalAlignment="Center" Classes="muted" />
+                </StackPanel>
+                <TextBlock Classes="small muted" TextWrapping="Wrap" Text="Seyf also locks when you lock Windows. Locking removes the drive and wipes keys and file contents from memory. Running transfers count as activity." />
+              </StackPanel>
+              <StackPanel Spacing="8">
+                <TextBlock Classes="label" Text="Server" />
+                <TextBlock Classes="small muted" Text="API address" />
+                <TextBox Text="{Binding ApiBase}" Watermark="https://seyf.example/api" />
+                <TextBlock Classes="small muted" Text="Sign-in address" Margin="0,4,0,0" />
+                <TextBox Text="{Binding Issuer}" Watermark="https://auth.seyf.example/realms/seyf" />
+              </StackPanel>
+              <StackPanel Spacing="8">
+                <TextBlock Classes="label" Text="Server certificate" />
+                <TextBlock Classes="small muted" TextWrapping="Wrap" Text="Only for a private server whose certificate Windows doesn't trust, such as the local test stack. It is trusted for Seyf's own connections only." />
+                <TextBox Text="{Binding CaFile}" Watermark="Windows' trusted certificates" IsReadOnly="True" />
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <Button Classes="sm" Content="CHOOSE FILE" Command="{Binding ChooseCaCommand}" />
+                  <Button Classes="sm ghost" Content="CLEAR" Command="{Binding ClearCaCommand}" />
+                </StackPanel>
+              </StackPanel>
+              <TextBlock Classes="small" Foreground="{StaticResource Faint}" Text="{Binding Version}" />
+            </StackPanel>
+          </ScrollViewer>
+          <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="24,16">
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBlock Classes="error small" Text="{Binding Error}" VerticalAlignment="Center" Margin="0,0,12,0" />
+              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                <Button Classes="ghost" Content="CANCEL" Command="{Binding CloseCommand}" />
+                <Button Classes="primary" Content="SAVE CHANGES" Command="{Binding SaveCommand}" />
+              </StackPanel>
+            </Grid>
+          </Border>
+        </Grid>
+      </Border>
+    </Grid>
 
     <!-- Notice -->
     <Border IsVisible="{Binding Notice, Converter={x:Static ObjectConverters.IsNotNull}}"
-            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,28"
-            CornerRadius="10" Padding="16,10" MaxWidth="640"
-            Background="{StaticResource Ink}" BoxShadow="0 6 24 0 #330F172A">
+            HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,26"
+            CornerRadius="15" Padding="8,8,10,8" MaxWidth="680"
+            Background="{StaticResource Tile}" BorderBrush="{StaticResource BorderStrong}" BorderThickness="1" BoxShadow="0 20 50 -10 #E6000000">
       <Grid ColumnDefinitions="Auto,*,Auto">
-        <v:Icon Data="{StaticResource I.Warning}" Foreground="#FCA5A5" Margin="0,0,10,0" IsVisible="{Binding NoticeIsError}" />
-        <v:Icon Data="{StaticResource I.Check}" Foreground="#5EEAD4" Margin="0,0,10,0" IsVisible="{Binding !NoticeIsError}" />
-        <TextBlock Grid.Column="1" Text="{Binding Notice}" Foreground="White" TextWrapping="Wrap" VerticalAlignment="Center" />
-        <Button Grid.Column="2" Classes="ghost" Margin="12,0,0,0" Padding="4" Command="{Binding DismissNoticeCommand}">
-          <v:Icon Data="{StaticResource I.Close}" Foreground="#CBD5E1" Width="14" Height="14" />
+        <Border Classes="chip lime" Margin="0,0,12,0" IsVisible="{Binding !NoticeIsError}"><v:Icon Data="{StaticResource I.Check}" Thickness="2.5" /></Border>
+        <Border Classes="chip" Background="{StaticResource Danger}" Margin="0,0,12,0" IsVisible="{Binding NoticeIsError}">
+          <v:Icon Data="{StaticResource I.Warning}" Foreground="White" Width="15" Height="15" />
+        </Border>
+        <TextBlock Grid.Column="1" Text="{Binding Notice}" Foreground="White" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="13" />
+        <Button Grid.Column="2" Classes="icon" Background="Transparent" Width="28" Height="28" Margin="12,0,0,0" Command="{Binding DismissNoticeCommand}" ToolTip.Tip="Dismiss">
+          <v:Icon Data="{StaticResource I.Close}" Thickness="2.5" Width="12" Height="12" />
         </Button>
       </Grid>
     </Border>
 
-    <!-- Dialog -->
-    <Grid IsVisible="{Binding Dialog, Converter={x:Static ObjectConverters.IsNotNull}}" Background="#660F172A">
-      <Border Classes="card" Width="460" HorizontalAlignment="Center" VerticalAlignment="Center" Padding="24"
-              BoxShadow="0 12 40 0 #400F172A" DataContext="{Binding Dialog}" x:DataType="vm:DialogViewModel">
-        <StackPanel Spacing="14">
-          <TextBlock Classes="h2" Text="{Binding Title}" TextWrapping="Wrap" />
-          <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Classes="muted" IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
-          <TextBox x:Name="DialogInput" Text="{Binding Input}" IsVisible="{Binding HasInput}" />
-          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,6,0,0">
-            <Button Content="{Binding CancelText}" Command="{Binding CancelCommand}" IsCancel="True" />
-            <Button Content="{Binding ConfirmText}" Command="{Binding ConfirmCommand}" IsDefault="True" Classes="primary" Classes.danger="{Binding IsDanger}" />
-          </StackPanel>
+    <!-- Dialog (app.css :1642-1700) -->
+    <Grid IsVisible="{Binding Dialog, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{StaticResource Backdrop}">
+      <Border Width="540" HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="20" Background="{StaticResource ModalBg}"
+              BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" BoxShadow="0 40 80 -24 #E6000000"
+              DataContext="{Binding Dialog}" x:DataType="vm:DialogViewModel">
+        <StackPanel>
+          <Grid ColumnDefinitions="Auto,*" Margin="24,24,24,0">
+            <Border Classes="chip lime" Width="34" Height="34" Margin="0,0,16,0" VerticalAlignment="Top" Classes.danger="{Binding IsDanger}">
+              <v:Icon Data="{Binding Icon, Converter={x:Static v:Conv.Res}}" />
+            </Border>
+            <StackPanel Grid.Column="1" Spacing="8" VerticalAlignment="Center">
+              <TextBlock Classes="h3" Text="{Binding Title}" TextWrapping="Wrap" />
+              <TextBlock Text="{Binding Message}" TextWrapping="Wrap" FontSize="13" Foreground="{StaticResource Ink2}"
+                         IsVisible="{Binding Message, Converter={x:Static ObjectConverters.IsNotNull}}" />
+            </StackPanel>
+          </Grid>
+          <TextBox x:Name="DialogInput" Text="{Binding Input}" IsVisible="{Binding HasInput}" Margin="74,14,24,0" />
+          <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="24,16" Margin="0,22,0,0">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+              <Button Classes="ghost" Content="{Binding CancelText, Converter={x:Static v:Conv.Upper}}" Command="{Binding CancelCommand}" IsCancel="True" />
+              <Button x:Name="DialogConfirm" Content="{Binding ConfirmText, Converter={x:Static v:Conv.Upper}}" Command="{Binding ConfirmCommand}" IsDefault="True" Classes="primary" Classes.danger="{Binding IsDanger}" />
+            </StackPanel>
+          </Border>
         </StackPanel>
       </Border>
     </Grid>

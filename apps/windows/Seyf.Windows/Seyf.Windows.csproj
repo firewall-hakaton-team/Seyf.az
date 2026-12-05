@@ -19,12 +19,15 @@
     <PackageReference Include="Avalonia" Version="11.3.9" />
     <PackageReference Include="Avalonia.Desktop" Version="11.3.9" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.9" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.3.9" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
     <!-- WinFsp .NET binding. Needs the WinFsp runtime (MSI) installed; GPLv3 with FLOSS exception, see docs/windows-client.md. -->
     <PackageReference Include="winfsp.net" Version="2.1.25156" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
     <PackageReference Include="Microsoft.Win32.SystemEvents" Version="8.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Plus Jakarta Sans (SIL OFL 1.1, Assets/Fonts/OFL.txt): the web app's typeface, static instances of the variable font. -->
+    <AvaloniaResource Include="Assets\**" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Seyf.Screenshots" />

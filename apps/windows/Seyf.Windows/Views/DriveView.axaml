@@ -5,275 +5,430 @@
              x:Class="Seyf.Windows.Views.DriveView"
              x:DataType="vm:DriveViewModel">
   <UserControl.Styles>
+    <!-- File table rows (FileTable.tsx): hairline rules, faint hover, lime-tinted selection, actions on hover -->
     <Style Selector="ListBox#Files ListBoxItem">
       <Setter Property="Padding" Value="0" />
-      <Setter Property="CornerRadius" Value="8" />
-      <Setter Property="Margin" Value="0,1" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
     </Style>
-    <Style Selector="ListBox#Files ListBoxItem:selected /template/ ContentPresenter">
+    <Style Selector="ListBox#Files ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox#Files ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{StaticResource RowHover}" />
+    </Style>
+    <Style Selector="ListBox#Files ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter, ListBox#Files ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter, ListBox#Files ListBoxItem:selected:focus /template/ ContentPresenter#PART_ContentPresenter, ListBox#Files ListBoxItem:pressed /template/ ContentPresenter#PART_ContentPresenter">
       <Setter Property="Background" Value="{StaticResource AccentSoft}" />
     </Style>
+    <Style Selector="ListBox#Files ListBoxItem StackPanel.rowactions"><Setter Property="Opacity" Value="0" /></Style>
+    <Style Selector="ListBox#Files ListBoxItem:pointerover StackPanel.rowactions, ListBox#Files ListBoxItem:selected StackPanel.rowactions"><Setter Property="Opacity" Value="1" /></Style>
+
+    <!-- Sidebar nav (skin.css :160-230) -->
     <Style Selector="Button.nav">
-      <Setter Property="Background" Value="Transparent" />
       <Setter Property="BorderThickness" Value="0" />
       <Setter Property="HorizontalAlignment" Value="Stretch" />
       <Setter Property="HorizontalContentAlignment" Value="Left" />
-      <Setter Property="Padding" Value="12,9" />
+      <Setter Property="Height" Value="54" />
+      <Setter Property="CornerRadius" Value="15" />
+      <Setter Property="Padding" Value="12,0" />
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="FontWeight" Value="Medium" />
     </Style>
-    <Style Selector="Button.nav.active">
-      <Setter Property="Background" Value="{StaticResource AccentSoft}" />
-      <Setter Property="Foreground" Value="{StaticResource Accent}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
-    </Style>
-    <Style Selector="TextBlock.colhead">
-      <Setter Property="FontSize" Value="12" />
+    <Style Selector="Button.nav:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="#991C1D21" /></Style>
+    <Style Selector="Button.nav.active"><Setter Property="Background" Value="{StaticResource Tile}" /></Style>
+    <Style Selector="Button.nav.active:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{StaticResource Tile}" /></Style>
+
+    <!-- Sortable column headers: 10px uppercase gray, chevron on the active one -->
+    <Style Selector="Button.colhead">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="FontWeight" Value="Medium" />
       <Setter Property="Foreground" Value="{StaticResource Muted}" />
-      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="VerticalAlignment" Value="Center" />
     </Style>
+    <Style Selector="Button.colhead:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+
+    <!-- Breadcrumbs -->
+    <Style Selector="Button.crumb">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="MinHeight" Value="32" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Foreground" Value="{StaticResource Ink2}" />
+    </Style>
+    <Style Selector="Button.crumb:pointerover /template/ ContentPresenter#PART_ContentPresenter"><Setter Property="Background" Value="{StaticResource Surface2}" /><Setter Property="Foreground" Value="White" /></Style>
+
+    <Style Selector="TextBlock.statnum"><Setter Property="FontSize" Value="26" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Foreground" Value="White" /></Style>
+    <Style Selector="TextBlock.statlabel"><Setter Property="FontSize" Value="11.5" /><Setter Property="Foreground" Value="{StaticResource Muted}" /></Style>
+    <Style Selector="TextBlock.status"><Setter Property="FontSize" Value="12" /><Setter Property="Foreground" Value="{StaticResource Muted2}" /><Setter Property="VerticalAlignment" Value="Center" /></Style>
   </UserControl.Styles>
 
-  <Grid ColumnDefinitions="264,*">
+  <Grid ColumnDefinitions="284,*">
     <!-- ============ Sidebar ============ -->
-    <Border Background="{StaticResource Canvas}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0">
-      <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto" Margin="16,18,16,16">
-        <StackPanel Orientation="Horizontal" Spacing="9" Margin="6,0,0,18">
-          <v:Icon Data="{StaticResource I.Shield}" Foreground="{StaticResource Accent}" Width="26" Height="26" Thickness="2" />
-          <TextBlock Text="Seyf" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" />
-          <Border IsVisible="{Binding IsDemo}" Background="{StaticResource WarnSoft}" CornerRadius="6" Padding="6,2" VerticalAlignment="Center">
-            <TextBlock Text="DEMO" FontSize="10" FontWeight="Bold" Foreground="{StaticResource Warn}" />
-          </Border>
+    <Border Margin="10" CornerRadius="20" Background="{StaticResource SideBrush}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1">
+      <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" Margin="14,0,14,14">
+        <StackPanel Spacing="22" Margin="0,30,0,18">
+          <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center">
+            <v:BrandMark Width="24" Height="24" />
+            <TextBlock VerticalAlignment="Center" FontSize="14" FontWeight="Medium" LetterSpacing="2.5" Foreground="White">
+              <Run Text="SEYF" /><Run Text="  SECURE" Foreground="{StaticResource Muted}" />
+            </TextBlock>
+          </StackPanel>
+          <Rectangle Height="1" Fill="{StaticResource Hairline}" Opacity="0.3" />
         </StackPanel>
 
-        <Button Grid.Row="1" Classes="nav active" Command="{Binding GoToCommand}">
-          <Button.CommandParameter><vm:Crumb Name="My files" Depth="0" /></Button.CommandParameter>
-          <StackPanel Orientation="Horizontal" Spacing="10">
-            <v:Icon Data="{StaticResource I.Home}" Foreground="{StaticResource Accent}" />
-            <TextBlock Text="My files" VerticalAlignment="Center" />
-          </StackPanel>
-        </Button>
+        <StackPanel Grid.Row="1" Spacing="4">
+          <Button Classes="nav active" Command="{Binding GoToCommand}">
+            <Button.CommandParameter><vm:Crumb Name="My files" Depth="0" /></Button.CommandParameter>
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <Border Classes="chip lime"><v:Icon Data="{StaticResource I.Drive}" /></Border>
+              <TextBlock Text="My files" VerticalAlignment="Center" Foreground="White" />
+            </StackPanel>
+          </Button>
+          <Button Classes="nav" Command="{Binding OpenWebAppCommand}" ToolTip.Tip="Inbox, transfers and contacts are in the web app">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <Border Classes="chip"><v:Icon Data="{StaticResource I.Globe}" /></Border>
+              <TextBlock Grid.Column="1" Margin="12,0" Text="Seyf on the web" VerticalAlignment="Center" Foreground="White" />
+              <v:Icon Grid.Column="2" Data="{StaticResource I.External}" Foreground="{StaticResource Muted2}" Width="13" Height="13" />
+            </Grid>
+          </Button>
+        </StackPanel>
+
+        <TextBlock Grid.Row="2" Classes="eyebrow" Text="THIS PC" Margin="12,22,0,10" />
 
         <!-- File Explorer drive -->
-        <Border Grid.Row="2" Classes="card" Padding="14" Margin="0,16,0,0">
+        <Border Grid.Row="3" Classes="inner" Padding="14">
           <StackPanel Spacing="10">
             <Grid ColumnDefinitions="Auto,*,Auto">
-              <Border Width="34" Height="34" CornerRadius="9" Background="{StaticResource AccentSoft}">
-                <v:Icon Data="{StaticResource I.Drive}" Foreground="{StaticResource Accent}" />
-              </Border>
-              <TextBlock Grid.Column="1" Margin="10,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="File Explorer" />
-              <ToggleSwitch Grid.Column="2" OnContent="" OffContent="" IsChecked="{Binding IsMounted, Mode=OneWay}"
-                            Command="{Binding ToggleMountCommand}" IsEnabled="{Binding !IsMountBusy}" />
+              <Border Classes="chip" Classes.lime="{Binding IsMounted}"><v:Icon Data="{StaticResource I.Drive}" /></Border>
+              <StackPanel Grid.Column="1" Margin="12,0,4,0" VerticalAlignment="Center">
+                <TextBlock FontWeight="SemiBold" Foreground="White" Text="File Explorer" />
+                <TextBlock Classes="small" Foreground="{StaticResource Accent}" Text="{Binding MountTitle}" IsVisible="{Binding IsMounted}" />
+                <TextBlock Classes="small muted" Text="{Binding MountTitle}" IsVisible="{Binding !IsMounted}" />
+              </StackPanel>
+              <ToggleSwitch Grid.Column="2" OnContent="" OffContent="" MinWidth="0" Margin="0,0,-8,0"
+                            IsChecked="{Binding IsMounted, Mode=OneWay}" Command="{Binding ToggleMountCommand}" IsEnabled="{Binding CanToggleMount}"
+                            AutomationProperties.Name="Show My files in File Explorer" />
             </Grid>
-            <TextBlock FontWeight="SemiBold" Classes="small" Text="{Binding MountTitle}" />
             <TextBlock Classes="small muted" TextWrapping="Wrap" Text="{Binding MountDetail}" />
-            <Button IsVisible="{Binding IsMounted}" Command="{Binding OpenInExplorerCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
+            <Button Classes="sm" IsVisible="{Binding IsMounted}" Command="{Binding OpenInExplorerCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
               <StackPanel Orientation="Horizontal" Spacing="8">
-                <v:Icon Data="{StaticResource I.External}" Width="15" Height="15" />
-                <TextBlock Text="{Binding DriveLetter, StringFormat='Open {0} in File Explorer'}" Classes="small" />
+                <v:Icon Data="{StaticResource I.External}" Width="12" Height="12" />
+                <TextBlock Text="{Binding DriveLetter, StringFormat='OPEN {0} IN EXPLORER'}" />
               </StackPanel>
             </Button>
           </StackPanel>
         </Border>
 
-        <!-- Storage -->
-        <StackPanel Grid.Row="4" Spacing="6" Margin="4,0,4,14">
-          <TextBlock Classes="small" FontWeight="SemiBold" Text="Storage" />
-          <ProgressBar Minimum="0" Maximum="1" Value="{Binding UsageFraction}" Height="6" CornerRadius="3" />
-          <TextBlock Classes="small muted" Text="{Binding UsageText}" />
-        </StackPanel>
-
-        <!-- Account -->
-        <Border Grid.Row="5" Classes="card" Padding="10">
-          <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-            <Border Width="36" Height="36" CornerRadius="18" Background="{StaticResource Accent}">
-              <TextBlock Text="{Binding Initials}" Foreground="White" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <!-- Help card -->
+        <Border Grid.Row="5" CornerRadius="15" Background="{StaticResource HelpBrush}" Padding="16">
+          <StackPanel Spacing="14">
+            <Border Width="35" Height="35" CornerRadius="12" Background="White" HorizontalAlignment="Left">
+              <v:Icon Data="{StaticResource I.Shield}" Foreground="{StaticResource AccentInk}" Width="17" Height="17" />
             </Border>
-            <StackPanel Grid.Column="1" Margin="10,0,4,0" VerticalAlignment="Center">
-              <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" Classes="small" TextTrimming="CharacterEllipsis" />
-              <TextBlock Text="{Binding Email}" Classes="small muted" TextTrimming="CharacterEllipsis" />
+            <StackPanel>
+              <TextBlock Text="Encrypted here" FontWeight="Bold" Foreground="{StaticResource AccentInk}" />
+              <TextBlock Text="Keys never leave this PC" FontSize="12" Foreground="#3B4509" />
             </StackPanel>
-            <Button Grid.Column="2" Classes="tool" Padding="6" ToolTip.Tip="Lock Seyf" Command="{Binding LockCommand}">
-              <v:Icon Data="{StaticResource I.Lock}" />
+            <Button Background="{StaticResource AccentInk}" Foreground="{StaticResource Accent}" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Command="{Binding LockCommand}" ToolTip.Tip="Wipe keys and file contents from memory now">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <v:Icon Data="{StaticResource I.Lock}" Width="12" Height="12" />
+                <TextBlock Text="LOCK SEYF" />
+              </StackPanel>
             </Button>
-            <Button Grid.Column="3" Classes="tool" Padding="6" ToolTip.Tip="More">
-              <v:Icon Data="{StaticResource I.Gear}" />
-              <Button.Flyout>
-                <MenuFlyout Placement="TopEdgeAlignedRight">
-                  <MenuItem Header="Settings" Command="{Binding OpenSettingsCommand}" />
-                  <MenuItem Header="Open Seyf in the browser" Command="{Binding OpenWebAppCommand}" />
-                  <MenuItem Header="Lock" Command="{Binding LockCommand}" />
-                  <Separator />
-                  <MenuItem Header="Sign out…" Command="{Binding SignOutCommand}" />
-                </MenuFlyout>
-              </Button.Flyout>
-            </Button>
-          </Grid>
+          </StackPanel>
         </Border>
       </Grid>
     </Border>
 
     <!-- ============ Content ============ -->
-    <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*,Auto" Background="{StaticResource Surface}">
-      <!-- Breadcrumbs + search -->
-      <Grid ColumnDefinitions="Auto,*,Auto" Margin="24,18,24,8">
-        <Button Classes="tool" Padding="6" Margin="0,0,6,0" Command="{Binding GoUpCommand}" IsEnabled="{Binding CanGoUp}" ToolTip.Tip="Up one folder">
-          <v:Icon Data="{StaticResource I.Up}" />
-        </Button>
-        <ItemsControl Grid.Column="1" ItemsSource="{Binding Crumbs}" VerticalAlignment="Center">
-          <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="vm:Crumb">
-              <StackPanel Orientation="Horizontal">
-                <v:Icon Data="{StaticResource I.Chevron}" Foreground="{StaticResource Muted}" Width="14" Height="14" IsVisible="{Binding ShowChevron}" />
-                <Button Classes="tool" Padding="6,4" Content="{Binding Name}" FontSize="18" FontWeight="SemiBold"
-                        Command="{Binding $parent[ItemsControl].((vm:DriveViewModel)DataContext).GoToCommand}" CommandParameter="{Binding}" />
-              </StackPanel>
-            </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-        <TextBox Grid.Column="2" Width="240" Watermark="Filter this folder" Text="{Binding Filter}" VerticalAlignment="Center">
-          <TextBox.InnerLeftContent>
-            <v:Icon Data="{StaticResource I.Search}" Foreground="{StaticResource Muted}" Width="16" Height="16" Margin="10,0,0,0" />
-          </TextBox.InnerLeftContent>
-        </TextBox>
-      </Grid>
-
-      <!-- Toolbar -->
-      <Grid Grid.Row="1" ColumnDefinitions="Auto,*,Auto" Margin="24,4,24,10">
-        <StackPanel Orientation="Horizontal" Spacing="4">
-          <Button Classes="primary" Command="{Binding UploadCommand}" Margin="0,0,8,0">
-            <StackPanel Orientation="Horizontal" Spacing="8">
-              <v:Icon Data="{StaticResource I.Upload}" Foreground="White" Width="16" Height="16" />
-              <TextBlock Text="Upload" />
-            </StackPanel>
-          </Button>
-          <Button Classes="tool" Command="{Binding NewFolderCommand}">
-            <StackPanel Orientation="Horizontal" Spacing="7"><v:Icon Data="{StaticResource I.FolderPlus}" Width="16" Height="16" /><TextBlock Text="New folder" /></StackPanel>
-          </Button>
-          <Rectangle Width="1" Fill="{StaticResource Line}" Margin="6,6" />
-          <Button Classes="tool" Command="{Binding DownloadCommand}">
-            <StackPanel Orientation="Horizontal" Spacing="7"><v:Icon Data="{StaticResource I.Download}" Width="16" Height="16" /><TextBlock Text="Download" /></StackPanel>
-          </Button>
-          <Button Classes="tool" Command="{Binding RenameCommand}">
-            <StackPanel Orientation="Horizontal" Spacing="7"><v:Icon Data="{StaticResource I.Pencil}" Width="16" Height="16" /><TextBlock Text="Rename" /></StackPanel>
-          </Button>
-          <Button Classes="tool" Command="{Binding DeleteCommand}">
-            <StackPanel Orientation="Horizontal" Spacing="7"><v:Icon Data="{StaticResource I.Trash}" Width="16" Height="16" /><TextBlock Text="Delete" /></StackPanel>
-          </Button>
-          <Rectangle Width="1" Fill="{StaticResource Line}" Margin="6,6" />
-          <Button Classes="tool" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh">
-            <v:Icon Data="{StaticResource I.Refresh}" Width="16" Height="16" />
-          </Button>
+    <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="18,10,24,14">
+      <!-- Navbar -->
+      <Grid ColumnDefinitions="*,Auto" Height="60">
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Classes="small" Foreground="{StaticResource Muted2}" Text="Seyf" />
+          <TextBlock FontWeight="Medium" Foreground="White" Text="My files" />
         </StackPanel>
-        <TextBlock Grid.Column="2" Classes="small muted" VerticalAlignment="Center" Text="{Binding SelectionText}" />
-      </Grid>
-
-      <!-- Column headers -->
-      <Grid Grid.Row="2" ColumnDefinitions="*,170,130,90" Margin="16,0,16,4" Height="30">
-        <Border Grid.ColumnSpan="4" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" />
-        <TextBlock Classes="colhead" Text="Name" Margin="58,0,0,0" VerticalAlignment="Center" />
-        <TextBlock Grid.Column="1" Classes="colhead" Text="Modified" VerticalAlignment="Center" />
-        <TextBlock Grid.Column="2" Classes="colhead" Text="Type" VerticalAlignment="Center" />
-        <TextBlock Grid.Column="3" Classes="colhead" Text="Size" HorizontalAlignment="Right" Margin="0,0,14,0" VerticalAlignment="Center" />
-      </Grid>
-
-      <!-- Files -->
-      <Grid Grid.Row="3" Margin="16,0,16,0" x:Name="DropZone" DragDrop.AllowDrop="True" Background="Transparent">
-        <ProgressBar IsIndeterminate="True" VerticalAlignment="Top" Height="2" IsVisible="{Binding IsLoading}" Margin="8,0" />
-        <ListBox x:Name="Files" ItemsSource="{Binding Items}" SelectionMode="Multiple,Toggle" SelectedItems="{Binding Selected}" Background="Transparent">
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="vm:FileItem">
-              <Grid ColumnDefinitions="*,170,130,90" Height="44" Background="Transparent">
-                <StackPanel Orientation="Horizontal" Spacing="14" Margin="14,0,0,0">
-                  <Border Width="30" Height="30" CornerRadius="8" Background="{StaticResource Canvas}">
-                    <v:Icon Data="{Binding Kind, Converter={x:Static v:Conv.KindIcon}}" Foreground="{Binding Kind, Converter={x:Static v:Conv.KindBrush}}" Width="18" Height="18" />
-                  </Border>
-                  <TextBlock Text="{Binding Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="520" />
-                </StackPanel>
-                <TextBlock Grid.Column="1" Text="{Binding ModifiedText}" Classes="muted" VerticalAlignment="Center" />
-                <TextBlock Grid.Column="2" Text="{Binding TypeText}" Classes="muted" VerticalAlignment="Center" Foreground="{Binding Kind, Converter={x:Static v:Conv.KindBrush}}" IsVisible="{Binding IsUnreadable}" />
-                <TextBlock Grid.Column="2" Text="{Binding TypeText}" Classes="muted" VerticalAlignment="Center" IsVisible="{Binding !IsUnreadable}" />
-                <TextBlock Grid.Column="3" Text="{Binding SizeText}" Classes="muted" VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,14,0" />
-              </Grid>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
-
-        <!-- Empty folder -->
-        <StackPanel IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
-          <Border Width="72" Height="72" CornerRadius="36" Background="{StaticResource Canvas}" HorizontalAlignment="Center">
-            <v:Icon Data="{StaticResource I.Upload}" Foreground="{StaticResource Muted}" Width="30" Height="30" />
-          </Border>
-          <TextBlock Classes="h2" HorizontalAlignment="Center" Text="Nothing here yet" />
-          <TextBlock Classes="muted" HorizontalAlignment="Center" Text="Drop files here, or click Upload. They're encrypted before they leave this PC." />
-        </StackPanel>
-
-        <!-- Drop hint -->
-        <Border x:Name="DropHint" IsVisible="False" CornerRadius="14" BorderThickness="2" BorderBrush="{StaticResource Accent}" Background="#CCE6F4F2" Margin="8">
-          <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="8">
-            <v:Icon Data="{StaticResource I.Upload}" Foreground="{StaticResource Accent}" Width="36" Height="36" />
-            <TextBlock Classes="h2" Foreground="{StaticResource Accent}" Text="Drop to encrypt and upload" />
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="18" VerticalAlignment="Center">
+          <Border Classes="badge warn" IsVisible="{Binding IsDemo}"><TextBlock Text="Demo · offline" /></Border>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <v:Icon Data="{StaticResource I.Lock}" Foreground="{StaticResource Accent}" Width="12" Height="12" />
+            <TextBlock Classes="status" Text="Encrypted on this PC" />
           </StackPanel>
-        </Border>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <v:Icon Data="{StaticResource I.Key}" Foreground="{StaticResource Accent}" Width="12" Height="12" />
+            <TextBlock Classes="status" Text="Keys on this PC" />
+          </StackPanel>
+          <Border Width="1" Height="24" Background="{StaticResource Line}" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <Border Width="35" Height="35" CornerRadius="18" Background="{StaticResource Accent}">
+              <TextBlock Text="{Binding Initials}" FontWeight="Bold" FontSize="12" Foreground="{StaticResource AccentInk}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Border>
+            <StackPanel VerticalAlignment="Center" MaxWidth="190">
+              <TextBlock Text="{Binding DisplayName}" FontWeight="Medium" Foreground="White" FontSize="13" TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding Email}" FontSize="11.5" Foreground="{StaticResource Muted2}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Button Classes="icon" ToolTip.Tip="Settings" AutomationProperties.Name="Settings" Command="{Binding OpenSettingsCommand}">
+              <v:Icon Data="{StaticResource I.Gear}" />
+            </Button>
+            <Button Classes="icon" ToolTip.Tip="Account" AutomationProperties.Name="Account">
+              <v:Icon Data="{StaticResource I.Logout}" />
+              <Button.Flyout>
+                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                  <MenuItem Header="Lock Seyf" Command="{Binding LockCommand}" />
+                  <MenuItem Header="Open Seyf in the browser" Command="{Binding OpenWebAppCommand}" />
+                  <Separator />
+                  <MenuItem Header="Sign out and remove keys from this PC…" Command="{Binding SignOutCommand}" />
+                </MenuFlyout>
+              </Button.Flyout>
+            </Button>
+          </StackPanel>
+        </StackPanel>
       </Grid>
 
-      <!-- Transfer status -->
-      <Border Grid.Row="4" IsVisible="{Binding BusyText, Converter={x:Static ObjectConverters.IsNotNull}}"
-              BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="24,12" Background="{StaticResource Canvas}">
-        <StackPanel Spacing="8">
-          <TextBlock Text="{Binding BusyText}" Classes="small" />
-          <ProgressBar Minimum="0" Maximum="1" Value="{Binding BusyProgress}" Height="4" IsIndeterminate="{Binding BusyProgress, Converter={x:Static v:Conv.Indeterminate}}" />
+      <!-- Page head -->
+      <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="0,10,0,18">
+        <StackPanel Spacing="4">
+          <TextBlock Classes="title" Text="My files" />
+          <TextBlock Classes="muted" FontSize="13" Text="Encrypted on this PC before upload. Only you can open them." />
         </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+          <Button Classes="ghost sm" Command="{Binding RefreshCommand}" ToolTip.Tip="Refresh (F5)">
+            <StackPanel Orientation="Horizontal" Spacing="7"><v:Icon Data="{StaticResource I.Refresh}" Width="12" Height="12" /><TextBlock Text="REFRESH" /></StackPanel>
+          </Button>
+          <Button Classes="sm" Command="{Binding NewFolderCommand}" ToolTip.Tip="Ctrl+Shift+N">
+            <StackPanel Orientation="Horizontal" Spacing="7"><v:Icon Data="{StaticResource I.FolderPlus}" Width="12" Height="12" /><TextBlock Text="NEW FOLDER" /></StackPanel>
+          </Button>
+          <Button Classes="primary sm" Command="{Binding UploadCommand}" ToolTip.Tip="Ctrl+U, or drop files on the list">
+            <StackPanel Orientation="Horizontal" Spacing="7"><v:Icon Data="{StaticResource I.Upload}" Width="12" Height="12" Thickness="2" /><TextBlock Text="UPLOAD FILES" /></StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
+
+      <!-- Stats strip (app.css :1806-1840) -->
+      <Border Grid.Row="2" Background="{StaticResource Surface}" CornerRadius="20" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1" Margin="0,0,0,16">
+        <Grid ColumnDefinitions="*,Auto,*,Auto,*,Auto,*">
+          <StackPanel Margin="22,16" Spacing="4">
+            <TextBlock Classes="statlabel" Text="Used" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Classes="statnum" Text="{Binding UsedText}" />
+              <TextBlock Classes="statlabel" VerticalAlignment="Bottom" Margin="0,0,0,5" Text="{Binding QuotaText}" />
+            </StackPanel>
+            <ProgressBar Minimum="0" Maximum="1" Value="{Binding UsageFraction}" Margin="0,4,0,0" />
+          </StackPanel>
+          <Border Grid.Column="1" Width="1" Background="{StaticResource BorderSubtle}" />
+          <StackPanel Grid.Column="2" Margin="22,16" Spacing="4">
+            <TextBlock Classes="statlabel" Text="Available" />
+            <TextBlock Classes="statnum" Text="{Binding AvailableText}" />
+          </StackPanel>
+          <Border Grid.Column="3" Width="1" Background="{StaticResource BorderSubtle}" />
+          <StackPanel Grid.Column="4" Margin="22,16" Spacing="4">
+            <TextBlock Classes="statlabel" Text="Files in this folder" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Classes="statnum" Text="{Binding ItemsText}" />
+              <TextBlock Classes="statlabel" VerticalAlignment="Bottom" Margin="0,0,0,5" Text="{Binding FoldersText}" />
+            </StackPanel>
+          </StackPanel>
+          <Border Grid.Column="5" Width="1" Background="{StaticResource BorderSubtle}" />
+          <StackPanel Grid.Column="6" Margin="22,16" Spacing="4">
+            <TextBlock Classes="statlabel" Text="File Explorer" />
+            <TextBlock Classes="statnum" Text="{Binding DriveLetter}" IsVisible="{Binding IsMounted}" Foreground="{StaticResource Accent}" />
+            <TextBlock Classes="statnum" Text="Off" IsVisible="{Binding !IsMounted}" Foreground="{StaticResource Muted2}" />
+          </StackPanel>
+        </Grid>
       </Border>
 
-      <!-- Settings sheet -->
-      <Grid Grid.RowSpan="5" IsVisible="{Binding IsSettingsOpen}" Background="#400F172A">
-        <Border Width="420" HorizontalAlignment="Right" Background="{StaticResource Surface}" BoxShadow="-8 0 32 0 #200F172A"
-                DataContext="{Binding Settings}" x:DataType="vm:SettingsViewModel">
-          <Grid RowDefinitions="Auto,*,Auto" Margin="24">
-            <Grid ColumnDefinitions="*,Auto">
-              <TextBlock Classes="h2" Text="Settings" />
-              <Button Grid.Column="1" Classes="tool" Padding="6" Command="{Binding CloseCommand}"><v:Icon Data="{StaticResource I.Close}" /></Button>
-            </Grid>
-            <ScrollViewer Grid.Row="1" Margin="0,18,0,0">
-              <StackPanel Spacing="18">
-                <StackPanel Spacing="6">
-                  <TextBlock FontWeight="SemiBold" Text="Drive letter" />
-                  <ComboBox ItemsSource="{Binding DriveLetters}" SelectedItem="{Binding Drive}" Width="120" />
-                  <CheckBox IsChecked="{Binding MountOnUnlock}" Content="Show in File Explorer as soon as Seyf is unlocked" />
-                </StackPanel>
-                <StackPanel Spacing="6">
-                  <TextBlock FontWeight="SemiBold" Text="Lock automatically" />
-                  <StackPanel Orientation="Horizontal" Spacing="10">
-                    <NumericUpDown Value="{Binding IdleLockMinutes}" Minimum="1" Maximum="1440" Increment="5" Width="130" FormatString="0" />
-                    <TextBlock Text="minutes without activity" VerticalAlignment="Center" Classes="muted" />
+      <!-- File card -->
+      <Border Grid.Row="3" Classes="card" Padding="0" x:Name="DropZone" DragDrop.AllowDrop="True" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1">
+        <Grid RowDefinitions="Auto,Auto,Auto,*">
+          <!-- Head: breadcrumbs + filter -->
+          <Grid ColumnDefinitions="Auto,*,Auto" Margin="16,14,18,12">
+            <Button Classes="icon" Margin="0,0,8,0" Command="{Binding GoUpCommand}" IsVisible="{Binding CanGoUp}" ToolTip.Tip="Up one folder (Backspace)" AutomationProperties.Name="Up one folder">
+              <v:Icon Data="{StaticResource I.Up}" />
+            </Button>
+            <ItemsControl Grid.Column="1" ItemsSource="{Binding Crumbs}" VerticalAlignment="Center">
+              <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:Crumb">
+                  <StackPanel Orientation="Horizontal">
+                    <v:Icon Data="{StaticResource I.Chevron}" Foreground="{StaticResource Faint}" Width="14" Height="14" IsVisible="{Binding ShowChevron}" />
+                    <Button Classes="crumb" Content="{Binding Name}"
+                            Command="{Binding $parent[ItemsControl].((vm:DriveViewModel)DataContext).GoToCommand}" CommandParameter="{Binding}" />
                   </StackPanel>
-                  <TextBlock Classes="small muted" TextWrapping="Wrap" Text="Seyf also locks when you lock Windows. Locking removes the drive and wipes keys and file contents from memory." />
-                </StackPanel>
-                <StackPanel Spacing="6">
-                  <TextBlock FontWeight="SemiBold" Text="Server" />
-                  <TextBlock Classes="small muted" Text="API address" />
-                  <TextBox Text="{Binding ApiBase}" Watermark="https://seyf.example/api" />
-                  <TextBlock Classes="small muted" Text="Sign-in address" Margin="0,4,0,0" />
-                  <TextBox Text="{Binding Issuer}" Watermark="https://auth.seyf.example/realms/seyf" />
-                </StackPanel>
-                <StackPanel Spacing="6">
-                  <TextBlock FontWeight="SemiBold" Text="Server certificate" />
-                  <TextBlock Classes="small muted" TextWrapping="Wrap" Text="Only for a private server whose certificate Windows doesn't trust (for example the local test stack). The file is trusted for Seyf's connections only." />
-                  <Grid ColumnDefinitions="*,Auto,Auto">
-                    <TextBox Text="{Binding CaFile}" Watermark="Use Windows' trusted certificates" IsReadOnly="True" />
-                    <Button Grid.Column="1" Margin="6,0,0,0" Content="Choose…" Command="{Binding ChooseCaCommand}" />
-                    <Button Grid.Column="2" Margin="6,0,0,0" Content="Clear" Command="{Binding ClearCaCommand}" />
-                  </Grid>
-                </StackPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBox Grid.Column="2" x:Name="FilterBox" Width="280" MinHeight="40" Height="40" Watermark="Filter this folder (Ctrl+F)" Text="{Binding Filter}" VerticalAlignment="Center" Padding="6,0,12,0">
+              <TextBox.InnerLeftContent>
+                <v:Icon Data="{StaticResource I.Search}" Foreground="{StaticResource Muted}" Width="15" Height="15" Margin="14,0,4,0" />
+              </TextBox.InnerLeftContent>
+            </TextBox>
+          </Grid>
+
+          <!-- Selection toolbar -->
+          <Border Grid.Row="1" IsVisible="{Binding HasSelection}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="18,10" Background="#06DAF43F">
+            <Grid ColumnDefinitions="Auto,*,Auto">
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="{Binding SelectionText}" FontWeight="Medium" Foreground="White" VerticalAlignment="Center" Margin="0,0,10,0" />
+                <Button Classes="sm" Command="{Binding DownloadCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="7"><v:Icon Data="{StaticResource I.Download}" Width="12" Height="12" /><TextBlock Text="DOWNLOAD" /></StackPanel>
+                </Button>
+                <Button Classes="sm" Command="{Binding RenameCommand}" IsVisible="{Binding SingleSelection}">
+                  <StackPanel Orientation="Horizontal" Spacing="7"><v:Icon Data="{StaticResource I.Pencil}" Width="12" Height="12" /><TextBlock Text="RENAME" /></StackPanel>
+                </Button>
+                <Button Classes="sm danger" Command="{Binding DeleteCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="7"><v:Icon Data="{StaticResource I.Trash}" Width="12" Height="12" /><TextBlock Text="DELETE" /></StackPanel>
+                </Button>
               </StackPanel>
-            </ScrollViewer>
-            <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="0,16,0,0">
-              <Button Content="Cancel" Command="{Binding CloseCommand}" />
-              <Button Classes="primary" Content="Save" Command="{Binding SaveCommand}" />
+              <Button Grid.Column="2" Classes="ghost sm" Content="CLEAR SELECTION" Command="{Binding ClearSelectionCommand}" />
+            </Grid>
+          </Border>
+
+          <!-- Column headers -->
+          <Border Grid.Row="2" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,1" Padding="18,0" Height="38">
+            <Grid ColumnDefinitions="*,110,160,170,124">
+              <Button Classes="colhead" Command="{Binding SortByCommand}" CommandParameter="Name" Margin="34,0,0,0">
+                <StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="NAME" /><v:Icon Data="{Binding SortDescending, Converter={x:Static v:Conv.SortIcon}}" Width="12" Height="12" IsVisible="{Binding SortedByName}" /></StackPanel>
+              </Button>
+              <Button Grid.Column="1" Classes="colhead" Command="{Binding SortByCommand}" CommandParameter="Size">
+                <StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="SIZE" /><v:Icon Data="{Binding SortDescending, Converter={x:Static v:Conv.SortIcon}}" Width="12" Height="12" IsVisible="{Binding SortedBySize}" /></StackPanel>
+              </Button>
+              <Button Grid.Column="2" Classes="colhead" Command="{Binding SortByCommand}" CommandParameter="Type">
+                <StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="TYPE" /><v:Icon Data="{Binding SortDescending, Converter={x:Static v:Conv.SortIcon}}" Width="12" Height="12" IsVisible="{Binding SortedByType}" /></StackPanel>
+              </Button>
+              <Button Grid.Column="3" Classes="colhead" Command="{Binding SortByCommand}" CommandParameter="Modified">
+                <StackPanel Orientation="Horizontal" Spacing="4"><TextBlock Text="MODIFIED" /><v:Icon Data="{Binding SortDescending, Converter={x:Static v:Conv.SortIcon}}" Width="12" Height="12" IsVisible="{Binding SortedByModified}" /></StackPanel>
+              </Button>
+              <TextBlock Grid.Column="4" Classes="small muted" HorizontalAlignment="Right" VerticalAlignment="Center" FontSize="11" Text="{Binding SelectionText}" IsVisible="{Binding !HasSelection}" />
+            </Grid>
+          </Border>
+
+          <!-- Files -->
+          <Grid Grid.Row="3">
+            <ProgressBar IsIndeterminate="True" VerticalAlignment="Top" IsVisible="{Binding IsLoading}" CornerRadius="0" />
+            <ListBox x:Name="Files" ItemsSource="{Binding Items}" SelectionMode="Multiple" SelectedItems="{Binding Selected}" Background="Transparent">
+              <ListBox.ContextFlyout>
+                <MenuFlyout>
+                  <MenuItem Header="Open" Command="{Binding OpenCommand}" InputGesture="Enter" IsVisible="{Binding SingleSelection}" />
+                  <MenuItem Header="Download a decrypted copy…" Command="{Binding DownloadCommand}" IsVisible="{Binding HasSelection}" />
+                  <MenuItem Header="Rename…" Command="{Binding RenameCommand}" InputGesture="F2" IsVisible="{Binding SingleSelection}" />
+                  <MenuItem Header="Delete…" Command="{Binding DeleteCommand}" InputGesture="Delete" IsVisible="{Binding HasSelection}" />
+                  <Separator IsVisible="{Binding HasSelection}" />
+                  <MenuItem Header="Upload files…" Command="{Binding UploadCommand}" InputGesture="Ctrl+U" />
+                  <MenuItem Header="New folder…" Command="{Binding NewFolderCommand}" InputGesture="Ctrl+Shift+N" />
+                  <MenuItem Header="Refresh" Command="{Binding RefreshCommand}" InputGesture="F5" />
+                </MenuFlyout>
+              </ListBox.ContextFlyout>
+              <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="vm:FileItem">
+                  <Border BorderBrush="#733A3A3F" BorderThickness="0,0,0,1" Padding="18,0" Height="56" Background="Transparent">
+                    <Grid ColumnDefinitions="*,110,160,170,124">
+                      <StackPanel Orientation="Horizontal" Spacing="14">
+                        <v:Icon Data="{Binding Kind, Converter={x:Static v:Conv.KindIcon}}" Foreground="{Binding Kind, Converter={x:Static v:Conv.KindBrush}}" Width="20" Height="20" />
+                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center" Foreground="White" TextTrimming="CharacterEllipsis" MaxWidth="420" />
+                        <Border Classes="badge warn" IsVisible="{Binding IsUnreadable}"><TextBlock Text="Can't be opened" /></Border>
+                      </StackPanel>
+                      <TextBlock Grid.Column="1" Text="{Binding SizeText}" Classes="muted mono" FontSize="12" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="2" Text="{Binding TypeText}" Classes="muted" FontSize="13" VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="3" Text="{Binding ModifiedText}" Classes="muted" FontSize="13" VerticalAlignment="Center" />
+                      <StackPanel Grid.Column="4" Classes="rowactions" Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button Classes="icon" ToolTip.Tip="Download a decrypted copy" IsVisible="{Binding !IsDir}"
+                                Command="{Binding $parent[ListBox].((vm:DriveViewModel)DataContext).DownloadCommand}" CommandParameter="{Binding}">
+                          <v:Icon Data="{StaticResource I.Download}" />
+                        </Button>
+                        <Button Classes="icon" ToolTip.Tip="Rename"
+                                Command="{Binding $parent[ListBox].((vm:DriveViewModel)DataContext).RenameCommand}" CommandParameter="{Binding}">
+                          <v:Icon Data="{StaticResource I.Pencil}" />
+                        </Button>
+                        <Button Classes="icon danger" ToolTip.Tip="Delete"
+                                Command="{Binding $parent[ListBox].((vm:DriveViewModel)DataContext).DeleteCommand}" CommandParameter="{Binding}">
+                          <v:Icon Data="{StaticResource I.Trash}" />
+                        </Button>
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+
+            <!-- Empty folder / no matches (app.css :1195) -->
+            <StackPanel IsVisible="{Binding IsEmpty}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12" MaxWidth="420">
+              <Border Classes="chip lime" Width="44" Height="44" HorizontalAlignment="Center">
+                <Panel>
+                  <v:Icon Data="{StaticResource I.Upload}" Width="20" Height="20" IsVisible="{Binding !IsFiltering}" />
+                  <v:Icon Data="{StaticResource I.Search}" Width="20" Height="20" IsVisible="{Binding IsFiltering}" />
+                </Panel>
+              </Border>
+              <TextBlock Classes="h3" HorizontalAlignment="Center" Text="{Binding EmptyTitle}" />
+              <TextBlock Classes="muted" FontSize="13" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding EmptyText}" />
+              <Button Classes="primary" HorizontalAlignment="Center" Command="{Binding UploadCommand}" IsVisible="{Binding !IsFiltering}" Margin="0,6,0,0">
+                <StackPanel Orientation="Horizontal" Spacing="7"><v:Icon Data="{StaticResource I.Upload}" Width="12" Height="12" Thickness="2" /><TextBlock Text="UPLOAD FILES" /></StackPanel>
+              </Button>
+              <Button HorizontalAlignment="Center" Content="CLEAR FILTER" Command="{Binding ClearFilterCommand}" IsVisible="{Binding IsFiltering}" Margin="0,6,0,0" />
             </StackPanel>
           </Grid>
-        </Border>
-      </Grid>
+
+          <!-- Drop target -->
+          <Border Grid.RowSpan="4" x:Name="DropHint" IsVisible="False" CornerRadius="20" BorderThickness="1.5" BorderBrush="{StaticResource Accent}" Background="#E00B0C08" BoxShadow="0 0 0 3 #1ADAF43F">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="12">
+              <Border Classes="chip lime" Width="44" Height="44" HorizontalAlignment="Center"><v:Icon Data="{StaticResource I.Upload}" Width="20" Height="20" /></Border>
+              <TextBlock Classes="h3" HorizontalAlignment="Center" Text="Drop to encrypt and upload" />
+              <TextBlock Classes="muted" FontSize="13" HorizontalAlignment="Center" Text="{Binding FolderName, StringFormat='Into {0}. Files are encrypted on this PC first.'}" />
+            </StackPanel>
+          </Border>
+        </Grid>
+      </Border>
+
+      <!-- Transfers (TransfersPanel.tsx) -->
+      <Border Grid.Row="4" Classes="card" Padding="0" Margin="0,14,0,0" IsVisible="{Binding HasTransfers}" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1">
+        <Grid RowDefinitions="Auto,Auto">
+          <Grid ColumnDefinitions="Auto,*,Auto" Margin="18,12,14,10">
+            <TextBlock Classes="h3" Text="Transfers" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Classes="muted" FontSize="12" Margin="12,0" VerticalAlignment="Center" Text="{Binding TransfersText}" />
+            <Button Grid.Column="2" Classes="ghost sm" Content="CLEAR FINISHED" Command="{Binding ClearFinishedCommand}" />
+          </Grid>
+          <ScrollViewer Grid.Row="1" MaxHeight="150">
+            <ItemsControl ItemsSource="{Binding Transfers}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TransferItem">
+                  <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="18,10">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Border Width="40" Height="40" CornerRadius="12" Background="{StaticResource Tile}" Margin="0,0,14,0">
+                        <Panel>
+                          <v:Icon Data="{StaticResource I.Upload}" Foreground="{StaticResource Accent}" Width="16" Height="16" IsVisible="{Binding IsUpload}" />
+                          <v:Icon Data="{StaticResource I.Download}" Foreground="{StaticResource Accent}" Width="16" Height="16" IsVisible="{Binding !IsUpload}" />
+                        </Panel>
+                      </Border>
+                      <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                          <TextBlock Text="{Binding Name}" Foreground="White" FontSize="13" TextTrimming="CharacterEllipsis" MaxWidth="460" VerticalAlignment="Center" />
+                          <Border Classes="badge" BorderBrush="{Binding State, Converter={x:Static v:Conv.StateBrush}}">
+                            <TextBlock Text="{Binding State}" Foreground="{Binding State, Converter={x:Static v:Conv.StateBrush}}" />
+                          </Border>
+                        </StackPanel>
+                        <ProgressBar Minimum="0" Maximum="1" Value="{Binding Progress}" IsIndeterminate="{Binding Progress, Converter={x:Static v:Conv.Indeterminate}}" IsVisible="{Binding IsActive}" />
+                        <TextBlock Classes="small muted" Text="{Binding Detail}" TextTrimming="CharacterEllipsis" IsVisible="{Binding Detail, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                      </StackPanel>
+                      <Button Grid.Column="2" Classes="ghost sm" Margin="12,0,0,0" Content="CANCEL" Command="{Binding CancelCommand}" IsVisible="{Binding IsActive}" VerticalAlignment="Center" />
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </ScrollViewer>
+        </Grid>
+      </Border>
     </Grid>
   </Grid>
 </UserControl>

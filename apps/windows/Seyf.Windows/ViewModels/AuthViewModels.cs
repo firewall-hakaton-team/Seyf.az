@@ -29,7 +29,8 @@ public sealed partial class SignInViewModel(ShellViewModel shell) : ViewModelBas
             await shell.Session.SignInAsync(u =>
             {
                 _lastUrl = u;
-                shell.Session.Platform.Open(u.AbsoluteUri);
+                if (!shell.Session.Platform.Open(u.AbsoluteUri))
+                    Avalonia.Threading.Dispatcher.UIThread.Post(() => Error = "Couldn't open your browser. Set a default browser in Windows, then click Open the page again.");
             }, _cts.Token);
         }
         catch (OperationCanceledException)
@@ -56,6 +57,9 @@ public sealed partial class SignInViewModel(ShellViewModel shell) : ViewModelBas
 
     [RelayCommand]
     private void OpenWebApp() => shell.OpenWebApp();
+
+    [RelayCommand]
+    private void OpenSettings() => shell.OpenSettings();
 }
 
 /// <summary>Step 2 (first run on this PC): bring the keys over with the recovery code or a .seyfkey file, then compare the fingerprint.</summary>
@@ -63,7 +67,7 @@ public sealed partial class SetupViewModel(ShellViewModel shell) : ViewModelBase
 {
     private IdentityKeys? _pending;
 
-    [ObservableProperty] private int _tab; // 0 = recovery code, 1 = key file
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsCodeTab), nameof(IsFileTab))] private int _tab; // 0 = recovery code, 1 = key file
     [ObservableProperty] private string _recoveryCode = "";
     [ObservableProperty] private string? _keyFileName;
     [ObservableProperty] private string _passphrase = "";
@@ -75,8 +79,17 @@ public sealed partial class SetupViewModel(ShellViewModel shell) : ViewModelBase
 
     public string Email => shell.Session.Me?.Email ?? "";
     public bool IsDemo => shell.IsDemo;
+    public bool IsCodeTab => Tab == 0;
+    public bool IsFileTab => Tab == 1;
     public string? DemoRecoveryCode => shell.Session.Backend.Hints?.RecoveryCode;
     public string? DemoPassphrase => shell.Session.Backend.Hints?.KeyFilePassphrase;
+
+    [RelayCommand]
+    private void ShowTab(string tab)
+    {
+        Tab = tab == "file" ? 1 : 0;
+        Error = null;
+    }
 
     [RelayCommand]
     private void UseDemoCode() => RecoveryCode = DemoRecoveryCode ?? "";
@@ -101,16 +114,23 @@ public sealed partial class SetupViewModel(ShellViewModel shell) : ViewModelBase
             FileTypeFilter = [new FilePickerFileType("Seyf key file") { Patterns = ["*.seyfkey"] }],
         });
         if (files.Count == 0) return;
-        await using var s = await files[0].OpenReadAsync();
-        if (s.Length > 64 * 1024)
+        try
         {
-            Error = "That file is too large to be a Seyf key file.";
-            return;
+            await using var s = await files[0].OpenReadAsync();
+            if (s.Length > 64 * 1024)
+            {
+                Error = "That file is too large to be a Seyf key file.";
+                return;
+            }
+            using var r = new StreamReader(s);
+            _keyFileJson = await r.ReadToEndAsync();
+            KeyFileName = files[0].Name;
+            Error = null;
         }
-        using var r = new StreamReader(s);
-        _keyFileJson = await r.ReadToEndAsync();
-        KeyFileName = files[0].Name;
-        Error = null;
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Error = "That file couldn't be read: " + e.Message;
+        }
     }
 
     [RelayCommand]
@@ -154,12 +174,32 @@ public sealed partial class SetupViewModel(ShellViewModel shell) : ViewModelBase
         var keys = _pending;
         _pending = null;
         RecoveryCode = "";
+        IsConfirming = false;
         if (await shell.RunAsync(() =>
         {
-            shell.Session.AcceptKeys(keys);
+            try
+            {
+                shell.Session.AcceptKeys(keys);
+            }
+            catch
+            {
+                keys.Dispose();
+                throw;
+            }
             return Task.CompletedTask;
         }))
             shell.Notify("This PC is set up. Your files are unlocked.");
+    }
+
+    /// <summary>Drops keys that were decrypted but not confirmed (leaving setup, Windows lock, idle).</summary>
+    internal void Wipe()
+    {
+        _pending?.Dispose();
+        _pending = null;
+        _keyFileJson = null;
+        Passphrase = "";
+        RecoveryCode = "";
+        IsConfirming = false;
     }
 
     [RelayCommand]
@@ -175,7 +215,14 @@ public sealed partial class SetupViewModel(ShellViewModel shell) : ViewModelBase
     private void OpenWebApp() => shell.OpenWebApp();
 
     [RelayCommand]
-    private Task SignOut() => shell.RunAsync(() => shell.Session.SignOutAsync(CancellationToken.None));
+    private Task SignOut()
+    {
+        Wipe();
+        return shell.RunAsync(() => shell.Session.SignOutAsync(CancellationToken.None));
+    }
+
+    [RelayCommand]
+    private void OpenSettings() => shell.OpenSettings();
 }
 
 /// <summary>Keys are stored on this PC but not in memory: one button to unlock.</summary>
@@ -202,7 +249,8 @@ public sealed partial class LockedViewModel(ShellViewModel shell) : ViewModelBas
         IsBusy = true;
         try
         {
-            await shell.Session.UnlockAsync(CancellationToken.None);
+            if (!await shell.RunAsync(() => shell.Session.UnlockAsync(CancellationToken.None)) && shell.NoticeIsError)
+                (Error, shell.Notice) = (shell.Notice, null);
         }
         catch (Exception e)
         {
@@ -213,6 +261,9 @@ public sealed partial class LockedViewModel(ShellViewModel shell) : ViewModelBas
             IsBusy = false;
         }
     }
+
+    [RelayCommand]
+    private void OpenSettings() => shell.OpenSettings();
 
     [RelayCommand]
     private async Task SignOut()

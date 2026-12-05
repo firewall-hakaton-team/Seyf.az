@@ -1,41 +1,59 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Seyf.Core.Crypto;
 using Seyf.Core.Volume;
+using Seyf.Core.Api;
 using Seyf.Windows.Services;
 
 namespace Seyf.Windows.ViewModels;
 
 public enum ItemKind { Folder, Document, Image, Sheet, Archive, Other, Unreadable }
 
-public sealed class FileItem(Node node)
+public enum SortColumn { Name, Size, Type, Modified }
+
+/// <summary>One row: a node plus the folder path it was listed in (so actions never apply to a folder opened later).</summary>
+public sealed class FileItem(Node node, string folder)
 {
     internal Node Node { get; } = node;
+    /// <summary>"\" or "\a\b": the folder this row was listed in.</summary>
+    internal string Folder { get; } = folder;
+    internal string FullPath => (Folder == "\\" ? "" : Folder) + "\\" + Node.Name;
     public string Name => Node.Name;
     public bool IsDir => Node.IsDir;
     public bool IsUnreadable => !Node.Readable && !Node.IsDir;
     public ItemKind Kind => Node.IsDir ? ItemKind.Folder : !Node.Readable ? ItemKind.Unreadable : KindOf(Node.Name);
-    public string SizeText => Node.IsDir ? "" : DriveViewModel.FormatSize(Node.Size);
+    public string SizeText => Node.IsDir ? "—" : DriveViewModel.FormatSize(Node.Size);
     public string ModifiedText => DriveViewModel.FormatTime(Node.Modified);
     public string TypeText => Node.IsDir ? "Folder" : IsUnreadable ? "Can't be opened" : TypeOf(Node.Name);
 
     private static ItemKind KindOf(string name) => Path.GetExtension(name).ToLowerInvariant() switch
     {
         ".doc" or ".docx" or ".pdf" or ".txt" or ".md" or ".rtf" or ".odt" or ".pptx" => ItemKind.Document,
-        ".png" or ".jpg" or ".jpeg" or ".gif" or ".svg" or ".webp" or ".bmp" => ItemKind.Image,
+        ".png" or ".jpg" or ".jpeg" or ".gif" or ".svg" or ".webp" or ".bmp" or ".heic" => ItemKind.Image,
         ".xls" or ".xlsx" or ".csv" or ".ods" => ItemKind.Sheet,
         ".zip" or ".7z" or ".rar" or ".tar" or ".gz" => ItemKind.Archive,
         _ => ItemKind.Other,
     };
 
-    private static string TypeOf(string name)
+    private static string TypeOf(string name) => Path.GetExtension(name).ToLowerInvariant() switch
     {
-        var ext = Path.GetExtension(name).TrimStart('.').ToUpperInvariant();
-        return ext.Length == 0 ? "File" : ext + " file";
-    }
+        ".pdf" => "PDF document",
+        ".doc" or ".docx" or ".odt" or ".rtf" => "Word document",
+        ".xls" or ".xlsx" or ".ods" => "Spreadsheet",
+        ".csv" => "CSV table",
+        ".ppt" or ".pptx" => "Presentation",
+        ".txt" => "Text",
+        ".md" => "Markdown",
+        ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp" or ".heic" => "Image",
+        ".svg" => "SVG image",
+        ".zip" or ".7z" or ".rar" or ".tar" or ".gz" => "Archive",
+        "" => "File",
+        var e => e.TrimStart('.').ToUpperInvariant() + " file",
+    };
 }
 
 public sealed record Crumb
@@ -45,35 +63,65 @@ public sealed record Crumb
     public bool ShowChevron => Depth > 0;
 }
 
+/// <summary>One upload or download in the Transfers card.</summary>
+public sealed partial class TransferItem : ObservableObject
+{
+    internal readonly CancellationTokenSource Cts = new();
+
+    public required string Name { get; init; }
+    public required bool IsUpload { get; init; }
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(IsActive), nameof(IsFailed), nameof(IsDone))] private string _state = "Waiting";
+    [ObservableProperty] private double _progress = -1;
+    [ObservableProperty] private string _detail = "";
+
+    public bool IsActive => State is "Waiting" or "Encrypting" or "Uploading" or "Downloading";
+    public bool IsFailed => State == "Failed";
+    public bool IsDone => State is "Uploaded" or "Saved";
+
+    [RelayCommand]
+    private void Cancel() => Cts.Cancel();
+}
+
 /// <summary>
 /// The unlocked main screen: an encrypted file browser over the session's volume (decrypt on read, encrypt on upload,
-/// everything in memory), the File Explorer drive switch, storage use and account actions.
+/// everything in memory), the File Explorer drive switch, storage use, transfers and account actions.
 /// </summary>
 public sealed partial class DriveViewModel : ViewModelBase
 {
     private readonly ShellViewModel _shell;
     private readonly List<Node> _path = [];
+    private readonly HashSet<string> _reserved = new(StringComparer.OrdinalIgnoreCase);
     private List<FileItem> _all = [];
+    private int _loadGen;
+    private bool _attached;
+    private Task _uploads = Task.CompletedTask;
 
     [ObservableProperty] private string _filter = "";
     [ObservableProperty] private bool _isLoading;
     [ObservableProperty] private bool _isEmpty;
-    [ObservableProperty] private string? _busyText;
-    [ObservableProperty] private double _busyProgress = -1;
-    [ObservableProperty] private string _usageText = "";
+    [ObservableProperty] private string _usedText = "—";
+    [ObservableProperty] private string _availableText = "—";
+    [ObservableProperty] private string _quotaText = "";
     [ObservableProperty] private double _usageFraction;
-    [ObservableProperty] private bool _isSettingsOpen;
-    [ObservableProperty] private SettingsViewModel? _settings;
     [ObservableProperty] private bool _isMountBusy;
+    [ObservableProperty] [NotifyPropertyChangedFor(nameof(SortedByName), nameof(SortedBySize), nameof(SortedByType), nameof(SortedByModified))] private SortColumn _sort = SortColumn.Name;
+    [ObservableProperty] private bool _sortDescending;
 
     public ObservableCollection<FileItem> Items { get; } = [];
     public ObservableCollection<FileItem> Selected { get; } = [];
     public ObservableCollection<Crumb> Crumbs { get; } = [];
+    public ObservableCollection<TransferItem> Transfers { get; } = [];
 
     internal DriveViewModel(ShellViewModel shell)
     {
         _shell = shell;
-        Selected.CollectionChanged += (_, _) => OnPropertyChanged(nameof(SelectionText));
+        Selected.CollectionChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(SelectionText));
+            OnPropertyChanged(nameof(HasSelection));
+            OnPropertyChanged(nameof(SingleSelection));
+        };
+        Transfers.CollectionChanged += (_, _) => RaiseTransfers();
     }
 
     private Session S => _shell.Session;
@@ -87,22 +135,41 @@ public sealed partial class DriveViewModel : ViewModelBase
     public string DriveLetter => S.MountedAs ?? S.Config.Drive;
     public string? MountUnavailable => S.Platform.MountUnavailableReason;
     public bool CanMount => MountUnavailable is null;
-    public string MountTitle => IsMounted ? $"On in File Explorer as {DriveLetter}" : "Not in File Explorer";
+    public bool CanToggleMount => CanMount && !IsMountBusy;
+    public string MountTitle => IsMounted ? $"On as {DriveLetter}" : CanMount ? "Off" : "Not available";
     public string MountDetail => IsMounted
-        ? "Open, edit and save files from any app. They're encrypted before they leave this PC."
-        : MountUnavailable ?? $"Turn on to use your files as drive {DriveLetter} in File Explorer and every app.";
+        ? "Open, edit and save from any app. Files are encrypted before they leave this PC."
+        : MountUnavailable ?? $"Turn on to use My files as drive {DriveLetter} in every app.";
     public string CurrentPath => _path.Count == 0 ? "\\" : "\\" + string.Join('\\', _path.Select(n => n.Name));
+    public string FolderName => _path.Count == 0 ? "My files" : _path[^1].Name;
     public bool CanGoUp => _path.Count > 0;
+    public bool HasSelection => Selected.Count > 0;
+    public bool SingleSelection => Selected.Count == 1;
+    public bool IsFiltering => Filter.Trim().Length > 0;
+    public string EmptyTitle => IsFiltering ? "No matches" : "This folder is empty";
+    public string EmptyText => IsFiltering
+        ? $"Nothing in this folder matches “{Filter.Trim()}”."
+        : "Drop files here, or upload them. They are encrypted on this PC first.";
+    public string ItemsText => $"{_all.Count(i => !i.IsDir)}";
+    public string FoldersText => _all.Count(i => i.IsDir) switch { 0 => "No folders", 1 => "1 folder", var n => $"{n} folders" };
     public string SelectionText => Selected.Count switch
     {
-        0 => $"{_all.Count} item{(_all.Count == 1 ? "" : "s")}",
-        1 => "1 selected",
+        0 => $"{Items.Count} item{(Items.Count == 1 ? "" : "s")}",
         var n => $"{n} selected",
+    };
+    public bool SortedByName => Sort == SortColumn.Name;
+    public bool SortedBySize => Sort == SortColumn.Size;
+    public bool SortedByType => Sort == SortColumn.Type;
+    public bool SortedByModified => Sort == SortColumn.Modified;
+    public bool HasTransfers => Transfers.Count > 0;
+    public string TransfersText => Transfers.Count(t => t.IsActive) switch
+    {
+        0 => "All done",
+        1 => "1 in progress",
+        var n => $"{n} in progress",
     };
 
     private Node Current => _path.Count == 0 ? V.Root : _path[^1];
-
-    private bool _attached;
 
     internal void Attach()
     {
@@ -116,47 +183,92 @@ public sealed partial class DriveViewModel : ViewModelBase
 
     internal void Detach()
     {
+        _loadGen++;
+        foreach (var t in Transfers) t.Cts.Cancel();
         Items.Clear();
         Selected.Clear();
         _all.Clear();
         _path.Clear();
-        IsSettingsOpen = false;
     }
 
     private void RaiseAll()
     {
-        foreach (var p in new[] { nameof(IsMounted), nameof(DriveLetter), nameof(MountTitle), nameof(MountDetail), nameof(CanMount), nameof(MountUnavailable), nameof(Email), nameof(DisplayName), nameof(Initials) })
+        foreach (var p in new[] { nameof(IsMounted), nameof(DriveLetter), nameof(MountTitle), nameof(MountDetail), nameof(CanMount), nameof(CanToggleMount), nameof(MountUnavailable), nameof(Email), nameof(DisplayName), nameof(Initials) })
             OnPropertyChanged(p);
     }
 
-    partial void OnFilterChanged(string value) => ApplyFilter();
+    private void RaiseTransfers()
+    {
+        OnPropertyChanged(nameof(HasTransfers));
+        OnPropertyChanged(nameof(TransfersText));
+    }
+
+    partial void OnIsMountBusyChanged(bool value) => OnPropertyChanged(nameof(CanToggleMount));
+
+    partial void OnFilterChanged(string value)
+    {
+        ApplyFilter();
+        OnPropertyChanged(nameof(IsFiltering));
+    }
+
+    partial void OnSortChanged(SortColumn value) => ApplyFilter();
+    partial void OnSortDescendingChanged(bool value) => ApplyFilter();
 
     private void ApplyFilter()
     {
         var f = Filter.Trim();
+        IEnumerable<FileItem> q = _all.Where(i => f.Length == 0 || i.Name.Contains(f, StringComparison.CurrentCultureIgnoreCase));
+        var cmp = StringComparer.CurrentCultureIgnoreCase;
+        IOrderedEnumerable<FileItem> sorted = q.OrderByDescending(i => i.IsDir); // folders first, like Explorer and the web app
+        sorted = (Sort, SortDescending) switch
+        {
+            (SortColumn.Size, false) => sorted.ThenBy(i => i.Node.Size),
+            (SortColumn.Size, true) => sorted.ThenByDescending(i => i.Node.Size),
+            (SortColumn.Type, false) => sorted.ThenBy(i => i.TypeText, cmp),
+            (SortColumn.Type, true) => sorted.ThenByDescending(i => i.TypeText, cmp),
+            (SortColumn.Modified, false) => sorted.ThenBy(i => i.Node.Modified),
+            (SortColumn.Modified, true) => sorted.ThenByDescending(i => i.Node.Modified),
+            (_, false) => sorted.ThenBy(i => i.Name, cmp),
+            (_, true) => sorted.ThenByDescending(i => i.Name, cmp),
+        };
+        var keep = Selected.Select(i => i.Node.Id).ToHashSet();
         Items.Clear();
-        foreach (var i in _all.Where(i => f.Length == 0 || i.Name.Contains(f, StringComparison.CurrentCultureIgnoreCase))) Items.Add(i);
+        foreach (var i in sorted.ThenBy(i => i.Name, cmp)) Items.Add(i);
+        // Selection follows the rows by id across reloads and re-sorts.
+        Selected.Clear();
+        foreach (var i in Items.Where(i => keep.Contains(i.Node.Id))) Selected.Add(i);
         IsEmpty = Items.Count == 0 && !IsLoading;
-        OnPropertyChanged(nameof(SelectionText));
+        foreach (var p in new[] { nameof(SelectionText), nameof(EmptyTitle), nameof(EmptyText), nameof(ItemsText), nameof(FoldersText) }) OnPropertyChanged(p);
     }
 
     private async Task Load()
     {
         if (S.Volume is null) return;
+        var gen = ++_loadGen;
         IsLoading = true;
         S.Touch();
+        var folder = CurrentPath;
+        List<FileItem>? fresh = null;
         await _shell.RunAsync(async () =>
         {
             var dir = Current;
-            var kids = await Task.Run(() => V.ChildrenAsync(dir));
-            _all = kids.OrderByDescending(n => n.IsDir).ThenBy(n => n.Name, StringComparer.CurrentCultureIgnoreCase).Select(n => new FileItem(n)).ToList();
+            var v = V;
+            var kids = await Task.Run(() => v.ChildrenAsync(dir));
+            fresh = kids.Select(n => new FileItem(n, folder)).ToList();
         });
+        if (gen != _loadGen) return; // a newer navigation won; drop this result
         IsLoading = false;
+        if (fresh is not null)
+        {
+            _all = fresh;
+            _reserved.Clear();
+        }
         Crumbs.Clear();
         Crumbs.Add(new Crumb { Name = "My files", Depth = 0 });
         for (var i = 0; i < _path.Count; i++) Crumbs.Add(new Crumb { Name = _path[i].Name, Depth = i + 1 });
         OnPropertyChanged(nameof(CanGoUp));
         OnPropertyChanged(nameof(CurrentPath));
+        OnPropertyChanged(nameof(FolderName));
         ApplyFilter();
     }
 
@@ -164,7 +276,9 @@ public sealed partial class DriveViewModel : ViewModelBase
     {
         var st = await S.StatsAsync(CancellationToken.None);
         if (st is null) return;
-        UsageText = st.Quota > 0 ? $"{FormatSize(st.UsedSpace)} of {FormatSize(st.Quota)} used" : $"{FormatSize(st.UsedSpace)} used";
+        UsedText = FormatSize(st.UsedSpace);
+        AvailableText = st.Quota > 0 ? FormatSize(Math.Max(0, st.Quota - st.UsedSpace)) : "No limit";
+        QuotaText = st.Quota > 0 ? $"of {FormatSize(st.Quota)}" : "";
         UsageFraction = st.Quota > 0 ? Math.Clamp((double)st.UsedSpace / st.Quota, 0, 1) : 0;
     }
 
@@ -184,8 +298,10 @@ public sealed partial class DriveViewModel : ViewModelBase
     [RelayCommand]
     private Task GoUp()
     {
-        if (_path.Count > 0) _path.RemoveAt(_path.Count - 1);
+        if (_path.Count == 0) return Task.CompletedTask;
+        _path.RemoveAt(_path.Count - 1);
         Filter = "";
+        Selected.Clear();
         return Load();
     }
 
@@ -194,18 +310,36 @@ public sealed partial class DriveViewModel : ViewModelBase
     {
         while (_path.Count > c.Depth) _path.RemoveAt(_path.Count - 1);
         Filter = "";
+        Selected.Clear();
         return Load();
     }
 
     [RelayCommand]
+    private void SortBy(string column)
+    {
+        var c = Enum.Parse<SortColumn>(column);
+        if (Sort == c) SortDescending = !SortDescending;
+        else (Sort, SortDescending) = (c, c is SortColumn.Modified or SortColumn.Size);
+    }
+
+    [RelayCommand]
+    private void ClearSelection() => Selected.Clear();
+
+    [RelayCommand]
+    private void ClearFilter() => Filter = "";
+
+    [RelayCommand]
     private async Task Open(FileItem? item)
     {
+        item ??= Selected.Count == 1 ? Selected[0] : null;
         if (item is null) return;
         S.Touch();
         if (item.IsDir)
         {
+            if (item.Folder != CurrentPath) return; // stale row from a folder we already left
             _path.Add(item.Node);
             Filter = "";
+            Selected.Clear();
             await Load();
             return;
         }
@@ -216,14 +350,14 @@ public sealed partial class DriveViewModel : ViewModelBase
         }
         if (S.IsMounted)
         {
-            S.Platform.Open(DriveLetter + PathOf(item.Name));
+            if (!S.Platform.Open(DriveLetter + item.FullPath)) _shell.Notify("No app on this PC opens this kind of file. Download a copy instead.", error: true);
             return;
         }
         var choice = await _shell.AskAsync($"Open “{item.Name}”",
             CanMount
-                ? $"To open files in their apps, turn on File Explorer ({S.Config.Drive}). Or save a decrypted copy somewhere you choose."
+                ? $"To open files in their apps, turn on File Explorer ({S.Config.Drive}) in the sidebar. Or save a decrypted copy somewhere you choose."
                 : "Save a decrypted copy somewhere you choose, then open it from there.",
-            confirm: "Download a copy");
+            confirm: "Download a copy", icon: "I.Download");
         if (choice is not null) await DownloadItems([item]);
     }
 
@@ -232,10 +366,19 @@ public sealed partial class DriveViewModel : ViewModelBase
     [RelayCommand]
     private async Task NewFolder()
     {
-        var name = await _shell.AskAsync("New folder", null, input: true, initial: UniqueName("New folder"), confirm: "Create");
+        var name = await _shell.AskAsync("New folder", "Folder name", input: true, initial: UniqueName("New folder"), confirm: "Create folder", icon: "I.FolderPlus");
         if (name is null) return;
-        if (await _shell.RunAsync(async () => await Task.Run(async () => await V.CloseAsync(await V.CreateAsync(PathOf(name), isDir: true)))))
+        var path = PathOf(name);
+        if (await _shell.RunAsync(async () =>
+            {
+                SeyfVolume.ValidateName(name); // before the name becomes a path: "a\b" must not reach into folder a
+                var v = V;
+                await Task.Run(async () => await v.CloseAsync(await v.CreateAsync(path, isDir: true)));
+            }))
+        {
+            _shell.Notify($"Created “{name}”.");
             await Load();
+        }
     }
 
     [RelayCommand]
@@ -247,50 +390,111 @@ public sealed partial class DriveViewModel : ViewModelBase
         if (paths.Count > 0) await UploadPaths(paths);
     }
 
-    /// <summary>Upload local files (picker or drag-and-drop) into the open folder. Each is encrypted in memory and uploaded on close.</summary>
-    public async Task UploadPaths(IReadOnlyList<string> paths)
+    /// <summary>Upload local files (picker or drag-and-drop) into the open folder, one after another, each in the Transfers card.</summary>
+    public Task UploadPaths(IReadOnlyList<string> paths)
     {
         var files = paths.Where(File.Exists).ToList();
         if (files.Count < paths.Count) _shell.Notify("Folders can't be uploaded here yet: drop them on the File Explorer drive, or upload their files.");
-        var done = 0;
+        if (files.Count == 0) return Task.CompletedTask;
+        var folder = CurrentPath;
+        var jobs = new List<(TransferItem Item, string Local, string Target)>();
         foreach (var p in files)
         {
             var name = UniqueName(Path.GetFileName(p));
-            BusyText = files.Count == 1 ? $"Encrypting and uploading “{name}”…" : $"Encrypting and uploading {done + 1} of {files.Count}: “{name}”…";
-            BusyProgress = -1;
-            var ok = await _shell.RunAsync(() => Task.Run(() => UploadOne(p, PathOf(name))));
-            if (!ok) break;
-            done++;
-            _all.Add(new FileItem(new Node { Id = "", ParentId = null, Name = name, IsDir = false })); // reserve the name until reload
+            _reserved.Add(name);
+            var t = new TransferItem { Name = name, IsUpload = true };
+            Transfers.Insert(0, t);
+            jobs.Add((t, p, (folder == "\\" ? "" : folder) + "\\" + name));
         }
-        BusyText = null;
-        if (done > 0) _shell.Notify(done == 1 ? "Uploaded 1 file." : $"Uploaded {done} files.");
-        await Load();
+        return _uploads = RunQueued(_uploads, jobs, folder);
+    }
+
+    private async Task RunQueued(Task before, List<(TransferItem Item, string Local, string Target)> jobs, string folder)
+    {
+        await before;
+        var done = 0;
+        foreach (var (t, local, target) in jobs)
+        {
+            if (await RunTransfer(t, lease => UploadOne(lease, t, local, target))) done++;
+        }
+        if (done > 0) _shell.Notify(done == 1 ? $"Uploaded “{jobs.First(j => j.Item.IsDone).Item.Name}”." : $"Uploaded {done} files.");
+        if (CurrentPath == folder) await Load();
         await LoadUsage();
     }
 
-    private async Task UploadOne(string local, string target)
+    /// <summary>Runs one transfer under a session lease (lock cancels and waits for it) and records its outcome.</summary>
+    private async Task<bool> RunTransfer(TransferItem t, Func<Session.Transfer, Task> work)
     {
+        if (t.Cts.IsCancellationRequested)
+        {
+            t.State = "Cancelled";
+            RaiseTransfers();
+            return false;
+        }
+        try
+        {
+            using var lease = S.BeginTransfer(t.Cts.Token);
+            await Task.Run(() => work(lease));
+            t.State = t.IsUpload ? "Uploaded" : "Saved";
+            t.Progress = 1;
+            return true;
+        }
+        catch (OperationCanceledException e) when (e.InnerException is not TimeoutException)
+        {
+            t.State = "Cancelled";
+            t.Detail = S.Volume is null ? "Seyf was locked." : "";
+            return false;
+        }
+        catch (Exception e)
+        {
+            t.State = "Failed";
+            t.Detail = ShellViewModel.Describe(e);
+            return false;
+        }
+        finally
+        {
+            RaiseTransfers();
+        }
+    }
+
+    private void Report(TransferItem t, string state, double progress, string detail) =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!t.IsActive) return;
+            (t.State, t.Progress, t.Detail) = (state, progress, detail);
+            RaiseTransfers();
+        });
+
+    private async Task UploadOne(Session.Transfer lease, TransferItem t, string local, string target)
+    {
+        var v = lease.Volume;
+        var ct = lease.Token;
         var len = new FileInfo(local).Length;
         if (len > 1024L * 1024 * 1024) throw new FsException(NtStatus.FileTooLarge, "too large");
-        var h = await V.CreateAsync(target, isDir: false);
+        var h = await v.CreateAsync(target, isDir: false);
         var buf = new byte[1024 * 1024];
         try
         {
-            await using var fs = new FileStream(local, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
-            long at = 0;
-            int n;
-            while ((n = await fs.ReadAsync(buf)) > 0)
+            await using (var fs = new FileStream(local, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan))
             {
-                await V.WriteAsync(h, at, buf.AsMemory(0, n));
-                at += n;
+                long at = 0;
+                int n;
+                while ((n = await fs.ReadAsync(buf, ct)) > 0)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    await v.WriteAsync(h, at, buf.AsMemory(0, n));
+                    at += n;
+                    S.Touch(); // a long transfer is activity: the idle lock waits for it
+                    Report(t, "Encrypting", len == 0 ? 1 : (double)at / len, $"{FormatSize(at)} of {FormatSize(len)}");
+                }
             }
-            await V.CloseAsync(h); // encrypt + upload
+            ct.ThrowIfCancellationRequested();
+            Report(t, "Uploading", -1, FormatSize(len));
+            await v.CloseAsync(h); // encrypt + upload
         }
         catch
         {
-            h.DeleteOnClose = true;
-            try { await V.CloseAsync(h); } catch (FsException) { }
+            v.Abandon(h); // drop the half-written pending file and its plaintext
             throw;
         }
         finally
@@ -300,9 +504,9 @@ public sealed partial class DriveViewModel : ViewModelBase
     }
 
     [RelayCommand]
-    private async Task Download()
+    private async Task Download(FileItem? one)
     {
-        var items = Selected.Where(i => !i.IsDir).ToList();
+        var items = one is not null ? [one] : Selected.Where(i => !i.IsDir).ToList();
         if (items.Count == 0)
         {
             _shell.Notify("Select one or more files to download.");
@@ -325,77 +529,121 @@ public sealed partial class DriveViewModel : ViewModelBase
         {
             var dirs = await _shell.Storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Save decrypted copies to" });
             if (dirs.Count == 0 || dirs[0].TryGetLocalPath() is not { } d) return;
-            targets.AddRange(items.Select(i => (i, Path.Combine(d, i.Name))));
+            var taken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var i in items) targets.Add((i, FreeLocalName(d, i.Name, taken))); // never overwrite the user's own files
         }
+        var jobs = targets.Select(x => (x.Item, x.Path, T: new TransferItem { Name = x.Item.Name, IsUpload = false })).ToList();
+        foreach (var j in jobs) Transfers.Insert(0, j.T);
         var done = 0;
-        foreach (var (item, path) in targets)
-        {
-            BusyText = $"Downloading and decrypting “{item.Name}”…";
-            BusyProgress = 0;
-            var ok = await _shell.RunAsync(() => Task.Run(() => DownloadOne(item.Node, path, p => Avalonia.Threading.Dispatcher.UIThread.Post(() => BusyProgress = p))));
-            if (!ok) break;
-            done++;
-        }
-        BusyText = null;
-        if (done > 0) _shell.Notify(done == 1 ? $"Saved “{targets[0].Item.Name}”." : $"Saved {done} files.");
+        foreach (var (item, path, t) in jobs)
+            if (await RunTransfer(t, lease => DownloadOne(lease, t, item.Node, path))) done++;
+        if (done > 0) _shell.Notify(done == 1 ? $"Saved “{jobs.First(j => j.T.IsDone).Item.Name}”." : $"Saved {done} files.");
     }
 
-    /// <summary>Decrypts chunk by chunk into the chosen file. On any failure (tampering included) the partial file is deleted.</summary>
-    private async Task DownloadOne(Node node, string path, Action<double> progress)
+    private static string FreeLocalName(string dir, string name, HashSet<string> taken)
     {
-        var h = V.Open(node);
+        var stem = Path.GetFileNameWithoutExtension(name);
+        var ext = Path.GetExtension(name);
+        var candidate = name;
+        for (var i = 2; File.Exists(Path.Combine(dir, candidate)) || !taken.Add(candidate); i++) candidate = $"{stem} ({i}){ext}";
+        return Path.Combine(dir, candidate);
+    }
+
+    /// <summary>
+    /// Decrypts chunk by chunk into "name.partial" next to the target, then renames it. On any failure (tampering, lock,
+    /// cancel) the partial file is deleted first, so no half-decrypted copy stays on disk and an existing file is untouched.
+    /// </summary>
+    private async Task DownloadOne(Session.Transfer lease, TransferItem t, Node node, string path)
+    {
+        var v = lease.Volume;
+        var ct = lease.Token;
+        var partial = path + ".partial";
+        var h = v.Open(node);
         var buf = new byte[1024 * 1024];
         var ok = false;
         try
         {
-            await using (var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None))
+            await using (var fs = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None, 1))
             {
                 long at = 0;
                 while (at < node.Size)
                 {
-                    var n = await V.ReadAsync(h, at, buf.AsMemory(0, (int)Math.Min(buf.Length, node.Size - at)));
+                    ct.ThrowIfCancellationRequested();
+                    var n = await v.ReadAsync(h, at, buf.AsMemory(0, (int)Math.Min(buf.Length, node.Size - at)));
                     if (n <= 0) break;
-                    await fs.WriteAsync(buf.AsMemory(0, n));
+                    await fs.WriteAsync(buf.AsMemory(0, n), ct);
                     at += n;
-                    progress(node.Size == 0 ? 1 : (double)at / node.Size);
+                    S.Touch();
+                    Report(t, "Downloading", node.Size == 0 ? 1 : (double)at / node.Size, $"{FormatSize(at)} of {FormatSize(node.Size)}");
                 }
             }
+            File.Move(partial, path, overwrite: true);
             ok = true;
         }
         finally
         {
             Sodium.Zero(buf);
-            await V.CloseAsync(h);
-            if (!ok) try { File.Delete(path); } catch (IOException) { }
+            if (!ok)
+            {
+                try { File.Delete(partial); }
+                catch (Exception) { /* nothing more we can do; it is the user's chosen folder */ }
+            }
+            try { await v.CloseAsync(h); }
+            catch (Exception) when (!ok) { /* the failure that got us here is the one to report */ }
         }
     }
 
     [RelayCommand]
-    private async Task Rename()
+    private void ClearFinished()
     {
-        if (Selected.Count != 1)
+        foreach (var t in Transfers.Where(t => !t.IsActive).ToList()) Transfers.Remove(t);
+    }
+
+    [RelayCommand]
+    private async Task Rename(FileItem? one)
+    {
+        var item = one ?? (Selected.Count == 1 ? Selected[0] : null);
+        if (item is null)
         {
             _shell.Notify("Select one item to rename.");
             return;
         }
-        var item = Selected[0];
-        var name = await _shell.AskAsync("Rename", null, input: true, initial: item.Name, confirm: "Rename");
+        var name = await _shell.AskAsync(item.IsDir ? "Rename folder" : "Rename file", "New name", input: true, initial: item.Name, confirm: "Rename", icon: "I.Pencil");
         if (name is null || name == item.Name) return;
-        if (await _shell.RunAsync(() => Task.Run(() => V.RenameAsync(PathOf(item.Name), PathOf(name), replace: false))))
+        var from = item.FullPath;
+        var to = (item.Folder == "\\" ? "" : item.Folder) + "\\" + name;
+        if (await _shell.RunAsync(async () =>
+            {
+                SeyfVolume.ValidateName(name);
+                var v = V;
+                await Task.Run(() => v.RenameAsync(from, to, replace: false));
+            }))
+        {
+            _shell.Notify($"Renamed to “{name}”.");
             await Load();
+        }
     }
 
     [RelayCommand]
-    private async Task Delete()
+    private async Task Delete(FileItem? one)
     {
-        var items = Selected.ToList();
+        var items = one is not null ? [one] : Selected.ToList();
         if (items.Count == 0) return;
         var what = items.Count == 1 ? $"“{items[0].Name}”" : $"{items.Count} items";
         var withFolders = items.Any(i => i.IsDir) ? " Folders are deleted with everything in them." : "";
-        var ok = await _shell.AskAsync($"Delete {what}?", "This can't be undone." + withFolders, confirm: "Delete", danger: true);
+        var ok = await _shell.AskAsync($"Delete {what}?", "The encrypted data is removed from the server. This cannot be undone." + withFolders, confirm: "Delete", danger: true);
         if (ok is null) return;
+        var done = 0;
         foreach (var i in items)
-            if (!await _shell.RunAsync(() => Task.Run(() => V.DeleteNodeAsync(i.Node)))) break;
+        {
+            if (!await _shell.RunAsync(async () =>
+                {
+                    var v = V;
+                    await Task.Run(() => v.DeleteNodeAsync(i.Node));
+                })) break;
+            done++;
+        }
+        if (done > 0) _shell.Notify(done == 1 ? $"Deleted “{items[0].Name}”." : $"Deleted {done} items.");
         await Load();
         await LoadUsage();
     }
@@ -405,34 +653,52 @@ public sealed partial class DriveViewModel : ViewModelBase
     [RelayCommand]
     private async Task ToggleMount()
     {
-        if (!CanMount)
+        try
         {
-            _shell.Notify(MountUnavailable!);
-            return;
+            if (!CanMount)
+            {
+                _shell.Notify(MountUnavailable!);
+                return;
+            }
+            IsMountBusy = true;
+            if (S.IsMounted)
+            {
+                if (await _shell.RunAsync(async () =>
+                    {
+                        if (!await S.UnmountAsync(force: false)) throw new InvalidOperationException("A file on the drive is still being saved. Check your connection and try again.");
+                    }))
+                    _shell.Notify($"{DriveLetter} removed from File Explorer.");
+            }
+            else if (await _shell.RunAsync(S.MountAsync))
+            {
+                _shell.Notify($"Your files are in File Explorer as {S.MountedAs}");
+            }
         }
-        IsMountBusy = true;
-        if (S.IsMounted)
+        finally
         {
-            if (!await S.UnmountAsync(force: false)) _shell.Notify("A file is still being saved. Check your connection and try again.", error: true);
+            IsMountBusy = false;
+            RaiseAll(); // the switch must always show the real state, also when nothing changed
         }
-        else if (await _shell.RunAsync(S.MountAsync))
-        {
-            _shell.Notify($"Your files are in File Explorer as {S.MountedAs}");
-        }
-        IsMountBusy = false;
-        RaiseAll();
     }
 
     [RelayCommand]
     private void OpenInExplorer()
     {
-        if (S.IsMounted) S.Platform.Open(DriveLetter + PathOf("").TrimEnd('\\') + "\\");
+        if (S.IsMounted && !S.Platform.Open(DriveLetter + PathOf("").TrimEnd('\\') + "\\"))
+            _shell.Notify("File Explorer couldn't be opened.", error: true);
     }
 
     [RelayCommand]
     private async Task Lock()
     {
-        if (!await S.LockAsync(force: false)) _shell.Notify("A file is still being saved. Check your connection and try again.", error: true);
+        if (await S.LockAsync(force: false)) return;
+        var active = S.ActiveTransfers;
+        var ok = await _shell.AskAsync("Lock Seyf now?",
+            active > 0
+                ? $"{(active == 1 ? "A transfer is" : $"{active} transfers are")} still running. Locking cancels {(active == 1 ? "it" : "them")}."
+                : "A file on the drive hasn't been saved yet (the server can't be reached). Locking now loses those changes.",
+            confirm: "Lock anyway", danger: true, icon: "I.Lock");
+        if (ok is not null) await S.LockAsync(force: true);
     }
 
     [RelayCommand]
@@ -441,16 +707,13 @@ public sealed partial class DriveViewModel : ViewModelBase
     [RelayCommand]
     private async Task SignOut()
     {
-        var ok = await _shell.AskAsync("Sign out of Seyf?", "This locks Seyf, removes the drive and removes your keys from this PC. To use Seyf here again you'll need your recovery code or a key file.", confirm: "Sign out", danger: true);
+        var running = S.ActiveTransfers > 0 ? " Running transfers are cancelled." : "";
+        var ok = await _shell.AskAsync("Sign out of Seyf?", "This locks Seyf, removes the drive and removes your keys from this PC. To use Seyf here again you'll need your recovery code or a key file." + running, confirm: "Sign out", danger: true, icon: "I.Logout");
         if (ok is not null) await _shell.RunAsync(() => S.SignOutAsync(CancellationToken.None));
     }
 
     [RelayCommand]
-    private void OpenSettings()
-    {
-        Settings = new SettingsViewModel(_shell, () => IsSettingsOpen = false);
-        IsSettingsOpen = true;
-    }
+    private void OpenSettings() => _shell.OpenSettings();
 
     internal void OnConfigChanged() => RaiseAll();
 
@@ -458,7 +721,7 @@ public sealed partial class DriveViewModel : ViewModelBase
 
     private string UniqueName(string name)
     {
-        bool Taken(string n) => _all.Any(i => string.Equals(i.Name, n, StringComparison.OrdinalIgnoreCase));
+        bool Taken(string n) => _reserved.Contains(n) || _all.Any(i => string.Equals(i.Name, n, StringComparison.OrdinalIgnoreCase));
         if (!Taken(name)) return name;
         var stem = Path.GetFileNameWithoutExtension(name);
         var ext = Path.GetExtension(name);
@@ -488,13 +751,13 @@ public sealed partial class DriveViewModel : ViewModelBase
         if (t == default) return "";
         var local = t.ToLocalTime();
         var today = DateTime.Today;
-        if (local.Date == today) return "Today " + local.ToString("HH:mm", CultureInfo.CurrentCulture);
-        if (local.Date == today.AddDays(-1)) return "Yesterday " + local.ToString("HH:mm", CultureInfo.CurrentCulture);
+        if (local.Date == today) return "Today, " + local.ToString("HH:mm", CultureInfo.CurrentCulture);
+        if (local.Date == today.AddDays(-1)) return "Yesterday, " + local.ToString("HH:mm", CultureInfo.CurrentCulture);
         return local.ToString(local.Year == today.Year ? "d MMM, HH:mm" : "d MMM yyyy", CultureInfo.CurrentCulture);
     }
 }
 
-/// <summary>Settings sheet: drive letter, auto-lock, mount on unlock, server and certificate.</summary>
+/// <summary>Settings sheet: drive letter, auto-lock, mount on unlock, server and certificate. Reachable from every screen.</summary>
 public sealed partial class SettingsViewModel : ViewModelBase
 {
     private readonly ShellViewModel _shell;
@@ -506,9 +769,11 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private string _apiBase;
     [ObservableProperty] private string _issuer;
     [ObservableProperty] private string? _caFile;
+    [ObservableProperty] private string? _error;
 
     public IReadOnlyList<string> DriveLetters { get; }
     public bool IsDemo => _shell.IsDemo;
+    public string Version => "Seyf for Windows " + (typeof(SettingsViewModel).Assembly.GetName().Version?.ToString(3) ?? "");
 
     internal SettingsViewModel(ShellViewModel shell, Action close)
     {
@@ -531,7 +796,7 @@ public sealed partial class SettingsViewModel : ViewModelBase
         var f = await _shell.Storage.OpenFilePickerAsync(new FilePickerOpenOptions
         {
             Title = "Choose the server's CA certificate (PEM)",
-            FileTypeFilter = [new FilePickerFileType("Certificate") { Patterns = ["*.crt", "*.pem", "*.cer"] }],
+            FileTypeFilter = [new FilePickerFileType("Certificate (PEM)") { Patterns = ["*.crt", "*.pem", "*.cer"] }],
         });
         if (f.Count > 0) CaFile = f[0].TryGetLocalPath();
     }
@@ -542,15 +807,40 @@ public sealed partial class SettingsViewModel : ViewModelBase
     [RelayCommand]
     private void Save()
     {
+        Error = null;
         var old = _shell.Session.Config;
         var minutes = (int)Math.Clamp(IdleLockMinutes ?? 15, 1, 1440);
-        if (!Uri.TryCreate(ApiBase, UriKind.Absolute, out var api) || api.Scheme != "https" || !Uri.TryCreate(Issuer, UriKind.Absolute, out var iss) || iss.Scheme != "https")
+        if (!Uri.TryCreate(ApiBase.Trim(), UriKind.Absolute, out var api) || api.Scheme != "https" || !Uri.TryCreate(Issuer.Trim(), UriKind.Absolute, out var iss) || iss.Scheme != "https")
         {
-            _shell.Notify("Server addresses must be https:// URLs.", error: true);
+            Error = "Server addresses must be https:// URLs.";
             return;
         }
-        var c = old with { Drive = Drive, IdleLockMinutes = minutes, MountOnUnlock = MountOnUnlock, ApiBase = ApiBase.Trim(), Issuer = Issuer.Trim(), CaFile = string.IsNullOrWhiteSpace(CaFile) ? null : CaFile };
-        if (!IsDemo) c.Save();
+        var ca = string.IsNullOrWhiteSpace(CaFile) ? null : CaFile;
+        if (ca is not null)
+        {
+            try
+            {
+                TlsTrust.CreateHandler(ca).Dispose(); // the same loader the app uses at start: fail here, not at the next start
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                Error = "That certificate file can't be used. Choose a PEM file (it starts with -----BEGIN CERTIFICATE-----).";
+                return;
+            }
+        }
+        var c = old with { Drive = Drive, IdleLockMinutes = minutes, MountOnUnlock = MountOnUnlock, ApiBase = ApiBase.Trim(), Issuer = Issuer.Trim(), CaFile = ca };
+        if (!IsDemo)
+        {
+            try
+            {
+                c.Save();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Error = "Settings couldn't be saved: " + e.Message;
+                return;
+            }
+        }
         _shell.Session.UpdateConfig(c);
         var restart = c.ApiBase != old.ApiBase || c.Issuer != old.Issuer || c.CaFile != old.CaFile;
         var letter = c.Drive != old.Drive && _shell.Session.IsMounted;

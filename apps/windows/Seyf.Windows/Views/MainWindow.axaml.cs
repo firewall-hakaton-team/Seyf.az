@@ -22,12 +22,26 @@ public partial class MainWindow : Window
             s.Storage = StorageProvider;
             s.PropertyChanged += (_, a) =>
             {
-                if (a.PropertyName == nameof(ShellViewModel.Dialog) && s.Dialog?.HasInput == true)
+                // A dialog takes the keyboard: Enter confirms, Esc cancels, and keys never reach the file list behind it.
+                if (a.PropertyName == nameof(ShellViewModel.Dialog) && s.Dialog is { } d)
                     Avalonia.Threading.Dispatcher.UIThread.Post(() =>
                     {
-                        var box = this.FindControl<TextBox>("DialogInput");
-                        box?.Focus();
-                        box?.SelectAll();
+                        if (d.HasInput)
+                        {
+                            var box = this.FindControl<TextBox>("DialogInput");
+                            box?.Focus();
+                            if (box is not null)
+                            {
+                                // Select the name without its extension, like Explorer's rename.
+                                var ext = Path.GetExtension(box.Text ?? "");
+                                box.SelectionStart = 0;
+                                box.SelectionEnd = (box.Text?.Length ?? 0) - (ext.Length > 0 && ext.Length < (box.Text?.Length ?? 0) ? ext.Length : 0);
+                            }
+                        }
+                        else
+                        {
+                            this.FindControl<Button>("DialogConfirm")?.Focus();
+                        }
                     });
             };
         }

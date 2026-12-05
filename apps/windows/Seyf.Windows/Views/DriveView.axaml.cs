@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Seyf.Windows.ViewModels;
 
@@ -14,11 +13,12 @@ public partial class DriveView : UserControl
         var files = this.FindControl<ListBox>("Files")!;
         files.DoubleTapped += (_, e) =>
         {
-            if (e.Source is Control { DataContext: FileItem item } && DataContext is DriveViewModel vm) vm.OpenCommand.Execute(item);
+            if (e.Source is Control { DataContext: FileItem item } && DataContext is DriveViewModel vm) _ = vm.OpenCommand.ExecuteAsync(item);
         };
         files.KeyDown += OnFilesKey;
+        KeyDown += OnViewKey;
 
-        var zone = this.FindControl<Grid>("DropZone")!;
+        var zone = this.FindControl<Border>("DropZone")!;
         var hint = this.FindControl<Border>("DropHint")!;
         zone.AddHandler(DragDrop.DragOverEvent, (_, e) =>
         {
@@ -34,29 +34,58 @@ public partial class DriveView : UserControl
         });
     }
 
+    /// <summary>A command run from a key, only when it isn't already running and no dialog is open.</summary>
+    private static bool Run(System.Windows.Input.ICommand c, object? arg = null)
+    {
+        if (!c.CanExecute(arg)) return false;
+        c.Execute(arg);
+        return true;
+    }
+
+    private bool DialogOpen => TopLevel.GetTopLevel(this)?.DataContext is ShellViewModel { Dialog: not null } or ShellViewModel { Settings: not null };
+
     private void OnFilesKey(object? sender, KeyEventArgs e)
     {
-        if (DataContext is not DriveViewModel vm) return;
+        if (DataContext is not DriveViewModel vm || DialogOpen) return;
+        var handled = e.Key switch
+        {
+            Key.Delete when vm.HasSelection => Run(vm.DeleteCommand),
+            Key.F2 when vm.SingleSelection => Run(vm.RenameCommand),
+            Key.Enter when vm.SingleSelection => Run(vm.OpenCommand, vm.Selected[0]),
+            Key.Back => Run(vm.GoUpCommand),
+            _ => false,
+        };
+        e.Handled = handled;
+    }
+
+    private void OnViewKey(object? sender, KeyEventArgs e)
+    {
+        if (DataContext is not DriveViewModel vm || DialogOpen || e.Handled) return;
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         switch (e.Key)
         {
-            case Key.Delete:
-                vm.DeleteCommand.Execute(null);
-                break;
-            case Key.F2:
-                vm.RenameCommand.Execute(null);
-                break;
-            case Key.Enter when vm.Selected.Count == 1:
-                vm.OpenCommand.Execute(vm.Selected[0]);
-                break;
-            case Key.Back:
-                vm.GoUpCommand.Execute(null);
-                break;
             case Key.F5:
-                vm.RefreshCommand.Execute(null);
+                e.Handled = Run(vm.RefreshCommand);
                 break;
-            default:
-                return;
+            case Key.U when ctrl:
+                e.Handled = Run(vm.UploadCommand);
+                break;
+            case Key.N when ctrl && shift:
+                e.Handled = Run(vm.NewFolderCommand);
+                break;
+            case Key.F when ctrl:
+                this.FindControl<TextBox>("FilterBox")?.Focus();
+                e.Handled = true;
+                break;
+            case Key.Left when e.KeyModifiers.HasFlag(KeyModifiers.Alt):
+                e.Handled = Run(vm.GoUpCommand);
+                break;
+            case Key.Escape when vm.HasSelection || vm.IsFiltering:
+                if (vm.HasSelection) vm.ClearSelectionCommand.Execute(null);
+                else vm.ClearFilterCommand.Execute(null);
+                e.Handled = true;
+                break;
         }
-        e.Handled = true;
     }
 }

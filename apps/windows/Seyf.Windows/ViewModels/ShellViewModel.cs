@@ -25,6 +25,8 @@ public sealed partial class DialogViewModel : ViewModelBase
     public string ConfirmText { get; init; } = "OK";
     public string CancelText { get; init; } = "Cancel";
     public bool IsDanger { get; init; }
+    /// <summary>Icon resource key for the head chip (App.axaml "I.*").</summary>
+    public string Icon { get; init; } = "I.Shield";
     [ObservableProperty] private string _input = "";
 
     public Task<string?> Result => _done.Task;
@@ -38,6 +40,8 @@ public sealed partial class DialogViewModel : ViewModelBase
 
     [RelayCommand]
     private void Cancel() => _done.TrySetResult(null);
+
+    internal void Dismiss() => _done.TrySetResult(null);
 }
 
 /// <summary>
@@ -57,6 +61,7 @@ public sealed partial class ShellViewModel : ViewModelBase
     [ObservableProperty] private DialogViewModel? _dialog;
     [ObservableProperty] private string? _notice;
     [ObservableProperty] private bool _noticeIsError;
+    [ObservableProperty] private SettingsViewModel? _settings;
 
     /// <summary>Set by the window: file pickers.</summary>
     public IStorageProvider? Storage { get; set; }
@@ -73,22 +78,34 @@ public sealed partial class ShellViewModel : ViewModelBase
 
     internal void Route()
     {
-        Page = Session.State switch
+        var state = Session.State; // read once: a lock on another thread must not split this decision
+        Page = state switch
         {
             SessionState.SignedOut => _signIn ??= new SignInViewModel(this),
             SessionState.NeedsKeys => _setup ??= new SetupViewModel(this),
             SessionState.Locked => _locked ??= new LockedViewModel(this),
             _ => _drive ??= new DriveViewModel(this),
         };
-        if (Session.State != SessionState.Unlocked && _drive is not null)
+        if (state != SessionState.Unlocked && _drive is not null)
         {
             _drive.Detach();
             _drive = null;
         }
-        if (Session.State == SessionState.SignedOut) (_setup, _locked) = (null, null);
+        if (state != SessionState.NeedsKeys && _setup is not null)
+        {
+            _setup.Wipe();
+            _setup = null;
+        }
+        if (state == SessionState.SignedOut) _locked = null;
         if (Page is DriveViewModel d) d.Attach();
         if (Page is LockedViewModel l) l.Refresh();
+        OnPropertyChanged(nameof(IsUnlocked));
     }
+
+    public bool IsUnlocked => Session.State == SessionState.Unlocked;
+
+    /// <summary>Windows locked or the PC sat idle on the setup screen: drop keys that were decrypted but not yet confirmed.</summary>
+    internal void WipePendingKeys() => _setup?.Wipe();
 
     public void Notify(string text, bool error = false)
     {
@@ -105,9 +122,14 @@ public sealed partial class ShellViewModel : ViewModelBase
     [RelayCommand]
     private void DismissNotice() => Notice = null;
 
-    public async Task<string?> AskAsync(string title, string? message = null, bool input = false, string initial = "", string confirm = "OK", bool danger = false)
+    public async Task<string?> AskAsync(string title, string? message = null, bool input = false, string initial = "", string confirm = "OK", bool danger = false, string? icon = null)
     {
-        var d = new DialogViewModel { Title = title, Message = message, HasInput = input, Input = initial, ConfirmText = confirm, IsDanger = danger };
+        Dialog?.Dismiss(); // one question at a time: the older one counts as cancelled
+        var d = new DialogViewModel
+        {
+            Title = title, Message = message, HasInput = input, Input = initial, ConfirmText = confirm, IsDanger = danger,
+            Icon = icon ?? (danger ? "I.Trash" : input ? "I.Pencil" : "I.Shield"),
+        };
         Dialog = d;
         try
         {
@@ -115,9 +137,12 @@ public sealed partial class ShellViewModel : ViewModelBase
         }
         finally
         {
-            Dialog = null;
+            if (ReferenceEquals(Dialog, d)) Dialog = null;
         }
     }
+
+    [RelayCommand]
+    internal void OpenSettings() => Settings = new SettingsViewModel(this, () => Settings = null);
 
     /// <summary>Runs an action; any failure becomes a short, content-free notice. Returns false on failure.</summary>
     public async Task<bool> RunAsync(Func<Task> action)
@@ -127,8 +152,14 @@ public sealed partial class ShellViewModel : ViewModelBase
             await action();
             return true;
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException e) when (e.InnerException is not TimeoutException)
         {
+            return false; // the user (or a lock) cancelled
+        }
+        catch (Exception e) when (IsExpiredSignIn(e))
+        {
+            await Session.SignInExpiredAsync();
+            Notify("Your sign-in expired. Sign in again: your keys are still on this PC.", error: true);
             return false;
         }
         catch (Exception e)
@@ -138,7 +169,13 @@ public sealed partial class ShellViewModel : ViewModelBase
         }
     }
 
-    public void OpenWebApp() => Session.Platform.Open(Session.Config.WebApp);
+    private bool IsExpiredSignIn(Exception e) =>
+        Session.Me is not null && !Session.Backend.IsDemo && e is UnauthorizedAccessException or SeyfApiException { Status: 401 };
+
+    public void OpenWebApp()
+    {
+        if (!Session.Platform.Open(Session.Config.WebApp)) Notify("Couldn't open a browser. Go to " + Session.Config.WebApp, error: true);
+    }
 
     internal static string Describe(Exception e) => e switch
     {
@@ -151,6 +188,7 @@ public sealed partial class ShellViewModel : ViewModelBase
         SeyfApiException { Status: 413 or 422 } => "Not enough storage space.",
         SeyfApiException a => $"The server refused that ({a.Status}).",
         HttpRequestException { InnerException: AuthenticationException } => "The server's certificate isn't trusted. In Settings, choose its CA certificate file.",
+        OperationCanceledException { InnerException: TimeoutException } => "The Seyf server took too long to answer. Try again.",
         HttpRequestException => "The Seyf server can't be reached. Check your connection.",
         UnauthorizedAccessException u => "Sign-in needed: " + u.Message + ".",
         InvalidOperationException i => i.Message,
@@ -163,7 +201,7 @@ public sealed partial class ShellViewModel : ViewModelBase
         NtStatus.DataError => "This file is damaged or was tampered with, so Seyf refused to open it.",
         NtStatus.AccessDenied => "This item can't be opened with your keys.",
         NtStatus.ObjectNameCollision => "Something with that name already exists here.",
-        NtStatus.ObjectNameInvalid => "That name isn't allowed.",
+        NtStatus.ObjectNameInvalid => "That name isn't allowed. Names can't contain \\ / : * ? \" < > | or be empty.",
         NtStatus.FileTooLarge => "Files over 1 GiB can't be uploaded from this app yet. Use the web app.",
         NtStatus.DiskFull => "Not enough storage space.",
         NtStatus.NetworkUnreachable => "The Seyf server can't be reached. Check your connection.",
