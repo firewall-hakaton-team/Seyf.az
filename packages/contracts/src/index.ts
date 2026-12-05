@@ -40,6 +40,7 @@ export const SIZES = {
   GUEST_PROOF: 32,
   /** Wrong access codes before a guest link locks */
   GUEST_MAX_FAILED_ATTEMPTS: 5,
+  RECEIPT: 152,
   CHUNK_SIZE: 65_536,
 } as const;
 
@@ -61,13 +62,14 @@ export interface LabelRule {
   acceptsNotScanned: boolean;
   /** Guest links (external recipients without an account) are allowed at this label */
   allowsGuests: boolean;
+  receiptRequired: boolean;
 }
 
 export const LABEL_RULES: Record<Label, LabelRule> = {
-  public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false, acceptsNotScanned: false, allowsGuests: true },
-  internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false, acceptsNotScanned: false, allowsGuests: true },
-  confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true, acceptsNotScanned: true, allowsGuests: true },
-  'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true, acceptsNotScanned: true, allowsGuests: false },
+  public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false, acceptsNotScanned: false, allowsGuests: true, receiptRequired: false },
+  internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false, acceptsNotScanned: false, allowsGuests: true, receiptRequired: false },
+  confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true, acceptsNotScanned: true, allowsGuests: true, receiptRequired: false },
+  'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true, acceptsNotScanned: true, allowsGuests: false, receiptRequired: true },
 };
 
 /* ---------------- Policy verdict (computed in the browser, never trusted for security) ---------------- */
@@ -217,6 +219,7 @@ export interface CreateTransferRequest {
   verdictRules: PolicyRule[]; // rule ids only
   override?: { reason: OverrideReason }; // required when verdict = 'flagged' or 'not-scanned' and the label does not accept it; 'false-positive' only for 'flagged'
   recipients: { userId: string; sealedKey: string /* b64, 113 */ }[]; // ids must equal manifest.recipients ids, same order
+  requestReceipt?: boolean;
   /** Guest links (crypto-spec section 10), ≤ SIZES.MAX_GUESTS; not allowed at labels with allowsGuests = false.
    *  With at least one guest, `recipients` may be the sender alone. Each guest gets maxOpens opens. */
   guests?: CreateGuestLink[];
@@ -275,6 +278,7 @@ export interface SentRecipient {
   opensUsed: number;
   lastOpenAt: string | null;
   revokedAt: string | null;
+  receiptSigned: boolean;
 }
 export interface SentItem {
   transferId: string;
@@ -284,6 +288,7 @@ export interface SentItem {
   completed: boolean;
   deleted: boolean; // ended by the sender, an admin, expiry or the sweep; no key is released any more
   verdict: Verdict;
+  receiptRequested: boolean;
   recipients: SentRecipient[];
   guests: SentGuest[];
 }
@@ -315,7 +320,7 @@ export interface TransferLanding {
   expiresAt: string;
   completed: boolean;
   /** recipient view: own counters only; owner view: undefined */
-  self?: { maxOpens: number; opensUsed: number; revoked: boolean; openable: boolean };
+  self?: { maxOpens: number; opensUsed: number; revoked: boolean; openable: boolean; receiptRequested: boolean };
   /** owner view only */
   recipients?: SentRecipient[];
   /** owner view only */
@@ -338,6 +343,24 @@ export interface OpenTransferResponse {
   watermarkCode: string;
   /** Echo of what the label requires; the viewer draws the mark when true */
   watermarkRequired: boolean;
+  receiptRequested: boolean;
+}
+
+export interface SubmitReceiptRequest {
+  receipt: string;
+  sig: string;
+}
+
+export interface TransferReceipt {
+  userId: string;
+  receipt: string;
+  sig: string;
+}
+
+export interface TransferReceiptsResponse {
+  manifest: string;
+  manifestSig: string;
+  receipts: TransferReceipt[];
 }
 
 /* ---------------- Guest links (public, no account; crypto-spec section 10) ---------------- */
@@ -429,6 +452,7 @@ export const AUDIT_ACTIONS = [
   'GUEST_OPEN_GRANTED',
   'GUEST_OPEN_DENIED',
   'GUEST_REVOKED',
+  'RECEIPT_SIGNED',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

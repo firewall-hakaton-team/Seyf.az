@@ -59,6 +59,8 @@ function describe(e: AuditEvent, who: (id: unknown) => string): { text: ReactNod
       return { text: <>Opened transfer <Tx id={d.transferId} />{has(d.openSeq) ? ` (open ${num(d.openSeq)})` : ''}</> };
     case 'OPEN_DENIED':
       return { text: <>Was refused opening <Tx id={d.transferId} /> ({humanize(str(d.reason))})</>, tone: 'danger' };
+    case 'RECEIPT_SIGNED':
+      return { text: <>Signed a read receipt for transfer <Tx id={d.transferId} /></> };
     case 'DOWNLOAD_URL_ISSUED':
       return { text: <>Fetched transfer <Tx id={d.transferId} /> again after an interrupted download</> };
     case 'RECIPIENT_REVOKED':

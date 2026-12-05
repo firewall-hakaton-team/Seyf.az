@@ -126,6 +126,7 @@ describe('audit chain (A15)', () => {
       drive_file: 'DELETE,INSERT,SELECT',
       drive_token: 'DELETE,INSERT,SELECT',
       guest_link: 'INSERT,SELECT', // plus column-level UPDATE on the counters and the wrapped key
+      receipt: 'INSERT,SELECT',
       recipient: 'INSERT,SELECT,UPDATE',
       transfer: 'INSERT,SELECT,UPDATE',
       user_key: 'DELETE,INSERT,SELECT,UPDATE',

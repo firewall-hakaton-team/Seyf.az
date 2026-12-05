@@ -48,7 +48,7 @@ describe('open, download-url and one-time semantics', () => {
     expect(r.status).toBe(200);
     expect(r.headers['cache-control']).toBe('no-store');
     expect(Object.keys(r.body).sort()).toEqual(
-      ['downloadUrl', 'manifest', 'manifestSig', 'metaCt', 'sealedKey', 'transferId', 'watermarkCode', 'watermarkRequired'].sort(),
+      ['downloadUrl', 'manifest', 'manifestSig', 'metaCt', 'sealedKey', 'receiptRequested', 'transferId', 'watermarkCode', 'watermarkRequired'].sort(),
     );
     expect(r.body.manifest).toBe(body.manifest);
     expect(r.body.manifestSig).toBe(body.manifestSig);

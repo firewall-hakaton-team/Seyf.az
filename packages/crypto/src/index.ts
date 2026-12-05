@@ -72,6 +72,7 @@ export type SeyfErrorCode =
   | 'BAD_COMMITMENT'
   | 'BAD_CIPHERTEXT'
   | 'BAD_ACCESS_CODE'
+  | 'BAD_RECEIPT'
   | 'BAD_INPUT';
 
 export class SeyfCryptoError extends Error {
@@ -947,3 +948,4 @@ export function peekManifestSender(manifestBytes: Bytes): { id: string; ed_pk: s
 
 export * from './drive.js';
 export * from './transparency.js';
+export * from './receipt.js';

@@ -267,13 +267,13 @@ describe('transfers', () => {
       expect(owner.body.role).toBe('owner');
       expect(owner.body.self).toBeUndefined();
       expect(owner.body.recipients.map((r: { userId: string }) => r.userId)).toEqual([rauf.id, kamran.id]);
-      expect(Object.keys(owner.body.recipients[0]).sort()).toEqual(['displayName', 'email', 'lastOpenAt', 'maxOpens', 'opensUsed', 'revokedAt', 'userId']);
+      expect(Object.keys(owner.body.recipients[0]).sort()).toEqual(['displayName', 'email', 'lastOpenAt', 'maxOpens', 'opensUsed', 'receiptSigned', 'revokedAt', 'userId']);
 
       const rec = await request(ctx.http).get(`/api/transfers/${transferId}`).set(auth(rauf));
       expect(rec.status).toBe(200);
       expect(rec.body.role).toBe('recipient');
       expect(rec.body.recipients).toBeUndefined();
-      expect(rec.body.self).toEqual({ maxOpens: 2, opensUsed: 0, revoked: false, openable: true });
+      expect(rec.body.self).toEqual({ maxOpens: 2, opensUsed: 0, revoked: false, openable: true, receiptRequested: false });
       expect(Object.keys(rec.body).sort()).toEqual(
         ['completed', 'createdAt', 'expiresAt', 'label', 'role', 'self', 'senderDisplayName', 'senderEmail', 'senderId', 'transferId'].sort(),
       );

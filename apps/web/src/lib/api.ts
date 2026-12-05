@@ -39,7 +39,9 @@ import {
   type StorageOrderBy,
   type StorageSearchRequest,
   type StorageStatsResponse,
+  type SubmitReceiptRequest,
   type TransferLanding,
+  type TransferReceiptsResponse,
   type UploadTarget,
   type UploadUrlResponse,
   type UserKeyResponse,
@@ -178,6 +180,8 @@ export const api = {
   revoke: (id: string, userId: string) => call<void>('DELETE', `/transfers/${enc(id)}/recipients/${enc(userId)}`),
   revokeGuest: (id: string, linkId: string) => call<void>('DELETE', `/transfers/${enc(id)}/guests/${enc(linkId)}`),
   reportEvent: (id: string, b: ClientEventRequest) => call<void>('POST', `/transfers/${enc(id)}/events`, b),
+  submitReceipt: (id: string, b: SubmitReceiptRequest) => call<void>('POST', `/transfers/${enc(id)}/receipt`, b),
+  receipts: (id: string) => call<TransferReceiptsResponse>('GET', `/transfers/${enc(id)}/receipts`),
 
   auditList: (beforeSeq?: number, limit = 50) =>
     call<AuditListResponse>('GET', `/audit?limit=${limit}${beforeSeq !== undefined ? `&beforeSeq=${beforeSeq}` : ''}`),

@@ -176,6 +176,7 @@ export interface TransferOpts {
   /** mutate the manifest object before it is serialised and signed */
   mutateManifest?: (m: Record<string, unknown>) => void;
   signer?: Uint8Array;
+  requestReceipt?: boolean;
 }
 
 export function isoIn(ms: number): string {
@@ -220,6 +221,7 @@ export function buildTransfer(sender: TestUser, recipients: TestUser[], o: Trans
     verdict: o.verdict ?? 'clean',
     verdictRules: o.verdictRules ?? [],
     ...(o.override ? { override: o.override } : {}),
+    ...(o.requestReceipt !== undefined ? { requestReceipt: o.requestReceipt } : {}),
     recipients: recipients.map((r) => ({
       userId: r.id,
       sealedKey: b64(
@@ -261,6 +263,7 @@ const TABLES = [
   'drive_chunk',
   'drive_token',
   'guest_link',
+  'receipt',
 ] as const;
 
 /** A digest of every row of every table: equal digests mean the database did not change. */
