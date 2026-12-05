@@ -41,7 +41,7 @@ The server never holds `K` or any usable private key. It still sees metadata: wh
 | Component | Technology |
 |---|---|
 | Web app | React + Vite (strict CSP) |
-| Encryption | libsodium, in the browser |
+| Encryption | libsodium, in trusted clients only (browser; Windows app for drive S:) |
 | API | NestJS + PostgreSQL |
 | Identity | Keycloak (OIDC + PKCE) |
 | Object store | RustFS (S3-compatible) |
