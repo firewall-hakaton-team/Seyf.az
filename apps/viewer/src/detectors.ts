@@ -105,11 +105,11 @@ export function luhn(digits: string): boolean {
 }
 
 /**
- * VÖEN check digit — UNOFFICIAL. The State Tax Service does not publish the algorithm; this is a
- * community-reported weighted mod-11 over the first eight digits checked against the ninth.
- * It is used ONLY to annotate a hit as high confidence and never rejects a candidate.
+ * VÖEN check digit: the ninth digit is the weighted sum of the first eight (weights 4 1 8 6 2 7 5 3)
+ * mod 11; a remainder of 10 means no valid number. Same algorithm as python-stdnum (stdnum.az.voen).
+ * The State Tax Service does not publish it, so a context-backed candidate is still reported when it fails.
  */
-export function voenChecksumLooksValid(voen: string): boolean {
+export function voenChecksumValid(voen: string): boolean {
   if (!/^\d{10}$/.test(voen)) return false;
   const weights = [4, 1, 8, 6, 2, 7, 5, 3];
   let sum = 0;
@@ -142,8 +142,13 @@ export function detectFin(text: string): Hit[] {
   return hits;
 }
 
-/** VÖEN: 10 digits ending in 1 (legal entity) or 2 (individual), near a context word. */
-const VOEN_CANDIDATE = /(?<!\d)\d{9}[12](?!\d)/g;
+/**
+ * VÖEN: 10 digits, the last 1 (legal entity) or 2 (individual). Written with a leading zero dropped it has 9.
+ * Near a context word any candidate is reported (high confidence when the check digit holds).
+ * Without one, only a number whose check digit holds is reported, and never one that looks like a
+ * phone number (leading 0 or +).
+ */
+const VOEN_CANDIDATE = /(?<![\d+])\d{8,9}[12](?!\d)/g;
 const VOEN_CONTEXT = new RegExp(
   `(?<![\\p{L}\\p{N}])(?:v[öo]en|t${I}n|vergi\\s+ödəy${I}c${I}s${I}|taxpayer)(?![\\p{L}])`,
   'giu',
@@ -151,12 +156,15 @@ const VOEN_CONTEXT = new RegExp(
 
 export function detectVoen(text: string): Hit[] {
   const ctx = spans(VOEN_CONTEXT, text);
-  if (ctx.length === 0) return [];
   const hits: Hit[] = [];
   for (const m of text.matchAll(VOEN_CANDIDATE)) {
+    const raw = m[0];
     const start = m.index ?? 0;
-    if (!isNear({ start, end: start + m[0].length }, ctx)) continue;
-    hits.push({ rule: 'AZ_VOEN', index: start, confidence: voenChecksumLooksValid(m[0]) ? 'high' : 'normal' });
+    const voen = raw.length === 9 ? `0${raw}` : raw;
+    const valid = voenChecksumValid(voen);
+    const near = ctx.length > 0 && isNear({ start, end: start + raw.length }, ctx);
+    if (near) hits.push({ rule: 'AZ_VOEN', index: start, confidence: valid ? 'high' : 'normal' });
+    else if (valid && raw.length === 10 && raw[0] !== '0') hits.push({ rule: 'AZ_VOEN', index: start, confidence: 'normal' });
   }
   return hits;
 }

@@ -357,9 +357,8 @@ export function DrivePage({ dirId }: { dirId: string | null }) {
   return (
     <>
       <PageHead
-        eyebrow="Drive"
         title="My files"
-        sub="Your private storage. Files and names are encrypted in this browser before upload; only you can open them."
+        sub="Encrypted in this browser before upload. Only you can open them."
         actions={
           <>
             <Button variant="ghost" size="sm" onClick={refresh}>

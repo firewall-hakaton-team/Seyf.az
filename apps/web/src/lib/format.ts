@@ -1,5 +1,5 @@
 export function formatBytes(n: number): string {
-  if (!Number.isFinite(n) || n < 0) return '—';
+  if (!Number.isFinite(n) || n < 0) return 'unknown';
   if (n < 1024) return `${n} B`;
   const units = ['KB', 'MB', 'GB'];
   let v = n / 1024;
@@ -19,7 +19,7 @@ export function isoSeconds(d: Date): string {
 const dtf = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 export function formatDateTime(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '—' : dtf.format(d);
+  return Number.isNaN(d.getTime()) ? 'unknown' : dtf.format(d);
 }
 
 export function formatUtc(d: Date): string {

@@ -68,6 +68,7 @@ describe('audit chain (A15)', () => {
     expect(a.seq).toBeGreaterThan(b.seq);
     expect(r.body.head.seq).toBe(a.seq);
     expect(Object.keys(a).sort()).toEqual(['action', 'actor', 'detail', 'hash', 'prevHash', 'seq', 'ts']);
+    for (const e of r.body.events) if (e.actor) expect(r.body.people[e.actor]?.email).toMatch(/@/);
     const page2 = await request(ctx.http).get('/api/audit').query({ beforeSeq: b.seq, limit: 2 }).set(auth(auditor));
     expect(page2.body.events[0].seq).toBe(b.seq - 1);
     expect((await request(ctx.http).get('/api/audit').query({ limit: 201 }).set(auth(auditor))).status).toBe(400);

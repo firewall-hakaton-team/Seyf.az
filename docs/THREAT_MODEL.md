@@ -1,0 +1,80 @@
+# Seyf threat model
+
+Scope: Seyf as deployed by `compose.yaml` on one organisation's own host, with the organisation's Keycloak. Method: assets → actors → trust boundaries → STRIDE per component → residual risks. Crypto details are in [`crypto-spec.md`](crypto-spec.md).
+
+## 1. Assets
+
+| Asset | Where it exists |
+|---|---|
+| File plaintext and file name | Sender's and recipient's browser only |
+| File key `K` | Browser only; on the server only inside 113-byte sealed boxes |
+| Private keys (`x_sk`, `ed_sk`) | Browser memory; server holds a backup encrypted under a 128-bit recovery code |
+| Recovery code | The user (paper or password manager); never stored by Seyf |
+| Ciphertext, sealed keys, signed manifests | Object store (RustFS) and PostgreSQL |
+| Metadata: who sent to whom, when, size, label, opens | PostgreSQL (the server must know this to enforce access) |
+| Audit history | PostgreSQL `audit_event`, append-only, hash-chained |
+| Service secrets (DB passwords, S3 keys, watermark key) | `.env` on the host, generated, mode 600; never in the repository |
+
+## 2. Actors
+
+| Actor | Assumed capability |
+|---|---|
+| Outside attacker | Reaches the HTTPS origins; no account |
+| Authenticated insider | Valid Keycloak account, normal role; tries to read others' transfers |
+| Recipient | Legitimately opens a file; may try to open more than allowed or leak it |
+| Curious or compromised server | Reads the database, object store and logs; may modify stored data |
+| Malicious server operator | Also controls the code the server delivers to browsers |
+| Network attacker | On the path between browser and server |
+
+## 3. Trust boundaries
+
+```
+Browser (trusted for plaintext) ──TLS──► Caddy ──► API ──► PostgreSQL
+        │                                  │            └─► RustFS (presigned URLs only)
+        └──TLS (presigned PUT/GET)────────►┘ Keycloak (OIDC + PKCE)
+```
+
+- Plaintext and keys never cross into the server side. The server is trusted for **availability and access enforcement**, not for **confidentiality**.
+- Only Caddy is published (127.0.0.1:443/80). PostgreSQL, Keycloak internals, RustFS and the API are on an internal Docker network.
+- Four separate origins (app, auth, store, viewer); the document viewer is sandboxed and framed only by the app.
+
+## 4. STRIDE
+
+| # | Threat | Mitigation | Evidence |
+|---|---|---|---|
+| **S1** | Call the API as someone else | Every route behind one global guard verifying the Keycloak JWT (issuer, audience, `azp`, signature via JWKS); deny by default | `apps/api/src/identity/auth.guard.ts`; route-walk test: every non-public route → 401 |
+| S2 | Server swaps a recipient's public key to read the file | Key records signed by the owner; fingerprints over user id + both keys; contacts pinned in the browser; a changed key blocks sending until acknowledged | crypto-spec §1, §6; `packages/crypto` tests |
+| S3 | Forged transfer "from" a colleague | Sender signs the manifest; recipient verifies against the pinned sender key before decrypting (step 1 of 9) | crypto-spec §7–8 |
+| **T1** | Modify ciphertext, truncate or swap objects | Ciphertext hash and length in the signed manifest; secretstream with final-tag check; key commitment | crypto-spec §4, §8; crypto tests for truncation and appended bytes |
+| T2 | Swap one recipient's sealed key for another's | Transfer id and recipient id sealed inside the key box and checked on open | crypto-spec §6; open tests |
+| T3 | Edit or delete audit history | Hash chain (SHA-256 over JCS); `UPDATE/DELETE/TRUNCATE` refused by trigger and by role grants; head anchored in clients | `apps/api/migrations/001_init.sql`; `audit.test.ts`; `tools/attack/edit-audit-row.sh` |
+| T4 | Overwrite an uploaded object | Presigned PUT is write-once (`If-None-Match: *`) and size-bound; size checked at `/complete`; re-issued upload URL refused once stored | `object-store.ts`; `upload-url.test.ts` |
+| **R1** | Deny having opened or sent a file | Every open, denial, revoke, delete and override written to the audit chain in the same transaction as the change | `audit.service.ts`; tests assert one audit row per action |
+| R2 | Deny leaking an opened document | Per-open watermark code tied to recipient and open number; auditor lookup | `watermark.ts`; viewer watermark |
+| **I1** | Server, backup or storage breach reads files | Only ciphertext and sealed keys stored; file names inside encrypted metadata | Blindness test `tools/blindness/run.mjs` (canary string absent from store, DB and logs) |
+| I2 | Read another user's transfer (IDOR) | Authorisation reads the database by verified `sub`; not yours = 404, same as missing | `policy.ts`; refusal tests assert database unchanged |
+| I3 | Secrets or keys in logs | Logger writes no bodies, tokens, URLs, keys or file names; audit detail holds ids and enums only | `logger.ts`; blindness test greps logs |
+| I4 | Sniff traffic | HTTPS on every origin (Caddy, TLS 1.2+ with the organisation's CA) with HSTS; presigned URLs expire in 90–300 s | `infra/caddy/Caddyfile` |
+| I5 | Link scanners or prefetch consume a one-time link | Keys released only by `POST …/open`; `GET`/`HEAD` → 405 | `transfers.controller.ts`; open tests |
+| I6 | Sensitive data sent by mistake | Pre-send policy check in the browser (FIN, VÖEN, IBAN, card, phone); only the verdict reaches the server; override needs a fixed reason and is audited | `apps/viewer/src/detectors.ts` (21 tests) |
+| **D1** | Fill storage | Per-user quota reserved at create under a per-user lock; 64 kB JSON limit; abandoned uploads swept after 60 min | `limits.test.ts`; `sweep.service.ts` |
+| D2 | Flood the API or guess transfers | Per-user rate limits; lockout after 20 failed opens in 5 min (failures only) | `limits.test.ts` |
+| **E1** | Normal user uses admin or auditor functions | Roles read only from the verified token; checked in the service on every call | `admin.test.ts`, `audit.test.ts` (403, database unchanged) |
+| E2 | Exceed `max_opens` with parallel requests | One atomic `UPDATE … RETURNING` bound to transfer, caller, completion, revocation, expiry and counter | `open.test.ts` (parallel opens → exactly one success) |
+| E3 | SQL injection | Parameterised SQL only; DTO validation with whitelisting; UUID pipes | `transfers.dto.ts`; malformed input → 400 tests |
+| E4 | Runtime role abuses the database | API runs as `seyf_api` with least privilege; migrations as a separate owner role | `001_init.sql` grants |
+
+## 5. Residual risks (stated, not hidden)
+
+1. **The server delivers the web app.** A malicious operator could ship JavaScript that leaks keys. Mitigations: on-prem (the organisation controls the server), strict CSP, no third-party scripts, separate origins. A signed desktop client or browser extension would close this; it is on the roadmap.
+2. **Metadata is visible to the server:** sender, recipients, time, size, label, open counts. Needed for enforcement and audit.
+3. **A recipient can copy what they are allowed to open.** Watermark and audit make a leak traceable; they do not prevent it.
+4. **The policy check runs on the sender's device** and can be bypassed by a malicious sender. It prevents accidents; the verdict and any override are audited.
+5. **Audit limits:** the operator controls the clock; omitted events cannot be detected; deleting the tail is detected only by heads held outside the database (client anchors). On one Compose host the DB admin and API admin are the same person.
+6. **Restoring a database backup** brings consumed one-time opens back.
+7. **Lost recovery code and lost device** means the user's files cannot be recovered. By design; an admin can only reset keys, not read files.
+8. **Key verification is first-contact trust** unless users compare fingerprints out of band.
+
+## 6. Out of scope
+
+Compromised endpoint devices (malware on the sender's or recipient's computer); Keycloak's own security and MFA policy (configured by the organisation); physical access to the host.
