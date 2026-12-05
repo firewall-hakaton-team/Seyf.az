@@ -9,8 +9,8 @@ import {
   type IdentityKeys,
 } from '@seyf/crypto';
 import type { Base } from '../App';
-import { BrandMark, IconArrowLeft, IconDevice, IconKey, IconLock, IconShieldCheck } from '../components/Icons';
-import { Banner, Button, CopyButton, Fingerprint } from '../components/ui';
+import { BrandMark, IconArrowLeft } from '../components/Icons';
+import { Banner, Button, CopyButton, Fingerprint, More } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { signOut } from '../lib/auth';
 import { zero } from '../lib/bytes';
@@ -99,9 +99,9 @@ export function OnboardingPage({ base, deviceHasKeys, onDone, onNeedRecovery }: 
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         setConflict(true);
-        setError('Your account already has keys registered on the server. Restore them with your recovery code instead.');
+        setError('This account already has keys. Restore them with your recovery code.');
       } else {
-        setError(e instanceof ApiError ? `Registration failed (${e.code}). Nothing was saved; you can try again.` : 'Registration failed. Nothing was saved; you can try again.');
+        setError(e instanceof ApiError ? `Registration failed (${e.code}). Nothing was saved.` : 'Registration failed. Nothing was saved.');
       }
     } finally {
       setBusy(false);
@@ -132,37 +132,22 @@ export function OnboardingPage({ base, deviceHasKeys, onDone, onNeedRecovery }: 
       {step === 'intro' ? (
         <div className="card">
           <div className="card-body stack">
-            <h2>Create your encryption keys</h2>
-            <p className="muted">
-              Seyf encrypts every file in your browser before it is uploaded. To do that you need your own key pair. It is created here, on
-              this device; the server only ever receives your <b>public</b> key and an encrypted backup of the private key.
-            </p>
-            <div className="stack small">
-              <div className="row">
-                <IconKey className="muted" width={18} height={18} />
-                <span>Two key pairs are generated in this browser (signing and encryption).</span>
-              </div>
-              <div className="row">
-                <IconDevice className="muted" width={18} height={18} />
-                <span>
-                  Your private keys are stored <b>unencrypted in this browser’s storage on this device</b>. Anyone who can use this browser
-                  profile can use them — lock your computer.
-                </span>
-              </div>
-              <div className="row">
-                <IconLock className="muted" width={18} height={18} />
-                <span>A 128-bit recovery code encrypts the backup. It is shown once and never stored or sent anywhere.</span>
-              </div>
-            </div>
+            <h2>Create your keys</h2>
+            <p className="muted">Files are encrypted in this browser. The server only receives your public key.</p>
+            <More label="How it works">
+              <ul className="plain">
+                <li>Two key pairs, for signing and encryption, are made here.</li>
+                <li>Private keys stay in this browser, unencrypted. Lock your computer.</li>
+                <li>A recovery code encrypts a backup copy. It is shown once.</li>
+              </ul>
+            </More>
             {deviceHasKeys ? (
-              <Banner tone="warn" title="This device already holds keys for your account">
-                The server reports that you have no keys, which normally happens only after an administrator reset. Continue only if you
-                expected that. New keys replace the ones on this device, and files sent to your old key cannot be opened with the new one.
+              <Banner tone="warn" title="This device already has keys">
+                New keys replace them. Files sent to the old keys can no longer be opened.
               </Banner>
             ) : null}
           </div>
           <div className="card-foot row">
-            <span className="muted small">Takes about a minute.</span>
             <span className="spacer" />
             <Button variant="primary" onClick={create}>
               Create keys
@@ -174,11 +159,8 @@ export function OnboardingPage({ base, deviceHasKeys, onDone, onNeedRecovery }: 
       {step === 'code' && pending.current ? (
         <div className="card">
           <div className="card-body stack">
-            <h2>Your recovery code</h2>
-            <p className="muted">
-              This code is the only way to restore your keys on a new device or after clearing this browser. Store it in a password manager
-              or write it on paper. Seyf will not show it again and cannot recover it for you.
-            </p>
+            <h2>Recovery code</h2>
+            <p className="muted">The only way to restore your keys on another device. It will not be shown again.</p>
             <div className="code-grid" aria-label="Recovery code">
               {groups.map((g, i) => (
                 <div className="code-group" key={i}>
@@ -189,11 +171,11 @@ export function OnboardingPage({ base, deviceHasKeys, onDone, onNeedRecovery }: 
             </div>
             <div className="row">
               <CopyButton text={pending.current.display} label="Copy code" />
-              <span className="muted tiny">If you copy it, clear your clipboard after saving it.</span>
+              <span className="muted tiny">Clear the clipboard after saving.</span>
             </div>
             <label className="check">
               <input type="checkbox" checked={stored} onChange={(e) => setStored(e.target.checked)} />
-              <span>I have stored the recovery code in a password manager or on paper.</span>
+              <span>I saved the code in a password manager or on paper</span>
             </label>
           </div>
           <div className="card-foot row">
@@ -208,8 +190,8 @@ export function OnboardingPage({ base, deviceHasKeys, onDone, onNeedRecovery }: 
       {step === 'confirm' && pending.current ? (
         <div className="card">
           <div className="card-body stack">
-            <h2>Confirm three groups</h2>
-            <p className="muted">Type the requested groups from your saved copy, so we know the code was written down correctly.</p>
+            <h2>Check your copy</h2>
+            <p className="muted">Enter these groups from the code you saved.</p>
             <div className="retype">
               {ask.map((gi, i) => (
                 <label className="field" key={gi}>
@@ -254,19 +236,9 @@ export function OnboardingPage({ base, deviceHasKeys, onDone, onNeedRecovery }: 
       {step === 'done' && done ? (
         <div className="card">
           <div className="card-body stack">
-            <div className="hero-ok">
-              <div className="seal">
-                <IconShieldCheck />
-              </div>
-              <div className="stack">
-                <h2>Your keys are ready</h2>
-                <p className="muted">
-                  This is your key fingerprint. Colleagues can compare it with what their Seyf shows for you — in person or on a call — to
-                  make sure nobody substituted your key.
-                </p>
-                <Fingerprint value={done.fp} size="lg" />
-              </div>
-            </div>
+            <h2>Your keys are ready</h2>
+            <p className="muted">Your fingerprint. Colleagues compare it to confirm the key is yours.</p>
+            <Fingerprint value={done.fp} size="lg" />
           </div>
           <div className="card-foot row">
             <span className="spacer" />

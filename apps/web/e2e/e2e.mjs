@@ -44,7 +44,7 @@ async function onboard(page, name) {
   await page.getByText('Your keys are ready').waitFor();
   await shot(page, `${name}-02-keys-ready`);
   await page.getByRole('button', { name: 'Open Seyf' }).click();
-  await page.getByText('Files sent to you').waitFor();
+  await page.getByRole('heading', { name: 'Inbox' }).waitFor();
   return groups.join('-');
 }
 
@@ -88,7 +88,7 @@ try {
 
   /* 1. App shell + libsodium under the real CSP; onboarding */
   await L.page.goto(APP + '/');
-  await L.page.getByText('Create your encryption keys').waitFor();
+  await L.page.getByText('Create your keys').waitFor();
   await shot(L.page, 'leyla-00-onboarding-intro');
   ok('app shell renders and libsodium initialises under the app CSP', true);
   await onboard(L.page, 'leyla');
@@ -99,7 +99,7 @@ try {
   const txt = Buffer.from('Müştəri məlumatları\nFİN: 5ZK8L2M\nHesab: AZ21 NABZ 0000 0000 1370 1000 1944\n', 'utf8');
   const s1 = await sendFile(L.page, { name: 'müştəri.txt', mime: 'text/plain', buffer: txt, override: 'business-need-approved', shotName: 'leyla-03-send-flagged' });
   ok('viewer scan: text with IBAN + FIN → flagged with AZ_FIN, AZ_IBAN', s1.vtext === 'Sensitive data found' && s1.rules.join(',') === 'AZ_FIN,AZ_IBAN', `${s1.vtext} [${s1.rules}]`);
-  ok('first contact shown as not verified', /First contact/.test(s1.trust), s1.trust);
+  ok('first contact shown as not verified', /Not verified/.test(s1.trust), s1.trust);
   await shot(L.page, 'leyla-04-sent-card');
   ok('send: encrypt → create → PUT → complete', /^[0-9a-f-]{36}$/.test(s1.id), s1.id);
 
@@ -115,7 +115,7 @@ try {
 
   /* 5. Rauf: inbox, open text, download */
   await R.page.goto(APP + '/');
-  await R.page.getByText('Ready to open (3)').waitFor();
+  await R.page.getByRole('tab', { name: /Ready to open\s*3/ }).waitFor();
   await shot(R.page, 'rauf-01-inbox');
   await R.page.goto(`${APP}/t/${s1.id}`);
   await R.page.getByRole('button', { name: 'Open securely' }).waitFor();
@@ -178,10 +178,10 @@ try {
 
   /* 9. Sent, revoke dialog, contacts, audit */
   await L.page.goto(APP + '/sent');
-  await L.page.getByText('Files you sent').waitFor();
+  await L.page.getByRole('heading', { name: 'Sent', exact: true }).waitFor();
   await shot(L.page, 'leyla-07-sent');
   await L.page.getByRole('button', { name: 'Revoke' }).first().click();
-  await L.page.getByText(/Revoking stops/).waitFor();
+  await L.page.getByText(/will not be able to open/).waitFor();
   await shot(L.page, 'leyla-08-revoke-dialog');
   await L.page.getByRole('button', { name: 'Revoke access' }).click();
   await L.page.getByText('Revoked').first().waitFor();
@@ -201,7 +201,7 @@ try {
 
   /* 10. Audit anchor: reload matches, then the server rewrites history → loud banner */
   await L.page.goto(APP + '/');
-  await L.page.getByText(/Audit anchor #\d+ matches/).waitFor();
+  await L.page.getByText(/Audit head #\d+ unchanged/).waitFor();
   ok('audit anchor remembered and matched on reload', true);
   await fetch(`${HOOK}/rewrite-audit`);
   await L.page.goto(APP + '/');
@@ -210,9 +210,9 @@ try {
   ok('rewritten audit history → loud banner', true);
 
   /* 11. Light theme */
-  await L.page.getByRole('button', { name: 'Switch to light theme' }).click();
+  await L.page.getByRole('button', { name: 'Light theme' }).click();
   await L.page.goto(APP + '/sent');
-  await L.page.getByText('Files you sent').waitFor();
+  await L.page.getByRole('heading', { name: 'Sent', exact: true }).waitFor();
   await shot(L.page, 'leyla-12-light-sent');
 } catch (e) {
   ok('script error', false, String(e).slice(0, 400));

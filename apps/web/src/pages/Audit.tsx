@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AuditEvent, AuditVerifyResponse, WatermarkLookupResponse } from '@seyf/contracts';
-import { IconChain, IconRefresh, IconSearch, IconShieldCheck } from '../components/Icons';
+import { IconRefresh } from '../components/Icons';
 import { Badge, Banner, Button, Loading, PageHead, type Tone } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime, shortId } from '../lib/format';
@@ -75,9 +75,8 @@ export function AuditPage() {
   return (
     <>
       <PageHead
-        eyebrow="Audit"
         title="Audit log"
-        sub="A hash chain over every recorded event. Entries hold ids and enums only — no names, file names or content."
+        sub="Hash-chained events. IDs only, no names or content."
         actions={
           <Button variant="ghost" size="sm" onClick={() => void load()}>
             <IconRefresh /> Refresh
@@ -88,17 +87,12 @@ export function AuditPage() {
 
       <div className="grid-2">
         <section className="card card-pad stack">
-          <div className="section-title">
-            <IconChain width={18} height={18} className="muted" /> Chain integrity
-          </div>
-          <p className="muted small">
-            Recomputes every hash from the first event to the head. It detects edited or reordered rows; it cannot detect events that were
-            never written, and the server controls the timestamps.
-          </p>
+          <div className="section-title">Chain integrity</div>
+          <p className="muted small">Recomputes every hash. Detects edited or reordered rows.</p>
           {verify ? (
             verify.ok ? (
-              <Banner tone="ok" title={`Chain verified — ${verify.checked} events`}>
-                Head #{verify.head?.seq ?? '—'} · <code>{verify.head?.hash.slice(0, 16) ?? ''}…</code>
+              <Banner tone="ok" title={`Chain verified: ${verify.checked} events`}>
+                Head #{verify.head?.seq ?? '?'} · <code>{verify.head?.hash.slice(0, 16) ?? ''}…</code>
               </Banner>
             ) : (
               <Banner tone="danger" title={`Chain broken at event #${verify.brokenAt ?? '?'}`}>
@@ -108,21 +102,19 @@ export function AuditPage() {
           ) : null}
           <div className="row">
             <Button variant="primary" onClick={() => void runVerify()} busy={verifying}>
-              <IconShieldCheck /> Verify chain
+              Verify chain
             </Button>
             {head ? (
               <span className="muted small">
-                Current head #{head.seq} · <code>{head.hash.slice(0, 12)}…</code>
+                Head #{head.seq} · <code>{head.hash.slice(0, 12)}…</code>
               </span>
             ) : null}
           </div>
         </section>
 
         <section className="card card-pad stack">
-          <div className="section-title">
-            <IconSearch width={18} height={18} className="muted" /> Watermark lookup
-          </div>
-          <p className="muted small">Trace a leaked page to the open it came from. Every lookup is rate-limited and itself recorded in this log.</p>
+          <div className="section-title">Watermark lookup</div>
+          <p className="muted small">Trace a leaked page to its open. Lookups are logged.</p>
           <div className="row">
             <input
               className="input mono"
@@ -160,7 +152,7 @@ export function AuditPage() {
       <section className="card mt-24">
         <div className="card-head">
           <h3>Events</h3>
-          <span className="muted small">Newest first. DECRYPT_FAILED is reported by the recipient’s browser (client-reported).</span>
+          <span className="muted small">Newest first</span>
         </div>
         {events === null ? (
           <Loading />

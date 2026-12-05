@@ -10,12 +10,9 @@ import {
   IconInbox,
   IconLedger,
   IconLock,
-  IconLogout,
-  IconMoon,
   IconOutbox,
   IconSend,
   IconShield,
-  IconSun,
   IconUsers,
 } from './Icons';
 import { Link, initials } from './ui';
@@ -36,13 +33,13 @@ function AnchorStatus() {
     case 'ok':
       return (
         <span className="status-item ok" title="The audit entry this device remembered from an earlier visit still has the same hash.">
-          <IconChain /> Audit anchor #{anchor.seq} matches
+          <IconChain /> Audit head #{anchor.seq} unchanged
         </span>
       );
     case 'first':
       return (
         <span className="status-item" title="This device has not remembered an audit head yet; it records one now and checks it next time.">
-          <IconChain /> Audit anchor recorded on this device
+          <IconChain /> Audit head recorded
         </span>
       );
     case 'changed':
@@ -54,13 +51,13 @@ function AnchorStatus() {
     case 'error':
       return (
         <span className="status-item">
-          <IconChain /> Audit anchor not checked
+          <IconChain /> Audit head not checked
         </span>
       );
     default:
       return (
         <span className="status-item">
-          <span className="spinner" aria-hidden="true" /> Checking audit anchor…
+          <span className="spinner" aria-hidden="true" /> Checking audit head…
         </span>
       );
   }
@@ -78,7 +75,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <BrandMark className="brand-mark" />
           <span>
             <div className="brand-name">Seyf</div>
-            <div className="brand-sub">Browser-encrypted exchange</div>
+            <div className="brand-sub">server görmür</div>
           </span>
         </Link>
 
@@ -119,16 +116,16 @@ export function Shell({ children }: { children: ReactNode }) {
                 <div className="who-mail">{me.email}</div>
               </div>
             </div>
-            <div className="fp-mini" title="Your key fingerprint (derived on this device)">
-              {ownFp.split(' ').slice(0, 3).join(' ')} …
+            <div className="fp-mini" title="Your key fingerprint">
+              {ownFp.split(' ').slice(0, 3).join(' ')}
             </div>
           </div>
           <div className="foot-actions">
-            <button type="button" className="icon-btn" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} title="Theme">
-              {theme === 'dark' ? <IconSun /> : <IconMoon />}
+            <button type="button" className="text-btn" onClick={toggleTheme}>
+              {theme === 'dark' ? 'Light theme' : 'Dark theme'}
             </button>
-            <button type="button" className="icon-btn" onClick={() => void signOut()} aria-label="Sign out" title="Sign out">
-              <IconLogout />
+            <button type="button" className="text-btn" onClick={() => void signOut()}>
+              Sign out
             </button>
           </div>
         </div>
@@ -139,10 +136,9 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="banner-loud" role="alert">
             <IconAlert />
             <div>
-              The server’s audit history changed.{' '}
+              The audit history changed.{' '}
               <span className="sub">
-                Entry #{anchor.seq}, which this device saw earlier, {anchor.detail}. Someone with database or server access may have
-                rewritten or truncated the log. Tell your security team; do not rely on the audit log until it is explained.
+                Entry #{anchor.seq} {anchor.detail}. Tell your security team.
               </span>
             </div>
           </div>
@@ -150,16 +146,13 @@ export function Shell({ children }: { children: ReactNode }) {
         <div className="topbar">
           <div className="status-strip">
             <span className="status-item ok">
-              <IconLock /> Encrypted and decrypted in this browser
+              <IconLock /> Encrypted in this browser
             </span>
             <span className="status-item ok">
-              <IconDevice /> Keys stored on this device
+              <IconDevice /> Keys on this device
             </span>
             <AnchorStatus />
           </div>
-          <Link to="/send" className="btn btn-primary btn-sm">
-            <IconSend /> Send a file
-          </Link>
         </div>
         <main className="content">{children}</main>
       </div>

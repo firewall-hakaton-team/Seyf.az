@@ -29,7 +29,7 @@ try {
   for (let i = 0; i < 3; i++) await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1]);
   await page.getByRole('button', { name: 'Register my keys' }).click();
   await page.getByRole('button', { name: 'Open Seyf' }).click();
-  await page.getByText('Files sent to you').waitFor();
+  await page.getByRole('heading', { name: 'Inbox' }).waitFor();
   await fetch(`${HOOK}/force-401`);
   await page.getByRole('link', { name: 'Sent' }).click();
   await page.getByText('Your session ended').waitFor();

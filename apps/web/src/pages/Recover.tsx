@@ -10,7 +10,7 @@ import {
   type IdentityKeys,
 } from '@seyf/crypto';
 import type { Base } from '../App';
-import { BrandMark, IconKey, IconShieldCheck } from '../components/Icons';
+import { BrandMark } from '../components/Icons';
 import { Banner, Button, Fingerprint } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { signOut } from '../lib/auth';
@@ -77,15 +77,10 @@ export function RecoverPage({ base, why, onDone }: { base: Base; why: 'no-local-
       {done ? (
         <div className="card">
           <div className="card-body">
-            <div className="hero-ok">
-              <div className="seal">
-                <IconShieldCheck />
-              </div>
-              <div className="stack">
-                <h2>Keys restored on this device</h2>
-                <p className="muted">Your keys were checked against the public record and pinned on this device. Your fingerprint:</p>
-                <Fingerprint value={done.fp} size="lg" />
-              </div>
+            <div className="stack">
+              <h2>Keys restored on this device</h2>
+              <p className="muted">Checked against your public record. Your fingerprint:</p>
+              <Fingerprint value={done.fp} size="lg" />
             </div>
           </div>
           <div className="card-foot row">
@@ -107,8 +102,8 @@ export function RecoverPage({ base, why, onDone }: { base: Base; why: 'no-local-
             <h2>{why === 'mismatch' ? 'Replace this device’s keys' : 'This device has no keys yet'}</h2>
             <p className="muted">
               {why === 'mismatch'
-                ? 'Enter the recovery code for your current keys. The backup is decrypted here, and its keys must match the record the server holds for you; only then is this device’s pin replaced.'
-                : 'Your account has keys, but this browser does not hold them. Enter the recovery code you saved when you set up Seyf. The encrypted backup is downloaded and opened here; the code never leaves this page.'}
+                ? 'Enter the recovery code for your current keys.'
+                : 'Enter the recovery code you saved at setup. It never leaves this page.'}
             </p>
             <label className="field">
               <span className="field-label">Recovery code</span>
@@ -124,7 +119,7 @@ export function RecoverPage({ base, why, onDone }: { base: Base; why: 'no-local-
                 aria-describedby="rc-hint"
               />
               <span className="field-hint" id="rc-hint">
-                Dashes and spaces are optional. Letters I and L are read as 1, O as 0.
+                Dashes and spaces are optional
               </span>
             </label>
             {error ? (
@@ -132,12 +127,11 @@ export function RecoverPage({ base, why, onDone }: { base: Base; why: 'no-local-
                 {error.text}
               </Banner>
             ) : null}
-            <p className="muted small">Restored private keys are stored unencrypted in this browser’s storage on this device.</p>
           </div>
           <div className="card-foot row">
             <span className="spacer" />
             <button type="submit" className="btn btn-primary" disabled={busy || code.trim().length < 20}>
-              {busy ? <span className="spinner" aria-hidden="true" /> : <IconKey />}
+              {busy ? <span className="spinner" aria-hidden="true" /> : null}
               Restore keys
             </button>
           </div>

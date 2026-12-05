@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { SentItem, SentRecipient } from '@seyf/contracts';
-import { IconBan, IconClock, IconFile, IconLink, IconOutbox, IconRefresh, IconSend } from '../components/Icons';
+import { IconBan, IconOutbox, IconRefresh } from '../components/Icons';
 import { Badge, Banner, Button, CopyButton, Countdown, Dialog, Empty, LabelChip, Loading, PageHead, useNow, type Tone } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { useApp } from '../lib/context';
@@ -74,16 +74,15 @@ export function SentPage() {
   return (
     <>
       <PageHead
-        eyebrow="Sent"
-        title="Files you sent"
-        sub="Track who opened what, and revoke access for anyone who has not used it yet."
+        title="Sent"
+        sub="Who opened what. Revoke anyone who has not opened yet."
         actions={
           <>
             <Button variant="ghost" size="sm" onClick={load}>
               <IconRefresh /> Refresh
             </Button>
             <Button variant="primary" size="sm" onClick={() => navigate('/send')}>
-              <IconSend /> New transfer
+              New transfer
             </Button>
           </>
         }
@@ -95,9 +94,7 @@ export function SentPage() {
         </div>
       ) : items && items.length === 0 ? (
         <div className="card">
-          <Empty icon={<IconOutbox />} title="You have not sent anything yet" action={<Button variant="primary" onClick={() => navigate('/send')}>Send a file</Button>}>
-            Files are encrypted in your browser for each recipient before they leave this device.
-          </Empty>
+          <Empty icon={<IconOutbox />} title="Nothing sent yet" action={<Button variant="primary" onClick={() => navigate('/send')}>Send a file</Button>} />
         </div>
       ) : (
         <div className="stack">
@@ -109,18 +106,13 @@ export function SentPage() {
               <section className="card" key={t.transferId}>
                 <div className="card-head">
                   <div className="row">
-                    <div className="file-icon">
-                      <IconFile />
-                    </div>
                     <div>
                       <div className="strong break">{note ? note.name : `Transfer ${shortId(t.transferId)}`}</div>
                       <div className="row wrap muted small mt-4">
                         <LabelChip label={t.label} />
                         {note ? <span>{formatBytes(note.size)}</span> : null}
                         <span>{formatDateTime(t.createdAt)}</span>
-                        <span className="row">
-                          <IconClock width={13} height={13} /> <Countdown until={t.expiresAt} now={now} />
-                        </span>
+                        <Countdown until={t.expiresAt} now={now} />
                       </div>
                     </div>
                   </div>
@@ -131,7 +123,7 @@ export function SentPage() {
                       <>
                         <CopyButton text={`${ENV.APP_ORIGIN}/t/${t.transferId}`} label="Copy link" />
                         <Button size="sm" variant="danger" onClick={() => setRemoving(t)}>
-                          <IconBan /> Delete
+                          Delete
                         </Button>
                       </>
                     )}
@@ -146,15 +138,15 @@ export function SentPage() {
                         <div className="ellipsis">
                           <span className="strong">{r.displayName || r.email}</span> <span className="muted">· {r.email}</span>
                           <div className="muted tiny">
-                            {r.opensUsed} of {r.maxOpens} opens used
-                            {r.lastOpenAt ? ` · last opened ${formatDateTime(r.lastOpenAt)}` : ''}
+                            {r.opensUsed}/{r.maxOpens} opens
+                            {r.lastOpenAt ? ` · last ${formatDateTime(r.lastOpenAt)}` : ''}
                             {r.revokedAt ? ` · revoked ${formatDateTime(r.revokedAt)}` : ''}
                           </div>
                         </div>
                         <Badge tone={st.tone}>{st.text}</Badge>
                         {canRevoke ? (
                           <Button size="sm" variant="danger" onClick={() => setRevoke({ item: t, r })}>
-                            <IconBan /> Revoke
+                            Revoke
                           </Button>
                         ) : (
                           <span />
@@ -166,10 +158,6 @@ export function SentPage() {
               </section>
             );
           })}
-          <p className="muted tiny">
-            <IconLink width={12} height={12} /> File names are shown only on this device; the server never receives them. Statuses are
-            reported by the server.
-          </p>
         </div>
       )}
 
@@ -190,11 +178,7 @@ export function SentPage() {
           </>
         }
       >
-        <p>The server will stop releasing the key for this transfer to this person and delete their sealed key.</p>
-        <p className="small">
-          Revoking stops <b>future</b> opens only. If they already opened the file, they have a decrypted copy, and revoking cannot take it
-          back.
-        </p>
+        <p>They will not be able to open it. A copy they already opened stays with them.</p>
         {revokeError ? <Banner tone="danger" title={revokeError} /> : null}
       </Dialog>
 
@@ -215,11 +199,7 @@ export function SentPage() {
           </>
         }
       >
-        <p>
-          Every recipient loses access now: the server erases their sealed keys and removes the encrypted file. The deletion is recorded in
-          the audit log.
-        </p>
-        <p className="small">Anyone who already opened it keeps the copy they decrypted; deleting cannot take that back.</p>
+        <p>Every recipient loses access and the encrypted file is removed. Copies already opened stay with their owners.</p>
         {deleteError ? <Banner tone="danger" title={deleteError} /> : null}
       </Dialog>
     </>

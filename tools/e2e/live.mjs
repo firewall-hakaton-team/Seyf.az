@@ -83,7 +83,7 @@ async function onboard(page, name) {
   await page.getByText('Your keys are ready').waitFor({ timeout: 30000 });
   await shot(page, `${name}-keys-ready`);
   await page.getByRole('button', { name: 'Open Seyf' }).click();
-  await page.getByText('Files sent to you').waitFor({ timeout: 30000 });
+  await page.getByRole('heading', { name: 'Inbox' }).waitFor({ timeout: 30000 });
 }
 
 async function loginAndEnrol(browser, user) {
@@ -91,7 +91,7 @@ async function loginAndEnrol(browser, user) {
   await login(u.page, user);
   // Wait until the app has decided: first-time onboarding, or the inbox of an enrolled device.
   const create = u.page.getByRole('button', { name: 'Create keys' });
-  const inbox = u.page.getByText('Files sent to you');
+  const inbox = u.page.getByRole('heading', { name: 'Inbox' });
   const restore = u.page.getByText('This device has no keys yet');
   await create.or(inbox).or(restore).first().waitFor({ timeout: 30000 });
   if (await create.isVisible()) await onboard(u.page, user);

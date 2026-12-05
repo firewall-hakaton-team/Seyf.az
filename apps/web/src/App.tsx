@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { MeResponse } from '@seyf/contracts';
 import { ready, type IdentityKeys } from '@seyf/crypto';
 import { ROLES } from '@seyf/contracts';
-import { BrandMark, IconAlert, IconKey, IconLock, IconRefresh } from './components/Icons';
+import { BrandMark, IconAlert, IconLock, IconRefresh } from './components/Icons';
 import { Shell } from './components/Shell';
-import { Banner, Button } from './components/ui';
+import { Banner, Button, More } from './components/ui';
 import { api, ApiError, setAuditHeadObserver } from './lib/api';
 import { completeSignIn, session, signIn, signOut, type Session } from './lib/auth';
 import { Ctx, type AnchorState, type AppCtx } from './lib/context';
@@ -90,7 +90,7 @@ export function App() {
       setPhase({ k: 'boot', msg: 'Loading your account…' });
       const me = await api.me();
       if (me.userId !== s.sub) {
-        setPhase({ k: 'error', title: 'Account mismatch', detail: 'The server described a different user than the one you signed in as.' });
+        setPhase({ k: 'error', title: 'Account mismatch', detail: 'The server returned a different user than the one signed in.' });
         return;
       }
       const db = await UserDb.open(me.userId);
@@ -151,7 +151,7 @@ export function App() {
       return <Splash title="Seyf" msg={phase.msg} busy />;
     case 'ended':
       return (
-        <Splash title={phase.reason === 'signed-out' ? 'Signed out' : 'Your session ended'} msg="Keys and any open documents were cleared from this page’s memory." icon={<IconLock />}>
+        <Splash title={phase.reason === 'signed-out' ? 'Signed out' : 'Your session ended'} msg="Keys and open files were cleared from memory." icon={<IconLock />}>
           {phase.reason !== 'signed-out' ? (
             <Button variant="primary" onClick={() => void signIn(location.pathname)}>
               Sign in again
@@ -271,23 +271,17 @@ function KeyMismatch({ detail, onRecover }: { detail: string; onRecover: () => v
       </div>
       <div className="card">
         <div className="card-body stack">
-          <Banner tone="danger" title="Your keys do not match — Seyf is locked on this device">
+          <Banner tone="danger" title="Your keys do not match. Seyf is locked on this device">
             {detail}
           </Banner>
-          <p>
-            Every time you sign in, this device compares the public key the server holds for you with the key it pinned when your keys were
-            created or restored here. They disagree, so sending and opening are blocked. A server that swaps your key could otherwise get
-            files encrypted to a key it controls.
-          </p>
-          <p className="muted small">
-            If an administrator reset your keys and you set up new ones on another device, restore them here with your <b>new</b> recovery
-            code. Restoring checks the backup against the server’s record and replaces this device’s pin. Otherwise, contact your security
-            team before doing anything else.
-          </p>
+          <p>The server holds a different public key for you than this device pinned. Sending and opening are blocked.</p>
+          <More label="What to do">
+            <p className="muted small">If your keys were reset and you set up new ones elsewhere, restore with the new recovery code. Otherwise, contact your security team.</p>
+          </More>
         </div>
         <div className="card-foot row">
           <Button variant="primary" onClick={onRecover}>
-            <IconKey /> Restore with recovery code
+            Restore with recovery code
           </Button>
           <span className="spacer" />
           <Button variant="ghost" onClick={() => void signOut()}>
