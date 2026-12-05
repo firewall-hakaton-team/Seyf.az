@@ -167,7 +167,7 @@ export function SentPage() {
                         <LabelChip label={t.label} />
                         {note ? <span>{formatBytes(note.size)}</span> : null}
                         <span>{formatDateTime(t.createdAt)}</span>
-                        <Countdown until={t.expiresAt} now={now} />
+                        {t.deleted ? null : <Countdown until={t.expiresAt} now={now} />}
                       </div>
                     </div>
                   </div>
