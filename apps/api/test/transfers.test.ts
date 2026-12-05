@@ -85,6 +85,10 @@ describe('transfers', () => {
       ['expiry in the past', () => buildTransfer(S, [rauf], { expiresAt: isoIn(-1000) })],
       ['expiry not ISO UTC', () => ({ ...buildTransfer(S, [rauf]), expiresAt: '2030-01-01 00:00:00' })],
       ['flagged on internal without override', () => buildTransfer(S, [rauf], { label: 'internal', verdict: 'flagged', verdictRules: ['AZ_FIN'] })],
+      ['not-scanned on public without override', () => buildTransfer(S, [rauf], { label: 'public', verdict: 'not-scanned' })],
+      ['not-scanned on internal without override', () => buildTransfer(S, [rauf], { label: 'internal', verdict: 'not-scanned' })],
+      ['not-scanned with false-positive', () => buildTransfer(S, [rauf], { label: 'internal', verdict: 'not-scanned', override: { reason: 'false-positive' } })],
+      ['not-scanned with rule ids', () => buildTransfer(S, [rauf], { label: 'confidential', verdict: 'not-scanned', verdictRules: ['AZ_FIN'] })],
       ['flagged without rule ids', () => buildTransfer(S, [rauf], { label: 'confidential', verdict: 'flagged', verdictRules: [] })],
       ['clean with rule ids', () => buildTransfer(S, [rauf], { verdict: 'clean', verdictRules: ['AZ_FIN'] })],
       ['override on a clean verdict', () => buildTransfer(S, [rauf], { verdict: 'clean', override: { reason: 'false-positive' } })],
@@ -182,7 +186,21 @@ describe('transfers', () => {
       const ev = await ctx.owner.query("SELECT detail, actor FROM audit_event WHERE action = 'POLICY_OVERRIDE' AND detail->>'transferId' = $1", [body.transferId]);
       expect(ev.rows).toHaveLength(1);
       expect(ev.rows[0].actor).toBe(leyla.id);
-      expect(ev.rows[0].detail).toEqual({ transferId: body.transferId, label: 'internal', reason: 'business-need-approved', rules: 'AZ_FIN,AZ_IBAN' });
+      expect(ev.rows[0].detail).toEqual({ transferId: body.transferId, label: 'internal', reason: 'business-need-approved', verdict: 'flagged', rules: 'AZ_FIN,AZ_IBAN' });
+    });
+
+    it('not-scanned below confidential with an override reason is accepted and audited as POLICY_OVERRIDE', async () => {
+      const body = buildTransfer(leyla, [rauf], { label: 'internal', verdict: 'not-scanned', override: { reason: 'recipient-authorised' } });
+      const r = await post(leyla, body);
+      expect(r.status).toBe(201);
+      const ev = await ctx.owner.query("SELECT detail FROM audit_event WHERE action = 'POLICY_OVERRIDE' AND detail->>'transferId' = $1", [body.transferId]);
+      expect(ev.rows).toHaveLength(1);
+      expect(ev.rows[0].detail).toEqual({ transferId: body.transferId, label: 'internal', reason: 'recipient-authorised', verdict: 'not-scanned', rules: '' });
+    });
+
+    it('not-scanned at confidential needs no override', async () => {
+      const r = await post(leyla, buildTransfer(leyla, [rauf], { label: 'confidential', verdict: 'not-scanned' }));
+      expect(r.status).toBe(201);
     });
 
     it('flagged at confidential needs no override', async () => {

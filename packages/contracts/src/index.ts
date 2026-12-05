@@ -48,13 +48,15 @@ export interface LabelRule {
   watermark: boolean;
   /** A 'flagged' policy verdict is allowed at this label without an override */
   acceptsFlagged: boolean;
+  /** A 'not-scanned' verdict (the check could not read the file) is allowed at this label without an override */
+  acceptsNotScanned: boolean;
 }
 
 export const LABEL_RULES: Record<Label, LabelRule> = {
-  public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false },
-  internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false },
-  confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true },
-  'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true },
+  public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false, acceptsNotScanned: false },
+  internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false, acceptsNotScanned: false },
+  confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true, acceptsNotScanned: true },
+  'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true, acceptsNotScanned: true },
 };
 
 /* ---------------- Policy verdict (computed in the browser, never trusted for security) ---------------- */
@@ -202,7 +204,7 @@ export interface CreateTransferRequest {
   maxOpens: number; // must equal manifest.max_opens and respect the label
   verdict: Verdict;
   verdictRules: PolicyRule[]; // rule ids only
-  override?: { reason: OverrideReason }; // required when verdict = 'flagged' and the label does not accept flagged
+  override?: { reason: OverrideReason }; // required when verdict = 'flagged' or 'not-scanned' and the label does not accept it; 'false-positive' only for 'flagged'
   recipients: { userId: string; sealedKey: string /* b64, 113 */ }[]; // ids must equal manifest.recipients ids, same order
 }
 export interface UploadTarget {

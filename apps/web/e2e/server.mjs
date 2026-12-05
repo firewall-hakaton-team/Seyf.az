@@ -28,7 +28,7 @@ const USERS = {
   '8b3e4d5c-6f70-4b81-8c92-bd4e5f607182': { email: 'kamran@seyf.local', displayName: 'Kamran Hüseynov', roles: [] },
 };
 const keys = new Map(); const transfers = new Map(); const objects = new Map(); const audit = []; const wm = new Map();
-const LABEL_RULES = { public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false }, internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false }, confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true }, 'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true } };
+const LABEL_RULES = { public: { maxExpiryHours: 720, maxOpensMax: 100, watermark: false, acceptsFlagged: false, acceptsNotScanned: false }, internal: { maxExpiryHours: 720, maxOpensMax: 20, watermark: false, acceptsFlagged: false, acceptsNotScanned: false }, confidential: { maxExpiryHours: 168, maxOpensMax: 5, watermark: true, acceptsFlagged: true, acceptsNotScanned: true }, 'strictly-confidential': { maxExpiryHours: 24, maxOpensMax: 1, watermark: true, acceptsFlagged: true, acceptsNotScanned: true } };
 export const log = [];
 let force401 = false; let oidcUser = '6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60'; const codes = new Map(); export const authHits = [];
 
@@ -63,6 +63,7 @@ async function api(req, res) {
     const b = await body(req); const man = JSON.parse(Buffer.from(b.manifest, 'base64').toString());
     if (man.transfer_id !== b.transferId || man.sender.id !== me || man.ct_len !== b.ctLen || man.label !== b.label) return send(400, { error: 'VALIDATION', message: 'manifest mismatch' });
     if (b.verdict === 'flagged' && !LABEL_RULES[b.label].acceptsFlagged && !b.override) return send(400, { error: 'VALIDATION', message: 'override required' });
+    if (b.verdict === 'not-scanned' && !LABEL_RULES[b.label].acceptsNotScanned && !b.override) return send(400, { error: 'VALIDATION', message: 'override required' });
     transfers.set(b.transferId, { ...b, owner: me, createdAt: man.created_at, completed: false, recipients: b.recipients.map((x) => ({ ...x, maxOpens: b.maxOpens, opensUsed: 0, lastOpenAt: null, revokedAt: null })) });
     append(me, 'TRANSFER_CREATED', { transferId: b.transferId, label: b.label, verdict: b.verdict });
     if (b.override) append(me, 'POLICY_OVERRIDE', { transferId: b.transferId, reason: b.override.reason });

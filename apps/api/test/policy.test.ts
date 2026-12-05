@@ -75,6 +75,25 @@ describe('policy (A8: never nil == nil)', () => {
       checkCreateTransfer({ ...base, label: 'internal', verdict: 'flagged', verdictRules: ['AZ_FIN'], override: { reason: 'false-positive' } }, now),
     ).toEqual({ overrideUsed: true });
     expect(() => checkCreateTransfer({ ...base, recipientIds: [A] }, now)).toThrow(PolicyDenied);
+
+    // Every label × verdict, with and without an override reason
+    const labels = ['public', 'internal', 'confidential', 'strictly-confidential'] as const;
+    const longEnough = new Date('2026-12-06T11:00:00Z'); // within every label's maximum
+    for (const label of labels) {
+      const high = label === 'confidential' || label === 'strictly-confidential';
+      const b = { ...base, label, expiresAt: longEnough, maxOpens: 1 };
+      expect(checkCreateTransfer({ ...b, verdict: 'clean' }, now)).toEqual({ overrideUsed: false });
+      expect(() => checkCreateTransfer({ ...b, verdict: 'clean', override: { reason: 'business-need-approved' } }, now)).toThrow(PolicyDenied);
+      for (const verdict of ['flagged', 'not-scanned'] as const) {
+        const v = { ...b, verdict, verdictRules: verdict === 'flagged' ? (['AZ_IBAN'] as const) : [] };
+        if (high) expect(checkCreateTransfer(v, now)).toEqual({ overrideUsed: false });
+        else expect(() => checkCreateTransfer(v, now)).toThrow(PolicyDenied);
+        expect(checkCreateTransfer({ ...v, override: { reason: 'business-need-approved' } }, now)).toEqual({ overrideUsed: true });
+        expect(checkCreateTransfer({ ...v, override: { reason: 'recipient-authorised' } }, now)).toEqual({ overrideUsed: true });
+      }
+      expect(checkCreateTransfer({ ...b, verdict: 'flagged', verdictRules: ['AZ_IBAN'], override: { reason: 'false-positive' } }, now)).toEqual({ overrideUsed: true });
+      expect(() => checkCreateTransfer({ ...b, verdict: 'not-scanned', override: { reason: 'false-positive' } }, now)).toThrow(PolicyDenied);
+    }
     expect(() => checkCreateTransfer({ ...base, recipientIds: [B, B] }, now)).toThrow(PolicyDenied);
   });
 
