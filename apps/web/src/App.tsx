@@ -28,6 +28,7 @@ import { OpenPage } from './pages/Open';
 import { RecoverPage } from './pages/Recover';
 import { GuardianRequestsPage } from './pages/GuardianRequests';
 import { SendPage } from './pages/Send';
+import { SignInPage } from './pages/SignIn';
 import { SentPage } from './pages/Sent';
 
 export interface Base {
@@ -43,6 +44,7 @@ type Phase =
   | { k: 'recover'; base: Base; why: 'no-local-keys' | 'mismatch' }
   | { k: 'mismatch'; base: Base; detail: string }
   | { k: 'ready'; base: Base; keys: IdentityKeys }
+  | { k: 'signin' }
   | { k: 'ended'; reason: EndReason };
 
 async function checkAnchor(remembered: AuditHeadMemo | undefined): Promise<AnchorState> {
@@ -92,8 +94,7 @@ function MemberApp() {
         const returnTo = await completeSignIn();
         history.replaceState(null, '', returnTo);
       } else if (!session()) {
-        setPhase({ k: 'boot', msg: 'Redirecting to sign-in…' });
-        await signIn(location.pathname);
+        setPhase({ k: 'signin' });
         return;
       }
       const s = session();
@@ -179,6 +180,8 @@ function MemberApp() {
   switch (phase.k) {
     case 'boot':
       return <Splash title="Seyf" msg={phase.msg} busy />;
+    case 'signin':
+      return <SignInPage />;
     case 'ended':
       return (
         <Splash title={phase.reason === 'signed-out' ? 'Signed out' : 'Your session ended'} msg="Keys and open files were cleared from memory." icon={<IconLock />}>

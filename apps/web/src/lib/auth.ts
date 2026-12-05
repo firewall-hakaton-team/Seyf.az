@@ -96,8 +96,20 @@ export function accessToken(): string | null {
   return current?.accessToken ?? null;
 }
 
-export async function signIn(returnTo: string): Promise<void> {
-  await mgr().signinRedirect({ state: { returnTo: safeReturnPath(returnTo) } });
+/** `loginHint` only pre-fills the email on the identity provider's own page; no password ever reaches this app. */
+export async function signIn(returnTo: string, loginHint?: string): Promise<void> {
+  if (__SEYF_HARNESS__) {
+    // Test harness: no identity provider. Mark the tab as signed in and reload; harnessBoot adopts the session.
+    try {
+      sessionStorage.setItem('seyf-harness-user', '{}');
+    } catch {
+      /* private mode */
+    }
+    location.assign(safeReturnPath(returnTo));
+    return;
+  }
+  const hint = loginHint?.trim();
+  await mgr().signinRedirect({ state: { returnTo: safeReturnPath(returnTo) }, ...(hint ? { login_hint: hint.slice(0, 254) } : {}) });
 }
 
 export async function completeSignIn(): Promise<string> {
