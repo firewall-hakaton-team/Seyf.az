@@ -23,6 +23,8 @@ import {
   type CreateTransferResponse,
   type DeleteManyRequest,
   type DownloadUrlResponse,
+  type GuestLanding,
+  type GuestOpenResponse,
   type InboxResponse,
   type MeResponse,
   type MoveManyRequest,
@@ -174,6 +176,7 @@ export const api = {
   downloadUrl: (id: string) => call<DownloadUrlResponse>('POST', `/transfers/${enc(id)}/download-url`),
   deleteTransfer: (id: string) => call<void>('DELETE', `/transfers/${enc(id)}`),
   revoke: (id: string, userId: string) => call<void>('DELETE', `/transfers/${enc(id)}/recipients/${enc(userId)}`),
+  revokeGuest: (id: string, linkId: string) => call<void>('DELETE', `/transfers/${enc(id)}/guests/${enc(linkId)}`),
   reportEvent: (id: string, b: ClientEventRequest) => call<void>('POST', `/transfers/${enc(id)}/events`, b),
 
   auditList: (beforeSeq?: number, limit = 50) =>
@@ -212,6 +215,43 @@ export const api = {
     const res = await request('GET', `/storage/${enc(id)}?chunk=${chunk}`, { accept: 'application/octet-stream', signal });
     return new Uint8Array(await res.arrayBuffer());
   },
+};
+
+/* ---------------- guest links (no account, no token; crypto-spec section 10) ---------------- */
+
+async function publicCall<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_PREFIX}${path}`, {
+      method,
+      headers: body === undefined ? { Accept: 'application/json' } : { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+    });
+  } catch {
+    throw new ApiError(0, 'NETWORK', 'The server could not be reached.');
+  }
+  if (!res.ok) {
+    let code: ApiErrorCode = 'INTERNAL';
+    let message: string | undefined;
+    try {
+      const j = (await res.json()) as Partial<ApiErrorBody>;
+      if (typeof j.error === 'string') code = j.error;
+      if (typeof j.message === 'string') message = j.message;
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(res.status, code, message);
+  }
+  return (await res.json()) as T;
+}
+
+export const guestApi = {
+  landing: (linkId: string) => publicCall<GuestLanding>('GET', `/guest/${enc(linkId)}`),
+  open: (linkId: string, proof: string) => publicCall<GuestOpenResponse>('POST', `/guest/${enc(linkId)}/open`, { proof }),
 };
 
 export interface StorageListQuery {

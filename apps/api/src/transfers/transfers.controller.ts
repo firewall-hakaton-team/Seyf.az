@@ -98,6 +98,16 @@ export class TransfersController {
     await this.transfers.revoke(p, id, userId);
   }
 
+  @Delete(':id/guests/:linkId')
+  @HttpCode(204)
+  async revokeGuest(
+    @CurrentPrincipal() p: Principal,
+    @Param('id', UuidV4Pipe) id: string,
+    @Param('linkId', UuidV4Pipe) linkId: string,
+  ): Promise<void> {
+    await this.transfers.revokeGuest(p, id, linkId);
+  }
+
   @Post(':id/events')
   @HttpCode(204)
   @Throttle({ default: { limit: 30, ttl: 60_000 } })

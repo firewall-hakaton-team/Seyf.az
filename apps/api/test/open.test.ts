@@ -234,7 +234,7 @@ describe('open, download-url and one-time semantics', () => {
       }
       const r = await request(ctx.http).get(`/api/watermark/${code.toLowerCase()}`).set(auth(audit));
       expect(r.status).toBe(200);
-      expect(r.body).toEqual({ code, transferId, recipientId: rauf.id, recipientEmail: rauf.email, issuedAt: expect.stringMatching(/Z$/) });
+      expect(r.body).toEqual({ code, transferId, recipientId: rauf.id, recipientEmail: rauf.email, guest: false, issuedAt: expect.stringMatching(/Z$/) });
       const miss = await request(ctx.http).get('/api/watermark/0000000000000000').set(auth(audit));
       expect(miss.status).toBe(404);
       const bad = await request(ctx.http).get('/api/watermark/not-a-code!').set(auth(audit));

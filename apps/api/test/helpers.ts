@@ -260,6 +260,7 @@ const TABLES = [
   'drive_file',
   'drive_chunk',
   'drive_token',
+  'guest_link',
 ] as const;
 
 /** A digest of every row of every table: equal digests mean the database did not change. */

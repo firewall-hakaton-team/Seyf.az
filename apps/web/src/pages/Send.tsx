@@ -54,11 +54,22 @@ const STAGES: { id: Stage; title: string; sub: string }[] = [
   { id: 'complete', title: 'Confirm upload', sub: 'Server checks the stored size against the signed length' },
 ];
 
+interface SentGuest {
+  email: string;
+  link: string;
+  code: string;
+}
+
 interface Sent {
   transferId: string;
   name: string;
   recipients: CheckedContact[];
+  /** shown once: the link secret and the code exist nowhere else (crypto-spec section 10) */
+  guests: SentGuest[];
 }
+
+// Same shape the API accepts for a guest e-mail (transfers.dto.ts).
+const GUEST_EMAIL = /^[^\s\u0000-\u001f\u007f@<>"',;]{1,64}@[^\s\u0000-\u001f\u007f@<>"',;]{1,255}$/;
 
 function defaults(label: Label): { expiry: number; opens: number } {
   const r = LABEL_RULES[label];
@@ -89,6 +100,9 @@ export function SendPage() {
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [recipients, setRecipients] = useState<CheckedContact[]>([]);
+  const [guests, setGuests] = useState<string[]>([]);
+  const [guestInput, setGuestInput] = useState('');
+  const [guestError, setGuestError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState<VerifyTarget | null>(null);
   const markVerified = (userId: string) =>
     setRecipients((l) => l.map((x) => (x.userId === userId && x.trust !== 'changed' ? { ...x, trust: 'verified' } : x)));
@@ -205,6 +219,17 @@ export function SendPage() {
     }
   };
 
+  const addGuest = () => {
+    setGuestError(null);
+    const email = guestInput.trim();
+    if (!GUEST_EMAIL.test(email) || email.length > 320) return setGuestError('Enter one valid e-mail address.');
+    if (guests.length >= SIZES.MAX_GUESTS) return setGuestError(`At most ${SIZES.MAX_GUESTS} guests per transfer.`);
+    if (guests.some((g) => g.toLowerCase() === email.toLowerCase())) return setGuestError('This guest is already added.');
+    if (email.toLowerCase() === me.email.toLowerCase()) return setGuestError('You cannot add yourself as a guest.');
+    setGuests((l) => [...l, email]);
+    setGuestInput('');
+  };
+
   const openReview = (c: CheckedContact) => {
     setCompared(false);
     setUnderstood(false);
@@ -240,7 +265,8 @@ export function SendPage() {
   // PDF, DOCX and XLSX open in the watermarking viewer; any other file is downloaded by the recipient as it is.
   const viewerKind = file ? declaredKind(file.type, file.name) : null;
   const watermarkMissing = rule.watermark && !!file && !viewerKind;
-  const canSend = !!file && recipients.length > 0 && !blocked && scanSettled && (!needsOverride || override !== null) && stage === null;
+  const guestsRefused = guests.length > 0 && !rule.allowsGuests;
+  const canSend = !!file && recipients.length + guests.length > 0 && !guestsRefused && !blocked && scanSettled && (!needsOverride || override !== null) && stage === null;
 
   /* ---------- send ---------- */
   const send = async () => {
@@ -265,9 +291,11 @@ export function SendPage() {
         expiresAt,
         maxOpens: opens,
         label,
-        recipients: recipients.map((r) => ({ userId: r.userId, edPk: r.edPk, xPk: r.xPk })),
+        // A guest-only transfer names the sender as its only member recipient (crypto-spec section 10).
+        recipients: (recipients.length ? recipients : [keys]).map((r) => ({ userId: r.userId, edPk: r.edPk, xPk: r.xPk })),
         file: b,
         meta: { name: file.name, type: file.type, size: b.length },
+        guests: guests.map(() => ({ linkId: randomUuidV4() })),
       });
 
       current = 'register';
@@ -286,6 +314,19 @@ export function SendPage() {
         recipients: out.sealedKeys.map((s) => ({ userId: s.userId, sealedKey: toB64(s.sealedKey) })),
       };
       if (needsOverride && override) body.override = { reason: override };
+      if (out.guestLinks.length) {
+        body.guests = out.guestLinks.map((g, i) => ({
+          linkId: g.linkId,
+          email: guests[i] as string,
+          wrappedKey: toB64(g.wrappedKey),
+          verifier: toB64(g.verifier),
+        }));
+      }
+      const guestSecrets: SentGuest[] = out.guestLinks.map((g, i) => ({
+        email: guests[i] as string,
+        link: `${ENV.APP_ORIGIN}/g/${g.linkId}#${g.secret}`,
+        code: g.code,
+      }));
       const created = await api.createTransfer(body);
 
       current = 'upload';
@@ -300,7 +341,7 @@ export function SendPage() {
       await db.putSent({ transferId, name: safeName, size: b.length });
       bytes.current?.fill(0);
       bytes.current = null;
-      setSent({ transferId, name: safeName, recipients });
+      setSent({ transferId, name: safeName, recipients, guests: guestSecrets });
       setStage(null);
     } catch (e) {
       const where = STAGES.find((s) => s.id === current)?.title ?? current;
@@ -314,6 +355,8 @@ export function SendPage() {
     setSent(null);
     setFile(null);
     setRecipients([]);
+    setGuests([]);
+    setGuestInput('');
     setScan({ s: 'idle' });
     setOverride(null);
     chooseLabel('internal');
@@ -465,6 +508,57 @@ export function SendPage() {
           </section>
 
           <section className="form-sec">
+            <div className="form-sec-label">Guests</div>
+            <div className="stack">
+              <p className="muted small">People without a Seyf account. Each gets a link and a separate code that you pass on yourself.</p>
+              {rule.allowsGuests ? (
+                <form
+                  className="row"
+                  noValidate
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    addGuest();
+                  }}
+                >
+                  <input
+                    className="input spacer"
+                    type="email"
+                    placeholder="guest@example.com"
+                    value={guestInput}
+                    onChange={(e) => setGuestInput(e.target.value)}
+                    autoComplete="off"
+                    aria-label="Guest e-mail"
+                  />
+                  <Button type="submit" disabled={!guestInput.trim()}>
+                    Add guest
+                  </Button>
+                </form>
+              ) : (
+                <Banner tone={guests.length ? 'danger' : 'info'} title={`${LABEL_INFO[label].title} does not allow guest links`}>
+                  {guests.length ? 'Remove the guests or choose a lower label.' : null}
+                </Banner>
+              )}
+              {guestError ? <Banner tone="danger" title={guestError} /> : null}
+              {guests.map((g) => (
+                <div className="recipient-card" key={g.toLowerCase()}>
+                  <div className="row">
+                    <span className="avatar" aria-hidden="true">
+                      {initials(g)}
+                    </span>
+                    <div className="spacer ellipsis">
+                      <div className="strong ellipsis">{g}</div>
+                      <div className="muted small">Guest link · no account</div>
+                    </div>
+                    <button type="button" className="icon-btn" aria-label={`Remove ${g}`} onClick={() => setGuests((l) => l.filter((x) => x !== g))}>
+                      <IconX />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="form-sec">
             <div className="form-sec-label">Classification</div>
             <div className="stack">
             <div className="choices" role="radiogroup" aria-label="Sensitivity label">
@@ -563,7 +657,16 @@ export function SendPage() {
               <dt>File</dt>
               <dd>{file ? sanitizeFileName(file.name) : <span className="muted">not chosen</span>}</dd>
               <dt>Recipients</dt>
-              <dd>{recipients.length || <span className="muted">none yet</span>}</dd>
+              <dd>
+                {recipients.length + guests.length ? (
+                  <>
+                    {recipients.length}
+                    {guests.length ? ` + ${guests.length} guest${guests.length > 1 ? 's' : ''}` : ''}
+                  </>
+                ) : (
+                  <span className="muted">none yet</span>
+                )}
+              </dd>
               <dt>Expires</dt>
               <dd>after {formatHours(expiry)}</dd>
               <dt>Opens</dt>
@@ -617,7 +720,7 @@ export function SendPage() {
             <Button variant="primary" size="lg" block disabled={!canSend} busy={stage !== null} onClick={() => void send()}>
               Encrypt and send
             </Button>
-            {!canSend && stage === null ? <p className="muted tiny">{whyDisabled(!!file, recipients.length, blocked, scan, needsOverride && !override)}</p> : null}
+            {!canSend && stage === null ? <p className="muted tiny">{whyDisabled(!!file, recipients.length + guests.length, blocked, scan, needsOverride && !override, guestsRefused)}</p> : null}
           </div>
           <div className="card-foot small">
             <More label="What the server sees">
@@ -680,9 +783,10 @@ export function SendPage() {
   );
 }
 
-function whyDisabled(hasFile: boolean, n: number, blocked: boolean, scan: Scan, needReason: boolean): string {
+function whyDisabled(hasFile: boolean, n: number, blocked: boolean, scan: Scan, needReason: boolean, guestsRefused: boolean): string {
   if (!hasFile) return 'Choose a file.';
-  if (n === 0) return 'Add at least one recipient.';
+  if (n === 0) return 'Add at least one recipient or guest.';
+  if (guestsRefused) return 'This label does not allow guest links.';
   if (blocked) return 'Review the changed key.';
   if (scan.s !== 'done') return 'Checking the file…';
   if (needReason) return 'Choose a reason or raise the label.';
@@ -767,6 +871,8 @@ function PolicyResult({ scan, fileName }: { scan: Scan; fileName: string | null 
 
 function SentCard({ sent, onAnother }: { sent: Sent; onAnother: () => void }) {
   const link = `${ENV.APP_ORIGIN}/t/${sent.transferId}`;
+  const { keys } = useApp();
+  const members = sent.recipients.filter((r) => r.userId !== keys.userId);
   return (
     <>
       <PageHead title="Transfer sent" />
@@ -774,22 +880,65 @@ function SentCard({ sent, onAnother }: { sent: Sent; onAnother: () => void }) {
         <div className="card-body stack-lg">
           <div className="stack">
               <h2>
-                Encrypted for {sent.recipients.length} recipient{sent.recipients.length > 1 ? 's' : ''}
+                Encrypted for {members.length ? `${members.length} recipient${members.length > 1 ? 's' : ''}` : ''}
+                {members.length && sent.guests.length ? ' and ' : ''}
+                {sent.guests.length ? `${sent.guests.length} guest${sent.guests.length > 1 ? 's' : ''}` : ''}
               </h2>
-              <p className="muted">
-                <span className="strong">{sent.name}</span> is in their inbox. The link alone opens nothing.
-              </p>
-              <div className="link-box">
-                <span>{link}</span>
-                <CopyButton text={link} label="Copy link" />
-              </div>
+              {members.length ? (
+                <>
+                  <p className="muted">
+                    <span className="strong">{sent.name}</span> is in their inbox. The link alone opens nothing.
+                  </p>
+                  <div className="link-box">
+                    <span>{link}</span>
+                    <CopyButton text={link} label="Copy link" />
+                  </div>
+                </>
+              ) : null}
               <div className="muted small">
                 ID <code>{sent.transferId}</code>
               </div>
           </div>
+          {sent.guests.length ? (
+            <div className="stack">
+              <Banner tone="warn" title="Shown only once">
+                Send each guest the link by e-mail and the code another way, for example by phone. Seyf keeps neither. Anyone with both can open the file.
+              </Banner>
+              {sent.guests.map((g) => (
+                <div className="panel guest-secret" key={g.email}>
+                  <div className="strong small">{g.email}</div>
+                  <div className="link-box">
+                    <span>{g.link}</span>
+                    <CopyButton text={g.link} label="Copy link" />
+                  </div>
+                  <div className="row wrap">
+                    <span className="muted small">Code</span>
+                    <span className="guest-code" aria-label={`Access code for ${g.email}`}>
+                      {g.code}
+                    </span>
+                    <CopyButton text={g.code} label="Copy code" />
+                    <span className="spacer" />
+                    <a
+                      className="btn btn-sm btn-secondary"
+                      href={`mailto:${encodeURIComponent(g.email)}?subject=${encodeURIComponent(`${sent.name} (Seyf)`)}&body=${encodeURIComponent(
+                        `I sent you an encrypted file with Seyf.
+
+Open: ${g.link}
+
+I will give you the access code separately.`,
+                      )}`}
+                    >
+                      E-mail the link
+                    </a>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {members.length ? (
           <div>
             <div className="strong small">Recipients</div>
-            {sent.recipients.map((r) => (
+            {members.map((r) => (
               <div className="recip" key={r.userId}>
                 <div className="ellipsis">
                   <span className="strong">{r.displayName || r.email}</span> <span className="muted">· {r.email}</span>
@@ -802,6 +951,7 @@ function SentCard({ sent, onAnother }: { sent: Sent; onAnother: () => void }) {
               </div>
             ))}
           </div>
+          ) : null}
         </div>
         <div className="card-foot row">
           <Button variant="ghost" onClick={() => navigate('/sent')}>

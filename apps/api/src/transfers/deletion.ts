@@ -27,6 +27,7 @@ export async function markTransferDeleted(
   const n = await c.query('UPDATE recipient SET sealed_key = NULL WHERE transfer_id = $1 AND sealed_key IS NOT NULL', [
     input.transferId,
   ]);
+  await c.query('UPDATE guest_link SET wrapped_key = NULL WHERE transfer_id = $1 AND wrapped_key IS NOT NULL', [input.transferId]);
   await audit.append(c, {
     actor: input.actor,
     action: 'TRANSFER_DELETED',
