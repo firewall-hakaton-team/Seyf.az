@@ -179,6 +179,25 @@ try {
   const got = fs.readFileSync(await dl.path());
   ok('open: nine checks pass, download equals the original bytes', got.equals(txt), `${dl.suggestedFilename()} ${got.length} B`);
 
+  /* 5a. Server's eye (#21): server side next to what only this browser knows; nothing decrypted goes back */
+  {
+    const after = [];
+    const onReq = (r) => after.push(r.url() + ' ' + (r.postData() ?? ''));
+    R.page.on('request', onReq);
+    await R.page.locator('summary', { hasText: "Server's eye" }).click();
+    const eye = R.page.locator('.server-eye');
+    await eye.waitFor();
+    await R.page.waitForTimeout(500);
+    await shot(R.page, 'rauf-03b-server-eye');
+    const serverSide = await eye.locator('.eye-server').innerText();
+    const localSide = await eye.locator('.eye-local').innerText();
+    ok("server's eye: ciphertext and sealed key on the server side, name and content only on the local side",
+      /Your sealed file key/.test(serverSide) && /\(113 bytes\)/.test(serverSide) && !serverSide.includes('müştəri.txt') && !serverSide.includes('5ZK8L2M')
+        && localSide.includes('müştəri.txt') && localSide.includes('5ZK8L2M'));
+    ok("server's eye: opening the panel sends nothing decrypted", !after.some((x) => x.includes('5ZK8L2M') || x.includes('Müştəri') || x.includes(encodeURIComponent('müştəri'))), `${after.length} requests`);
+    R.page.off('request', onReq);
+  }
+
   /* 6. Rauf opens the PDF → rendered with watermark in the opaque-origin frame */
   await R.page.goto(`${APP}/t/${s2.id}`);
   await R.page.getByRole('button', { name: 'Open securely' }).click();
@@ -317,6 +336,11 @@ try {
   await L.page.goto(APP + '/sent');
   await L.page.getByRole('heading', { name: 'Sent', exact: true }).waitFor();
   await shot(L.page, 'leyla-07-sent');
+  await L.page.locator('summary', { hasText: "Server's eye" }).first().click();
+  await L.page.locator('.server-eye').first().waitFor();
+  ok("server's eye on Sent: recipient ids and counters on the server side; the file name only on the local side",
+    /Recipients/.test(await L.page.locator('.server-eye .eye-server').first().innerText()) && /File name/.test(await L.page.locator('.server-eye .eye-local').first().innerText()));
+  await shot(L.page, 'leyla-07b-sent-server-eye');
   await L.page.getByRole('button', { name: 'Revoke' }).first().click();
   await L.page.getByText(/will not be able to open/).waitFor();
   await shot(L.page, 'leyla-08-revoke-dialog');

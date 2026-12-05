@@ -110,6 +110,9 @@ function describe(e: AuditEvent, who: (id: unknown) => string): { text: ReactNod
       return { text: <>Guardian refused recovery request <code>{shortId(str(d.requestId))}</code></>, tone: 'warn' };
     case 'RECOVERY_RELEASED':
       return { text: <>Guardian shares released for request <code>{shortId(str(d.requestId))}</code></>, tone: 'warn' };
+    default:
+      // A server newer than this page may log actions it does not know yet: show the raw name, never crash.
+      return { text: <code>{String((e as { action: unknown }).action)}</code> };
   }
 }
 
