@@ -65,6 +65,7 @@ export function testConfig(): AppConfig {
     userQuotaBytes: 2 * 1024 * 1024 * 1024,
     smtp: null,
     anchor: { bucket: 'seyf-anchors', intervalMs: 0, mailTo: 'compliance@seyf.test' },
+    sandboxUrl: null,
   };
 }
 

@@ -661,6 +661,30 @@ export interface ArmCanaryRequest {
   tokenHash: string;
 }
 
+/* ---------------- Sandbox detonation (#67) ---------------- */
+
+/** POST /api/transfers/:id/sandbox needs this header with the value 'detonate': the recipient's explicit consent. */
+export const SANDBOX_CONSENT_HEADER = 'x-seyf-consent';
+export const SANDBOX_CONSENT_VALUE = 'detonate';
+export const SANDBOX_MAX_BYTES = 50 * 1024 * 1024;
+export const SANDBOX_VERDICTS = ['clean', 'suspicious', 'malicious'] as const;
+export type SandboxVerdict = (typeof SANDBOX_VERDICTS)[number];
+
+/** POST /api/transfers/:id/sandbox — raw decrypted bytes (application/octet-stream, ≤ 50 MiB), optional X-Filename.
+ *  Only a named recipient who has opened the transfer (OPEN_GRANTED). */
+export interface SandboxSubmitResponse {
+  submissionId: string;
+}
+
+/** GET /api/transfers/:id/sandbox/:submissionId — the submitter only. */
+export interface SandboxResultResponse {
+  status: 'pending' | 'done';
+  verdict?: SandboxVerdict;
+  findings?: string[];
+  /** hex SHA-256 of the bytes that were submitted */
+  sha256: string;
+}
+
 /* ---------------- Audit ---------------- */
 
 export const AUDIT_ACTIONS = [
