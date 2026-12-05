@@ -19,7 +19,9 @@ internal sealed class TrayApp : ApplicationContext
     private DateTime _lastBalloon;
     private bool _busy;
 
-    public TrayApp(AppConfig cfg)
+    private readonly RegisteredWaitHandle _exitWait;
+
+    public TrayApp(AppConfig cfg, EventWaitHandle exitEvent, bool mountOnStart)
     {
         _ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         _s = new Session(cfg, ReportFromFs);
@@ -49,8 +51,14 @@ internal sealed class TrayApp : ApplicationContext
         _idle.Start();
         SystemEvents.SessionSwitch += OnSessionSwitch;
         Refresh();
+        _exitWait = ThreadPool.RegisterWaitForSingleObject(exitEvent, (_, _) => _ui.Post(_ => Exit(), null), null, Timeout.Infinite, executeOnlyOnce: true);
         // Resume a previous session silently (stored refresh token); never opens the browser on its own.
-        Do(() => _s.SignInAsync(interactive: false, CancellationToken.None));
+        // --mount also unlocks from this PC's stored keys, so scripts can start the drive without clicks.
+        Do(async () =>
+        {
+            await _s.SignInAsync(interactive: false, CancellationToken.None);
+            if (mountOnStart && _s.State == SessionState.Locked) await _s.UnlockAndMountAsync(CancellationToken.None);
+        });
     }
 
     private async Task SignInAsync()
@@ -197,6 +205,7 @@ internal sealed class TrayApp : ApplicationContext
 
     private void Exit()
     {
+        _exitWait.Unregister(null);
         _idle.Stop();
         SystemEvents.SessionSwitch -= OnSessionSwitch;
         _s.Dispose();
