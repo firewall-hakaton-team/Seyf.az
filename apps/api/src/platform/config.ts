@@ -20,6 +20,18 @@ export interface AppConfig {
   sweepIntervalMs: number;
   /** Ciphertext bytes one user may hold in live (not deleted) transfers; reserved at create time. */
   userQuotaBytes: number;
+  /** Content-free notification mail; null when SMTP_URL is unset (notifications off). */
+  smtp: { url: string; from: string } | null;
+}
+
+export const DEFAULT_MAIL_FROM = 'Seyf <no-reply@seyf.localhost>';
+
+function smtpConfig(env: NodeJS.ProcessEnv): AppConfig['smtp'] {
+  if (!env.SMTP_URL?.trim()) return null;
+  const smtpUrl = url(env, 'SMTP_URL', ['smtp:', 'smtps:']);
+  const from = env.MAIL_FROM?.trim() || DEFAULT_MAIL_FROM;
+  if (/[\u0000-\u001f\u007f]/.test(from) || from.length > 200) throw new ConfigError('MAIL_FROM must be one line of at most 200 characters');
+  return { url: smtpUrl, from };
 }
 
 export const DEFAULT_USER_QUOTA_BYTES = 2 * 1024 * 1024 * 1024;
@@ -103,5 +115,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
     watermarkKey: decodeWatermarkKey(req(env, 'WATERMARK_KEY')),
     sweepIntervalMs: 60_000,
     userQuotaBytes: positiveInt(env, 'USER_QUOTA_BYTES', DEFAULT_USER_QUOTA_BYTES),
+    smtp: smtpConfig(env),
   };
 }

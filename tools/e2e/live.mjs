@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { ORIGINS, request } from '../lib/common.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const APP = 'https://seyf.localhost';
@@ -133,6 +134,26 @@ try {
   await shot(L.page, 'leyla-sent');
   ok('leyla: encrypt → create → presigned PUT → complete', /^[0-9a-f-]{36}$/.test(transferId), transferId);
 
+  /* 2b. Rauf gets a content-free notification mail (demo mail catcher) */
+  if (env.MAIL_UI_PASSWORD) {
+    const authz = 'Basic ' + Buffer.from(`demo:${env.MAIL_UI_PASSWORD}`).toString('base64');
+    const mailApi = async (p) => {
+      const res = await request(`${ORIGINS.mail}${p}`, { headers: { authorization: authz } });
+      return { json: async () => JSON.parse(res.body.toString()), text: async () => res.body.toString() };
+    };
+    let mail;
+    for (let i = 0; i < 20 && !mail; i++) {
+      const list = await (await mailApi('/api/v1/search?query=' + encodeURIComponent(`to:rauf@seyf.local`))).json();
+      for (const m of list.messages ?? []) {
+        const text = (await (await mailApi(`/api/v1/message/${m.ID}`)).json()).Text ?? '';
+        if (text.includes(`/t/${transferId}`)) mail = { subject: m.Subject, raw: await (await mailApi(`/api/v1/message/${m.ID}/raw`)).text() };
+      }
+      if (!mail) await L.page.waitForTimeout(500);
+    }
+    ok('rauf: notification mail names the sender and links the transfer', !!mail && /^New file from .+ in Seyf$/.test(mail.subject), mail?.subject ?? 'no mail');
+    ok('notification mail holds no file name or content (canary absent)', !!mail && !mail.raw.includes(CANARY) && !/loan-|\.pdf|IBAN|FIN:/i.test(mail.raw));
+  }
+
   /* 3. A third user cannot see it */
   const K = await loginAndEnrol(browser, 'kamran');
   const kRes = await K.page.evaluate(async (id) => (await fetch(`/api/transfers/${id}`)).status, transferId);
@@ -179,12 +200,12 @@ try {
   await browser.close();
 }
 
-/* 7. Blindness: the canary must not appear in the store, the database dump or any log */
+/* 7. Blindness: the canary must not appear in the store, the database dump, any log or any mail */
 try {
   execFileSync('node', [path.join(ROOT, 'tools/blindness/run.mjs'), CANARY], { stdio: 'inherit' });
-  ok(`blindness test: canary ${CANARY} absent from store, pg_dump and all logs`, true);
+  ok(`blindness test: canary ${CANARY} absent from store, pg_dump, all logs and all mail`, true);
 } catch {
-  ok(`blindness test: canary ${CANARY} absent from store, pg_dump and all logs`, false);
+  ok(`blindness test: canary ${CANARY} absent from store, pg_dump, all logs and all mail`, false);
 }
 
 const failed = results.filter((r) => !r.pass).length;

@@ -10,6 +10,7 @@ These names are fixed so the four tracks fit together without talking. Change on
 | `https://s3.seyf.localhost` | object store | `store:9000` (RustFS) |
 | `https://auth.seyf.localhost` | Keycloak, only `/realms/seyf/*` and `/resources/*` | `keycloak:8080` |
 | `https://view.seyf.localhost` | viewer frame from `/srv/viewer` | `apps/viewer/dist` |
+| `https://mail.seyf.localhost` | demo mail catcher UI (Mailpit, basic auth `demo` / `MAIL_UI_PASSWORD`) | `mail:8025` |
 
 Caddy publishes `127.0.0.1:443` and `127.0.0.1:80` only. Every other service is on the Compose network `internal` (`internal: true`); Caddy is on `internal` and `edge`.
 
@@ -38,6 +39,8 @@ Caddy publishes `127.0.0.1:443` and `127.0.0.1:80` only. Every other service is 
 | `APP_ORIGIN` | `https://seyf.localhost` | bucket CORS |
 | `WATERMARK_KEY` | 32+ random bytes, base64 | HMAC key for watermark codes |
 | `NODE_ENV` | `production` | |
+| `SMTP_URL` | `smtp://mail:1025` | optional; unset turns notification mail off. `smtp:` or `smtps:`, credentials in the URL |
+| `MAIL_FROM` | `Seyf <no-reply@seyf.localhost>` | optional; one line, at most 200 characters |
 
 ## Postgres
 

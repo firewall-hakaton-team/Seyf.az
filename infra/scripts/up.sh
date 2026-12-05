@@ -5,6 +5,9 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 if [[ ! -f "$ROOT/.env" ]]; then
   "$ROOT/infra/scripts/gen-env.sh"
+else
+  # An older .env may lack variables added since; append only those, never touch existing values.
+  "$ROOT/infra/scripts/gen-env.sh" --add-missing
 fi
 
 for port in 443 80; do
@@ -26,6 +29,7 @@ Seyf is up.
   Auth     https://auth.seyf.localhost/realms/seyf/account
   Store    https://s3.seyf.localhost   (presigned URLs only)
   Viewer   https://view.seyf.localhost (framed by the app only)
+  Mail     https://mail.seyf.localhost (demo mail catcher; user demo, password MAIL_UI_PASSWORD in .env)
 
 Demo users: leyla, rauf, kamran, audit, admin (@seyf.local), password = DEMO_USER_PASSWORD in .env
 Trust the local CA once:  infra/scripts/trust-local-ca.sh   (prints the sudo command)

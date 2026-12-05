@@ -138,7 +138,7 @@ await guard('route walk', async () => {
 });
 
 /* ------------------------------------------------------------ headers */
-r.section('Response headers on the four origins');
+r.section('Response headers on the four origins and the demo mail UI');
 const TARGETS = [
   ['app /', `${ORIGINS.app}/`],
   ['app /api/healthz', `${ORIGINS.app}/api/healthz`],
@@ -146,6 +146,7 @@ const TARGETS = [
   ['auth discovery', `${ORIGINS.auth}/realms/seyf/.well-known/openid-configuration`],
   ['auth 404', `${ORIGINS.auth}/admin/`],
   ['viewer /', `${ORIGINS.view}/`],
+  ['mail / (no credentials)', `${ORIGINS.mail}/`],
 ];
 for (const [name, url] of TARGETS) {
   await guard(name, async () => {
@@ -176,6 +177,9 @@ for (const [name, url] of TARGETS) {
     if (name === 'store /') {
       r.check(h['content-type'] === 'application/octet-stream' && h['content-disposition'] === 'attachment'
         && /^sandbox/.test(csp), 'store: forced octet-stream, attachment, CSP sandbox', `${h['content-type']} | ${h['content-disposition']} | ${csp}`);
+    }
+    if (name === 'mail / (no credentials)') {
+      r.check(res.status === 401, 'mail catcher UI asks for credentials', `HTTP ${res.status}`);
     }
     if (name === 'auth discovery') {
       const issuer = res.status === 200 ? JSON.parse(res.body.toString()).issuer : `HTTP ${res.status}`;
