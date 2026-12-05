@@ -103,11 +103,11 @@ export function RecoverPage({ base, why, onDone }: { base: Base; why: 'no-local-
         }}
       >
         <div className="card-body stack">
-          <h2>{why === 'mismatch' ? 'Replace this device’s keys' : 'This device has no keys yet'}</h2>
+          <h2>{why === 'mismatch' ? 'Replace this device’s keys' : 'Your keys are not in this browser'}</h2>
           <p className="muted">
             {why === 'mismatch'
               ? 'Enter the recovery code for your current keys.'
-              : 'Enter the recovery code you saved at setup. It never leaves this page.'}
+              : 'Keys stay in the browser that created them. A private window or cleared site data loses them. Enter your recovery code to bring them back.'}
           </p>
           <label className="field">
             <span className="field-label">Recovery code</span>

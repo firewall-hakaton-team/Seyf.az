@@ -89,7 +89,7 @@ async function loginAndEnrol(browser, user) {
   // Wait until the app has decided: first-time onboarding, or the inbox of an enrolled device.
   const create = u.page.getByRole('button', { name: 'Create keys' });
   const inbox = u.page.getByRole('heading', { name: 'Inbox' });
-  const restore = u.page.getByText('This device has no keys yet');
+  const restore = u.page.getByText('Your keys are not in this browser');
   await create.or(inbox).or(restore).first().waitFor({ timeout: 30000 });
   if (await create.isVisible()) await onboard(u.page, user);
   else if (await restore.isVisible()) {
