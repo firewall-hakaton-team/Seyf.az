@@ -6,7 +6,7 @@ export interface AppConfig {
   port: number;
   nodeEnv: string;
   databaseUrl: string;
-  oidc: { issuer: string; jwksUrl: string; audience: string; azp: string };
+  oidc: { issuer: string; jwksUrl: string; audience: string; azp: string[] };
   s3: {
     internalEndpoint: string;
     publicEndpoint: string;
@@ -66,6 +66,13 @@ function req(env: NodeJS.ProcessEnv, name: string): string {
   return v.trim();
 }
 
+/** Comma-separated OIDC client ids (e.g. "seyf-web,seyf-windows"). */
+function clientIds(env: NodeJS.ProcessEnv, name: string): string[] {
+  const ids = req(env, name).split(',').map((s) => s.trim());
+  if (ids.some((id) => !/^[A-Za-z0-9._-]{1,64}$/.test(id))) throw new ConfigError(`${name} must be a comma-separated list of client ids`);
+  return [...new Set(ids)];
+}
+
 function url(env: NodeJS.ProcessEnv, name: string, protocols: string[]): string {
   const v = req(env, name);
   let u: URL;
@@ -106,7 +113,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): AppConfig {
       issuer: req(env, 'OIDC_ISSUER'),
       jwksUrl: url(env, 'OIDC_JWKS_URL', ['http:', 'https:']),
       audience: req(env, 'OIDC_AUDIENCE'),
-      azp: req(env, 'OIDC_AZP'),
+      azp: clientIds(env, 'OIDC_AZP'),
     },
     s3: {
       internalEndpoint: url(env, 'S3_INTERNAL_ENDPOINT', ['http:', 'https:']),

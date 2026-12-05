@@ -24,7 +24,7 @@ x-api-env: &api-env
   OIDC_ISSUER: https://auth.${SEYF_DOMAIN:-seyf.localhost}/realms/seyf
   OIDC_JWKS_URL: http://keycloak:8080/realms/seyf/protocol/openid-connect/certs
   OIDC_AUDIENCE: seyf-api
-  OIDC_AZP: seyf-web
+  OIDC_AZP: seyf-web,seyf-windows # web app and Windows client (docs/windows-client.md)
   S3_INTERNAL_ENDPOINT: http://store:9000
   S3_PUBLIC_ENDPOINT: https://s3.${SEYF_DOMAIN:-seyf.localhost}
   S3_BUCKET: seyf-objects

@@ -49,7 +49,7 @@ export function testConfig(): AppConfig {
     port: 0,
     nodeEnv: 'test',
     databaseUrl: inject('apiUrl'),
-    oidc: { issuer: 'https://auth.test/realms/seyf', jwksUrl: 'http://127.0.0.1:1/certs', audience: 'seyf-api', azp: 'seyf-web' },
+    oidc: { issuer: 'https://auth.test/realms/seyf', jwksUrl: 'http://127.0.0.1:1/certs', audience: 'seyf-api', azp: ['seyf-web'] },
     s3: {
       internalEndpoint: 'http://127.0.0.1:1',
       publicEndpoint: 'https://s3.test',
