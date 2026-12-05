@@ -56,6 +56,7 @@ export function testConfig(): AppConfig {
     appOrigin: 'https://seyf.test',
     watermarkKey: randomBytes(32),
     sweepIntervalMs: 0,
+    userQuotaBytes: 2 * 1024 * 1024 * 1024,
   };
 }
 
