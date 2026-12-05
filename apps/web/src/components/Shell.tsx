@@ -12,7 +12,7 @@ import { Link, initials } from './ui';
 function NavItem({ to, icon, label, path }: { to: string; icon: ReactNode; label: string; path: string }) {
   const current = to === '/' ? path === '/' || path.startsWith('/t/') : path.startsWith(to);
   return (
-    <Link to={to} current={current} className="nav-item">
+    <Link to={to} current={current} className="nav-item" aria-label={label}>
       <span className="nav-icon" aria-hidden="true">
         {icon}
       </span>
@@ -117,10 +117,8 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <div className="main">
         <header className="navbar" ref={topbar}>
-          <div className="crumbs">
-            <div className="crumb">
-              <span>Seyf</span> / {title}
-            </div>
+          <div className="nav-crumbs">
+            <div className="crumb">Seyf</div>
             <div className="crumb-title">{title}</div>
           </div>
           <div className="navbar-right">
