@@ -90,7 +90,7 @@ async function onboard(page, name) {
   const labels = await page.locator('.retype .field-label').allTextContents();
   for (let i = 0; i < 3; i++) await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1].toLowerCase());
   await page.getByRole('button', { name: 'Register my keys' }).click();
-  await page.getByRole('heading', { name: 'Inbox' }).waitFor();
+  await page.getByRole('heading', { name: 'Files sent to you' }).waitFor();
   return groups.join('-');
 }
 
@@ -141,6 +141,80 @@ try {
   await onboard(L.page, 'leyla');
   await onboard(R.page, 'rauf');
   ok('onboarding: keys generated, backup wrapped, registered, pinned (both users)', true);
+
+  /* 1b. Guardian recovery (crypto-spec section 15): five guardians, three approve after comparing the code */
+  {
+    const G = {
+      aysel: '9c4f5e6d-7081-4c92-9da3-ce5f60718293', tural: 'a15f6e7d-8192-4da3-8eb4-df60718293a4', nigar: 'b2607f8e-92a3-4eb4-9fc5-e0718293a4b5',
+      elnur: 'c3718091-a3b4-4fc5-a0d6-f18293a4b5c6', sevda: 'd48291a2-b4c5-40d6-b1e7-0293a4b5c6d7',
+    };
+    const c = await import('@seyf/crypto'); await c.ready();
+    const AYSEL = { sub: G.aysel, email: 'aysel@seyf.local', name: 'Aysel Quliyeva', roles: [], accessToken: `harness:${G.aysel}` };
+    const A = await ctxFor(browser, AYSEL, 'aysel');
+    await onboard(A.page, 'aysel');
+    const minted = {};
+    for (const n of ['tural', 'nigar', 'elnur', 'sevda']) minted[n] = JSON.parse(await (await fetch(`${HOOK}/mint-key/${G[n]}`)).text());
+    // Leyla pins all five (first contact through the recipient search)
+    for (const n of Object.keys(G)) {
+      await L.page.goto(APP + '/send');
+      await L.page.getByLabel('Search recipients').fill(n);
+      await L.page.locator('.result', { hasText: `${n}@seyf.local` }).click();
+      await L.page.locator('.recipient-card').first().waitFor();
+    }
+    await L.page.goto(APP + '/contacts');
+    await L.page.getByRole('button', { name: 'Choose guardians' }).click();
+    for (const n of Object.keys(G)) await L.page.locator('.guardian-pick .check', { hasText: `${n}@seyf.local` }).locator('input').check();
+    await L.page.getByRole('button', { name: 'Save guardians (5/5)' }).click();
+    await L.page.locator('.guardian-list li').nth(4).waitFor();
+    await shot(L.page, 'leyla-18-guardians-set');
+    ok('guardians: Leyla picks five pinned contacts; the setup is stored', (await L.page.locator('.guardian-list li').count()) === 5);
+
+    // Leyla on a new device: no keys in this browser → ask the guardians
+    const L2 = await ctxFor(browser, LEYLA, 'leyla-new-device');
+    await L2.page.goto(APP + '/');
+    await L2.page.getByText('Your keys are not in this browser').waitFor();
+    await L2.page.getByRole('button', { name: 'Ask my guardians' }).click();
+    const code = (await L2.page.locator('.recovery-request-code').innerText()).trim();
+    await shot(L2.page, 'leyla-19-guardian-request-code');
+    ok('guardians: the new device shows an XXXX-XXXX code', /^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(code), code);
+
+    // Aysel compares the code: a wrong code keeps Approve disabled, the right one enables it
+    await A.page.goto(APP + '/guardian-requests');
+    const input = A.page.getByLabel('Code they read out to you');
+    await input.fill('AAAA-AAAA' === code ? 'BBBB-BBBB' : 'AAAA-AAAA');
+    await A.page.getByText('The code does not match. Do not approve.').waitFor();
+    const blocked = await A.page.getByRole('button', { name: 'Approve' }).isDisabled();
+    await input.fill(code.toLowerCase());
+    await A.page.getByText('The code matches').waitFor();
+    await shot(A.page, 'aysel-01-guardian-code-matches');
+    await A.page.getByRole('button', { name: 'Approve' }).click();
+    await A.page.getByText(/You approved leyla@seyf.local/).waitFor();
+    ok('guardians: Approve stays disabled on a wrong code; Aysel approves on the right one', blocked);
+
+    // Two more guardians answer through the API with their own keys
+    const call = async (who, method, path, b) => {
+      const res = await fetch(`${APP}/api${path}`, { method, headers: { authorization: `Bearer harness:${who}`, 'content-type': 'application/json' }, body: b ? JSON.stringify(b) : undefined });
+      return { status: res.status, json: res.status === 200 ? await res.json() : null };
+    };
+    const approveAs = async (n) => {
+      const k = minted[n];
+      const it = (await call(G[n], 'GET', '/recovery/requests/pending')).json[0];
+      const self = { userId: k.userId, edPk: c.fromB64(k.edPk), edSk: c.fromB64(k.edSk), xPk: c.fromB64(k.xPk), xSk: c.fromB64(k.xSk) };
+      ok(`guardians: ${n} computes the same code`, c.recoveryRequestCode(it.requestId, c.fromB64(it.requestPk)) === code);
+      const rel = c.approveRecovery({ self, ownerId: it.ownerId, setupId: it.setupId, requestId: it.requestId, requestPk: c.fromB64(it.requestPk), sealedShare: c.fromB64(it.sealedShare) });
+      return (await call(G[n], 'POST', `/recovery/requests/${it.requestId}/approve`, { releasedShare: c.toB64(rel) })).status;
+    };
+    ok('guardians: Elnur refuses (does not count)', (await call(G.elnur, 'POST', `/recovery/requests/${(await call(G.elnur, 'GET', '/recovery/requests/pending')).json[0].requestId}/refuse`)).status === 204);
+    ok('guardians: Tural approves', (await approveAs('tural')) === 204);
+    await L2.page.getByText('2 of 3 guardians approved').waitFor({ timeout: 15000 });
+    ok('guardians: two approvals restore nothing', await L2.page.getByText('Your keys are not in this browser').isVisible());
+    ok('guardians: Nigar approves', (await approveAs('nigar')) === 204);
+    await L2.page.getByRole('heading', { name: 'Files sent to you' }).waitFor({ timeout: 20000 });
+    await shot(L2.page, 'leyla-20-restored-by-guardians');
+    ok('guardians: third approval → the new device rebuilds Leyla\'s keys and opens the inbox', true);
+    await L2.ctx.close();
+    await A.ctx.close();
+  }
 
   /* 2. Policy scan of a text file in the sandboxed frame */
   const txt = Buffer.from('Müştəri məlumatları\nFİN: 5ZK8L2M\nHesab: AZ21 NABZ 0000 0000 1370 1000 1944\n', 'utf8');
