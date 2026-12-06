@@ -86,4 +86,19 @@ describe('canary', () => {
     const ok = await docx({ 'word/settings.xml': SETTINGS });
     await expect(armDocx(ok, 'http://evil/x')).rejects.toThrow('bad-url');
   });
+
+  it('takes over the template Word already attached (Normal.dotm), leaving settings.xml alone', async () => {
+    const settings = SETTINGS.replace('<w:defaultTabStop', '<w:attachedTemplate r:id="rId1"/><w:defaultTabStop');
+    const rels =
+      '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate" Target="file:///C:\\Users\\x\\Normal.dotm" TargetMode="External"/></Relationships>';
+    const src = await docx({ 'word/settings.xml': settings, 'word/_rels/settings.xml.rels': rels });
+    const out = await armDocx(src, URL_);
+    expect(await read(out, 'word/settings.xml')).toBe(settings);
+    const r = await read(out, 'word/_rels/settings.xml.rels');
+    expect(r).toContain(`<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/attachedTemplate" Target="${URL_}" TargetMode="External"/>`);
+    expect(r).not.toContain('Normal.dotm');
+    // a template whose relationship is missing is refused
+    await expect(armDocx(await docx({ 'word/settings.xml': settings, 'word/_rels/settings.xml.rels': rels.replace('rId1', 'rId9') }), URL_)).rejects.toThrow('bad-rels');
+  });
 });
