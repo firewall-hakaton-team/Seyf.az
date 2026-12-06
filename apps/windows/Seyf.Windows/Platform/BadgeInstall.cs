@@ -127,6 +127,20 @@ internal static class BadgeInstall
             foreach (var c in Clsids) approved?.DeleteValue(c, false);
         foreach (var c in Clsids) Registry.LocalMachine.DeleteSubKeyTree($@"SOFTWARE\Classes\CLSID\{c}", false);
         DeleteOldVersions(keep: null);
+        // Program Files\Seyf\Badges, then Program Files\Seyf if nothing else is in it.
+        foreach (var dir in new[] { Root, Path.GetDirectoryName(Root)! })
+        {
+            try
+            {
+                if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+                else if (Directory.Exists(dir)) MoveFileEx(dir, null, 4); // emptied at the next restart
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                MoveFileEx(dir, null, 4);
+            }
+        }
+        Console.WriteLine(IsInstalled() ? "Seyf badges: some entries are still registered." : "Seyf badges: registration removed.");
     }
 
     /// <summary>

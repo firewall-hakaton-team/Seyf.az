@@ -81,11 +81,28 @@ internal static class DriveIcon
     private static string? Letter(string driveLetter) =>
         driveLetter.Length >= 1 && char.IsAsciiLetter(driveLetter[0]) ? char.ToUpperInvariant(driveLetter[0]).ToString() : null;
 
-    /// <summary>seyf.ico next to Seyf.exe; Seyf.exe's own icon if the file is missing.</summary>
+    /// <summary>
+    /// A copy of seyf.ico in %LOCALAPPDATA%\Seyf, so the registry never points into a build or download folder that may
+    /// move or be deleted; Seyf.exe's own icon if that fails.
+    /// </summary>
     private static string IconPath()
     {
-        var ico = Path.Combine(AppContext.BaseDirectory, "seyf.ico");
-        return File.Exists(ico) ? ico : $"{Environment.ProcessPath},0";
+        var source = Path.Combine(AppContext.BaseDirectory, "seyf.ico");
+        try
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Seyf");
+            var ico = Path.Combine(dir, "seyf.ico");
+            if (File.Exists(source))
+            {
+                Directory.CreateDirectory(dir);
+                if (!File.Exists(ico) || new System.IO.FileInfo(ico).Length != new System.IO.FileInfo(source).Length) File.Copy(source, ico, overwrite: true);
+            }
+            if (File.Exists(ico)) return ico;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+        }
+        return $"{Environment.ProcessPath},0";
     }
 
     [DllImport("shell32.dll")]
