@@ -333,6 +333,12 @@ export interface SentItem {
   approval: TransferApproval | null;
   recipients: SentRecipient[];
   guests: SentGuest[];
+  /** leak canary (#68): null when none was armed; otherwise how often a copy called home from outside Seyf */
+  canary: SentCanary | null;
+}
+export interface SentCanary {
+  triggers: number;
+  lastTriggerAt: string | null;
 }
 export interface SentGuest {
   linkId: string;
