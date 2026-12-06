@@ -40,6 +40,12 @@ import type { CreateRequestLinkDto, RequestUploadDto } from './requests.dto.js';
 
 /** Codes a single address may ask for per link within the code lifetime (mail flood bound). */
 export const REQUEST_CODES_PER_WINDOW = 3;
+/**
+ * Wrong codes an address may type on one link over the link's whole lifetime. The per-window bound alone
+ * still allows 15 guesses every 10 minutes, which over a 30-day link adds up to a real chance of guessing
+ * a 6-digit code and posing as that address. With this cap the odds stay near 1 in 70,000.
+ */
+export const REQUEST_CODE_FAILED_PER_ADDRESS = 15;
 
 interface LinkRow {
   id: string;
@@ -189,6 +195,11 @@ export class RequestsService {
         [requestId, email, SIZES.REQUEST_CODE_TTL_MINUTES],
       );
       if (recent.rows[0]!.n >= REQUEST_CODES_PER_WINDOW) return 'busy' as const;
+      const failed = await c.query<{ n: number }>(
+        `SELECT coalesce(sum(attempts), 0)::int AS n FROM request_challenge WHERE request_id = $1 AND lower(email) = lower($2)`,
+        [requestId, email],
+      );
+      if (failed.rows[0]!.n >= REQUEST_CODE_FAILED_PER_ADDRESS) return 'busy' as const;
       const id = randomUUID();
       await c.query(
         `INSERT INTO request_challenge (id, request_id, email, code_hash, code_expires_at)
