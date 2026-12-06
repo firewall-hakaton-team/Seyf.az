@@ -68,7 +68,7 @@ internal sealed class WindowsPlatform : IPlatform
             DriveIcon.Remove(driveLetter);
             throw new InvalidOperationException($"Could not use {driveLetter} (0x{status:X8}). Pick another drive letter in Settings.");
         }
-        return new WinFspMount(host, fs, driveLetter);
+        return new WinFspMount(host, fs, driveLetter, new BadgeServer(volume, driveLetter, fs.SaveFailed));
     }
 
     public IReadOnlyList<string> FreeDriveLetters() => FreeLetters();
@@ -92,7 +92,7 @@ internal sealed class WindowsPlatform : IPlatform
         }
     }
 
-    private sealed class WinFspMount(FileSystemHost host, SeyfFileSystem fs, string driveLetter) : IDriveMount
+    private sealed class WinFspMount(FileSystemHost host, SeyfFileSystem fs, string driveLetter, BadgeServer badges) : IDriveMount
     {
         public bool FlushAll(CancellationToken ct) => fs.FlushAll(ct);
 
@@ -100,6 +100,7 @@ internal sealed class WindowsPlatform : IPlatform
         {
             try
             {
+                badges.Dispose(); // first: Explorer stops asking before the drive goes
                 host.Unmount();
                 host.Dispose();
             }

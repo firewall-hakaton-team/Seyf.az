@@ -29,9 +29,11 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Plus Jakarta Sans (SIL OFL 1.1, Assets/Fonts/OFL.txt): the web app's typeface, static instances of the variable font. -->
-    <AvaloniaResource Include="Assets\**" />
+    <AvaloniaResource Include="Assets\**" Exclude="Assets\Badges\**;Assets\seyf.ico" />
     <!-- Next to Seyf.exe (also in a single-file publish): Explorer reads the drive icon from this file -->
     <None Include="Assets\seyf.ico" Link="seyf.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- File Explorer status badges (SeyfBadges/, built with zig; installed to Program Files by the install-badges option) -->
+    <None Include="Assets\Badges\*" Link="Badges\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Seyf.Screenshots" />

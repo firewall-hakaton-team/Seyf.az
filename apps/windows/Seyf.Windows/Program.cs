@@ -17,12 +17,15 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (OperatingSystem.IsWindows() && (args.Contains("--install-badges") || args.Contains("--uninstall-badges")))
+            return BadgeInstall.Run(install: args.Contains("--install-badges"));
         var demo = args.Contains("--demo") || !OperatingSystem.IsWindows();
         if (OperatingSystem.IsWindows() && !demo) return RunWindows(args);
         if (OperatingSystem.IsWindows())
         {
             CrashDumps.Exclude(); // the demo drive can hold real files copied into it
             DriveIcon.RemoveStale(); // a crash left the drive icon and label behind
+            BadgeServer.RemoveStale(); // and the drive letter published for the Explorer badges
         }
         return Run(args, demo: true, exitEvent: null, showEvent: null);
     }
@@ -42,6 +45,7 @@ internal static class Program
         if (args.Contains("--exit")) return 0;
         CrashDumps.Exclude();
         DriveIcon.RemoveStale(); // only the first instance gets here, so no running Seyf owns those entries
+        BadgeServer.RemoveStale();
         return Run(args, demo: false, exitEvent, showEvent);
     }
 

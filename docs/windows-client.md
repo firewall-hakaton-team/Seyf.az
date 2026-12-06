@@ -69,6 +69,59 @@ Test the drive in demo mode:
   so a sandboxed previewer or thumbnailer may show a generic icon or preview for some types. That is deliberate: it
   keeps decrypted files away from Store-app sandboxes.
 
+### Status badges in Explorer
+
+Items on the Seyf drive carry a OneDrive-style badge, with the same states and colours as the web app's badges
+(`apps/web/src/styles/skin.css` `.badge.ok / .info / .warn / .danger`, used by `FileTable.tsx` and `TransfersPanel.tsx`):
+
+| Badge | Web equivalent | Colour | Node state (`Seyf.Core/Volume/SeyfVolume.cs`) |
+|---|---|---|---|
+| Tick: stored | "Uploaded" / no badge on a finished file (tone `ok`) | lime `#daf43f`, ink tick | file: `Readable`, `Finished`, not `Dirty`, not `Pending`. Folder: nothing below it syncing or failed |
+| Arrows: syncing | "Encrypting", "Uploading", "Uploading n%" (tone `info`) | tile `#1c1d21`, white arrows | `Dirty` (written in Explorer, not saved yet) or `Pending` (created here, first upload not done). Folder: a file below it is syncing |
+| `!`: needs attention | "Incomplete", "Can't be opened" (tone `warn`) | amber `#f2b54a`, ink `!` | `!Finished` (an upload that never completed) or `!Readable` (the key doesn't open it: not shared with these keys). Folders never get it |
+| X: failed | "Failed" (tone `danger`) | red `#ff5f5f`, white X | the drive's last save of the file failed and it still has unsaved changes (`SeyfFileSystem.SaveFailed`; cleared by the next successful save). Folder: a file below it failed |
+| none | | | not listed in memory yet, the drive root, or Seyf is locked or not running |
+
+A tampered file (`Broken` in the demo) has a readable key and a complete upload, so it gets the tick until it is read:
+tampering is only detected chunk by chunk while reading, and reading every file to badge it would download everything.
+"Online-only" (OneDrive's cloud) has no Seyf equivalent: every file on S: is fetched on demand and never kept on disk.
+
+**How it works.** `SeyfBadges.dll` (`apps/windows/SeyfBadges/seyf_badges.c`, plain C, built with zig) holds four icon
+overlay handlers, one per badge. For each item Explorer shows, it asks the running app over a per-user named pipe
+(`Platform/BadgeServer.cs`), which answers from memory only (`SeyfVolume.Peek`, `BusyPaths`), never from the network.
+The app re-checks the items Explorer asked about every second and sends `SHCNE_UPDATEITEM` for each one that changed, so
+badges follow uploads, saves and failures live. While the drive is mounted the app publishes its letter and pipe under
+`HKCU\Software\Seyf\Badges`; the DLL answers "no badge" at once for every other drive, and for everything when the
+key is gone (lock, quit, and the next start after a crash all remove it). Names and paths are never logged.
+
+**Why icon overlays, and the one admin step.** We checked three ways to put badges in native Explorer:
+
+- *Cloud Files API / StorageProvider* (what OneDrive uses now, with the Status column) needs a sync root, and the
+  Cloud Files filter driver only supports NTFS volumes (Microsoft's cfapi documentation). It cannot run on the WinFsp
+  `S:` drive. Running it on a folder such as `%USERPROFILE%\Seyf` would hydrate files as plaintext on the NTFS disk,
+  which invariant 1 forbids (no plaintext on disk; the drive keeps it in memory only).
+- *Icon overlay handlers* work on any volume, including WinFsp. Explorer reads them only from
+  `HKLM\...\Explorer\ShellIconOverlayIdentifiers`, so registering them needs admin **once per PC**.
+- *Anything without admin*: folder `desktop.ini` icons only replace folder icons (no per-file badge). Marking files
+  with the offline or placeholder attributes would at best show Windows' own icons, and offline files lose thumbnails.
+  Neither gives our badges.
+
+So Seyf uses overlay handlers. **Settings, "Status badges in File Explorer", Set up badges** (or
+`Seyf.exe --install-badges`) asks for admin through UAC, copies the DLL and its icons to
+`%ProgramFiles%\Seyf\Badges\<version>\` and registers them; **Remove** (`--uninstall-badges`) undoes it. Explorer
+loads overlay handlers when it starts: restart Explorer (or sign out and in) after either. Showing badges for a mounted
+drive needs no admin.
+
+**The overlay limit.** Windows shows about 11 overlay handlers, picked in name order, and sync clients put spaces in
+front of their names to come first. OneDrive registers 7 or more. Seyf's four names get as many leading spaces as
+OneDrive's, so they sort right after OneDrive's and before Windows' own unprefixed ones (Offline Files, sharing): Seyf
+doesn't push out OneDrive's badges. With further sync clients installed (Dropbox, Tortoise...), some of Seyf's badges
+may not fit; `HKLM\...\ShellIconOverlayIdentifiers` shows the order.
+
+Rebuild the DLL after changing `seyf_badges.c`: `sh apps/windows/SeyfBadges/build.sh path/to/zig` (zig 0.14.1; the
+build is reproducible, SHA-256 of the checked-in DLL: `22e219d3d6fb5254cd287305ce8fd93e76b046686d6ee42cfcffbbd2843fb0d1`).
+Badge icons: `python3 apps/windows/tools/make_icon.py`.
+
 ## What the drive does
 
 | In Explorer | What happens |

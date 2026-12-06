@@ -15,6 +15,7 @@ To try it without a server, on any OS, run `dotnet run --project apps/windows/Se
 | `Seyf.Windows` | The app: Avalonia views and view models (`Views/`, `ViewModels/`), the session state machine and backends (`Services/`), and the Windows parts (`Platform/`: WinFsp adapter, DPAPI vault, Credential Manager) |
 | `Seyf.Windows/Assets/Fonts` | Plus Jakarta Sans (SIL OFL 1.1, `OFL.txt`), the web app's typeface, as static weights |
 | `Seyf.Windows/Assets/seyf.ico` | The Seyf mark at 16 to 256 px: `Seyf.exe`'s icon and the File Explorer drive icon. Regenerate with `python3 apps/windows/tools/make_icon.py` |
+| `SeyfBadges/` | File Explorer status badges: four icon overlay handlers in plain C (`seyf_badges.c`), built with zig into `Seyf.Windows/Assets/Badges/SeyfBadges.dll` (checked in), with the badge icons. Installed per PC by `Seyf.exe --install-badges` |
 | `Seyf.Screenshots` | Drives the app headless through every screen in demo mode and saves PNGs (`docs/img/windows/`) |
 
 ## Prerequisites

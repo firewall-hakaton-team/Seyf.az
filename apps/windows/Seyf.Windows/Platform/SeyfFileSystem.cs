@@ -27,6 +27,18 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
     private readonly byte[] _dirSd = Sd(inherit: true);
     private readonly ConcurrentDictionary<FileHandle, byte> _open = new();
     private readonly FileIds _ids = new();
+    /// <summary>Files whose last save failed (for the red badge in Explorer); cleared by the next successful save.</summary>
+    private readonly ConcurrentDictionary<Node, byte> _failed = new();
+
+    public bool SaveFailed(Node n) => _failed.ContainsKey(n);
+
+    private void Saved(Node n) => _failed.TryRemove(n, out _);
+
+    private void SaveError(Node n, string reason)
+    {
+        _failed[n] = 0;
+        report(reason);
+    }
 
     /// <summary>Uploads every file still being written (before lock or unmount). False if any upload failed.</summary>
     public bool FlushAll(CancellationToken ct)
@@ -38,20 +50,21 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
             try
             {
                 Run(volume.FlushAsync(h, ct));
+                Saved(h.Node);
             }
             catch (FsException e)
             {
-                report($"saving a file failed: {e.Reason}");
+                SaveError(h.Node, $"saving a file failed: {e.Reason}");
                 ok = false;
             }
             catch (OperationCanceledException)
             {
-                report("saving a file took too long");
+                SaveError(h.Node, "saving a file took too long");
                 ok = false;
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
-                report($"saving a file failed: {e.GetType().Name}"); // content-free: never a message that could hold a name
+                SaveError(h.Node, $"saving a file failed: {e.GetType().Name}"); // content-free: never a message that could hold a name
                 ok = false;
             }
         }
@@ -183,11 +196,12 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
                 // Save on the application's close. Cleanup cannot return an error, so a failed upload is reported in the tray
                 // and the plaintext stays only in memory until the next flush or close retries it.
                 Run(volume.FlushAsync(h));
+                Saved(h.Node);
             }
         }
         catch (FsException e)
         {
-            report($"saving a file failed: {e.Reason}");
+            SaveError(h.Node, $"saving a file failed: {e.Reason}");
         }
     }
 
@@ -198,10 +212,11 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
         try
         {
             Run(volume.CloseAsync(h));
+            if (!h.Node.Dirty) Saved(h.Node);
         }
         catch (FsException e)
         {
-            report($"saving a file failed: {e.Reason}");
+            SaveError(h.Node, $"saving a file failed: {e.Reason}");
         }
     }
 
@@ -269,7 +284,16 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
             fileInfo = default;
             return NtStatus.Success; // volume flush: nothing is buffered outside open handles
         }
-        Run(volume.FlushAsync(h));
+        try
+        {
+            Run(volume.FlushAsync(h));
+            Saved(h.Node);
+        }
+        catch (FsException)
+        {
+            _failed[h.Node] = 0; // the caller gets the error status; reported there
+            throw;
+        }
         fileInfo = Info(h.Node);
         return NtStatus.Success;
     }

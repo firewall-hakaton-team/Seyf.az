@@ -798,6 +798,49 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     public IReadOnlyList<string> DriveLetters { get; }
     public bool IsDemo => _shell.IsDemo;
+
+    /// <summary>File Explorer status badges: a one-time setup with admin (Explorer only reads overlay handlers per PC).</summary>
+    public bool BadgesAvailable => OperatingSystem.IsWindows();
+    [ObservableProperty] private bool _badgesInstalled = OperatingSystem.IsWindows() && Platform.BadgeInstall.IsInstalled();
+    [ObservableProperty] private bool _badgesBusy;
+    [ObservableProperty] private string? _badgesNote;
+
+    [RelayCommand]
+    private Task SetUpBadges() => RunBadges("--install-badges");
+
+    [RelayCommand]
+    private Task RemoveBadges() => RunBadges("--uninstall-badges");
+
+    private async Task RunBadges(string arg)
+    {
+        if (!OperatingSystem.IsWindows() || BadgesBusy) return;
+        BadgesBusy = true;
+        try
+        {
+            // A separate Seyf.exe asks Windows for admin permission (UAC) for this one step; this window stays as it is.
+            var code = await Task.Run(() =>
+            {
+                using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, arg) { UseShellExecute = false, CreateNoWindow = true })!;
+                p.WaitForExit();
+                return p.ExitCode;
+            });
+            BadgesInstalled = Platform.BadgeInstall.IsInstalled();
+            BadgesNote = code switch
+            {
+                0 => "Done. Restart File Explorer (or sign out and in) for the change to show.",
+                1223 => "Windows didn't get administrator permission, so nothing changed.",
+                _ => $"That didn't work (code {code}).",
+            };
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            BadgesNote = "Seyf couldn't start the setup: " + e.Message;
+        }
+        finally
+        {
+            BadgesBusy = false;
+        }
+    }
     public string Version => "Seyf for Windows " + (typeof(SettingsViewModel).Assembly.GetName().Version?.ToString(3) ?? "");
 
     internal SettingsViewModel(ShellViewModel shell, Action close)
