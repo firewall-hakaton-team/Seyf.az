@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { InboxItem } from '@seyf/contracts';
 import { atLeast, RefreshButton, SkeletonRows } from '../components/feedback';
 import { IconChevronRight, IconClock, IconEye, IconFileLock, IconInbox } from '../components/Icons';
-import { Badge, Banner, Button, Countdown, Empty, LabelChip, Link, PageHead, useNow, type Tone } from '../components/ui';
+import { Badge, Banner, Button, Countdown, Empty, LabelChip, Link, useNow, type Tone } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { navigate } from '../lib/router';
@@ -43,11 +43,21 @@ export function InboxPage() {
 
   return (
     <>
-      <PageHead
-        title="Files sent to you"
-        sub={items && openable.length ? `${openable.length} ready to open${expiringSoon ? `, ${expiringSoon} expiring within a day` : ''}.` : 'Files colleagues send you appear here.'}
-        actions={<RefreshButton onClick={() => load(true)} />}
-      />
+      <header className="page-head">
+        <div>
+          <h1>Files sent to you</h1>
+          <p>{items && openable.length ? 'Encrypted to your key. Only this browser can open them.' : 'Files colleagues send you appear here.'}</p>
+        </div>
+        {items && openable.length ? (
+          <div className="tally">
+            <span className="tally-num">{openable.length}</span>
+            <span className="tally-text">
+              <span className="strong">ready to open</span>
+              {expiringSoon ? <span className="warn-text">{expiringSoon} expire within a day</span> : <span className="muted">none expire today</span>}
+            </span>
+          </div>
+        ) : null}
+      </header>
       {error ? <Banner tone="danger" title={error} /> : null}
       <div className="card">
         <div className="card-head">
@@ -59,6 +69,7 @@ export function InboxPage() {
               All {items ? `(${items.length})` : ''}
             </button>
           </div>
+          <RefreshButton onClick={() => load(true)} />
         </div>
         {(items === null && !error) || refreshing ? (
           <SkeletonRows rows={Math.min(Math.max(shown.length, 2), 5)} label="Loading your inbox…" />

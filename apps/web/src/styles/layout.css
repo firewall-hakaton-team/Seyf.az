@@ -620,6 +620,7 @@
 .signin-claim {
   max-width: 36ch;
   text-align: center;
+  font-family: var(--font-display);
   font-size: var(--text-lg);
   line-height: var(--leading-lg);
   font-weight: var(--weight-medium);
@@ -645,7 +646,6 @@
 .signin-box h1 {
   font-size: var(--text-xl);
   line-height: var(--leading-xl);
-  letter-spacing: -0.02em;
 }
 .signin-alt {
   padding-top: var(--space-4);
@@ -714,5 +714,33 @@
 @media (max-width: 640px) {
   .gate {
     padding-top: var(--space-6);
+  }
+}
+
+/* the inbox count: the one big number in the app */
+.tally {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.tally-num {
+  font-family: var(--font-display);
+  font-size: var(--text-3xl);
+  line-height: var(--leading-3xl);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.tally-text {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+@media (max-width: 640px) {
+  .tally-num {
+    font-size: 48px;
+    line-height: 48px;
   }
 }

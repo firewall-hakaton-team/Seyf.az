@@ -188,6 +188,8 @@ Rule: **brass on enamel, enamel on paper.** Labels keep their meaning colours (g
 
 Nothing else moves, and the dial is still under prefers-reduced-motion.
 
+**Kept from main, without the clutter:** one big number, the inbox count ("7 ready to open", with how many expire within a day), in place of main's eight dashboard tiles. Page titles are set in Schibsted Grotesk (self-hosted, so the CSP is unchanged); the interface stays in IBM Plex Sans.
+
 **Removed as AI tells:** middle-dot meta strings ("A · B · C"), the "People and keys" section label, the "Ready to open" pill repeated on every inbox row (now only exceptions get a badge, and files expiring within a day show their countdown in amber), the stock blue.
 
 **Skills consulted** (read as checklists, not run): Anthropic `frontend-design`, `impeccable` (pbakaus), `taste-skill` (Leonxlnx), Emil Kowalski's design-engineering skills, `hallmark` (nutlope).
