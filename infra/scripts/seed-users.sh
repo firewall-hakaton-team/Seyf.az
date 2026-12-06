@@ -57,6 +57,12 @@ if [ -z "$(kc get clients -r seyf -q clientId=seyf-windows --fields id --format 
   printf '%s' "$WIN_CLIENT" | kc create clients -r seyf -f - >/dev/null
   echo "  client seyf-windows created"
 fi
+
+# Realms imported before the Seyf sign-in theme (#75) still show Keycloak's own page; switch them once.
+if [ "$(kc get realms/seyf --fields loginTheme --format csv --noquotes)" != "seyf" ]; then
+  kc update realms/seyf -s loginTheme=seyf
+  echo "  realm seyf: sign-in theme set"
+fi
 INNER
 } | compose exec -T keycloak bash -s
 
