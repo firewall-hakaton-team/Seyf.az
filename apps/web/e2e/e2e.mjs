@@ -92,7 +92,7 @@ async function onboard(page, name) {
   const labels = await page.locator('.retype .field-label').allTextContents();
   for (let i = 0; i < 3; i++) await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1].toLowerCase());
   await page.getByRole('button', { name: 'Register my keys' }).click();
-  await page.getByRole('heading', { name: 'Files sent to you' }).waitFor();
+  await page.getByRole('heading', { name: 'Files sent to you', exact: true }).waitFor();
   return groups.join('-');
 }
 
@@ -230,7 +230,7 @@ try {
     await L2.page.getByText('2 of 3 guardians approved').waitFor({ timeout: 15000 });
     ok('guardians: two approvals restore nothing', await L2.page.getByText('Your keys are not in this browser').isVisible());
     ok('guardians: Nigar approves', (await approveAs('nigar')) === 204);
-    await L2.page.getByRole('heading', { name: 'Files sent to you' }).waitFor({ timeout: 20000 });
+    await L2.page.getByRole('heading', { name: 'Files sent to you', exact: true }).waitFor({ timeout: 20000 });
     await shot(L2.page, 'leyla-20-restored-by-guardians');
     ok('guardians: third approval → the new device rebuilds Leyla\'s keys and opens the inbox', true);
     await L2.ctx.close();

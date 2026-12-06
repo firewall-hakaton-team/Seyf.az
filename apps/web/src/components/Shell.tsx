@@ -31,7 +31,7 @@ import { Link } from './ui';
 const PILL_SPRING = { type: 'spring', duration: 0.6, bounce: 0.25 } as const;
 
 function NavItem({ to, icon, label, path, extra }: { to: string; icon: ReactNode; label: string; path: string; extra?: boolean }) {
-  const current = to === '/' ? path === '/' || path.startsWith('/t/') : path.startsWith(to);
+  const current = to === '/' ? path === '/' || path === '/recent' || path.startsWith('/t/') : path.startsWith(to);
   const still = useReducedMotion();
   return (
     <Link to={to} current={current} aria-label={label} className={extra ? 'nav-item nav-extra' : 'nav-item'}>
@@ -55,6 +55,7 @@ const TITLES: [string, string][] = [
   ['/audit', 'Audit log'],
   ['/admin', 'Administration'],
   ['/install', 'Get the app'],
+  ['/recent', 'Recent files'],
   ['/t/', 'Transfer'],
 ];
 const pageTitle = (path: string) => TITLES.find(([p]) => path.startsWith(p))?.[1] ?? 'Inbox';
