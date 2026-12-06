@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Cross-platform core: crypto, API client and the file-system logic. Tested on Linux and Windows. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Native libsodium binaries (win-x64, linux-x64, osx) from the libsodium project; bound by P/Invoke in Crypto/Sodium.cs. -->
+    <PackageReference Include="libsodium" Version="1.0.20.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Seyf.Core.Tests" />
+  </ItemGroup>
+</Project>

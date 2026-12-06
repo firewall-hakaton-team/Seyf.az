@@ -10,13 +10,14 @@ try {
   page.on('console', (m) => con.push(m.text()));
   page.on('pageerror', (e) => con.push('pageerror ' + e));
   await page.goto(`${APP}/send`);
+  // No token: straight to the identity provider (its own sign-in page), then back.
   await page.getByText('Create your keys').waitFor({ timeout: 20000 });
   const hits = JSON.parse(await (await fetch(`${HOOK}/auth-hits`)).text());
   ok('production build: redirect to IdP with code + PKCE S256, scope, client, redirect', hits.length === 1 && hits[0].pkce === 'S256' && hits[0].response_type === 'code' && hits[0].scope === 'openid profile email' && hits[0].client_id === 'seyf-web' && hits[0].redirect_uri === `${APP}/callback`, JSON.stringify(hits[0]));
   ok('callback handled, URL restored to the original path', new URL(page.url()).pathname === '/send', page.url());
   const storage = await page.evaluate(() => JSON.stringify({ ls: { ...localStorage }, ss: { ...sessionStorage } }));
   ok('no tokens in localStorage/sessionStorage after sign-in', !/access_token|id_token|refresh_token|eyJ/.test(storage), storage.slice(0, 160));
-  await page.reload();
+  await page.reload(); // tokens are memory-only: a reload goes back through SSO
   await page.getByText('Create your keys').waitFor({ timeout: 20000 });
   const hits2 = JSON.parse(await (await fetch(`${HOOK}/auth-hits`)).text());
   ok('reload without a token goes back through the IdP (tokens are memory-only)', hits2.length === 2);
@@ -28,7 +29,7 @@ try {
   const labels = await page.locator('.retype .field-label').allTextContents();
   for (let i = 0; i < 3; i++) await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1]);
   await page.getByRole('button', { name: 'Register my keys' }).click();
-  await page.getByRole('heading', { name: 'Files sent to you' }).waitFor();
+  await page.getByRole('heading', { name: 'Files sent to you', exact: true }).waitFor();
   await fetch(`${HOOK}/force-401`);
   await page.getByRole('link', { name: 'Sent' }).click();
   await page.getByText('Your session ended').waitFor();

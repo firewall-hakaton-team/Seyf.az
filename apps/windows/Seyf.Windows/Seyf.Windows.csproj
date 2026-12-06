@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Seyf for Windows: a desktop window (Avalonia, Fluent) with an in-app encrypted file browser, plus the WinFsp drive (S:).
+    net8.0 so the same app also runs, in offline demo mode only, on Linux and macOS for development and screenshots.
+    Publish for Windows with apps/windows/publish.ps1 (win-x64, self-contained, single file).
+  -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>Seyf</AssemblyName>
+    <RootNamespace>Seyf.Windows</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The Seyf mark at 16-256 px (tools/make_icon.py): Seyf.exe's icon, and the File Explorer drive icon -->
+    <ApplicationIcon>Assets\seyf.ico</ApplicationIcon>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <Version>0.2.0</Version>
+    <Product>Seyf for Windows</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.3.9" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.9" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.9" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
+    <!-- WinFsp .NET binding. Needs the WinFsp runtime (MSI) installed; GPLv3 with FLOSS exception, see docs/windows-client.md. -->
+    <PackageReference Include="winfsp.net" Version="2.1.25156" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Win32.SystemEvents" Version="8.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Plus Jakarta Sans (SIL OFL 1.1, Assets/Fonts/OFL.txt): the web app's typeface, static instances of the variable font. -->
+    <AvaloniaResource Include="Assets\**" Exclude="Assets\Badges\**;Assets\seyf.ico" />
+    <!-- Next to Seyf.exe (also in a single-file publish): Explorer reads the drive icon from this file -->
+    <None Include="Assets\seyf.ico" Link="seyf.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <!-- File Explorer status badges (SeyfBadges/, built with zig; installed to Program Files by the install-badges option) -->
+    <None Include="Assets\Badges\*" Link="Badges\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Seyf.Screenshots" />
+    <InternalsVisibleTo Include="Seyf.Windows.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Seyf.Core\Seyf.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Demo-mode test identity (never a real account): the same vectors the crypto tests use. -->
+    <EmbeddedResource Include="..\Seyf.Core.Tests\kats.json" LogicalName="Seyf.Windows.demo-kats.json" />
+  </ItemGroup>
+  <!-- winfsp.net finds its own version through Assembly.Location, which is empty for an assembly inside a single-file
+       bundle: keep winfsp-msil.dll next to Seyf.exe, or the published app cannot mount the drive. -->
+  <Target Name="KeepWinFspOutOfBundle" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'winfsp-msil.dll'" ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
+</Project>

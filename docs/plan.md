@@ -1,6 +1,6 @@
 # Seyf: Plan
 
-On-prem encrypted file exchange. Files are encrypted in the browser; the server stores only what it can't read.
+On-prem encrypted file exchange. Files are encrypted in a trusted client (the browser, or the Windows app for drive S:); the server stores only what it can't read.
 
 **Deadline:** push by 13:00, Dec 6 · **Pitch:** 5 min + 5 min questions
 

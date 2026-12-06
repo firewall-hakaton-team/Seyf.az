@@ -3,10 +3,25 @@ import { motion, useReducedMotion } from 'motion/react';
 import { signOut } from '../lib/auth';
 import { useApp } from '../lib/context';
 import { usePath } from '../lib/router';
-import { IconAlert, IconChain, IconCheck, IconChevronRight, IconDevice, IconDrive, IconInbox, IconKey, IconUpload, IconLedger, IconLock, IconLogout, IconOutbox, IconSend, IconShield, IconShieldCheck, IconUsers } from './Icons';
+import {
+  IconAlert,
+  IconCheck,
+  IconChevronRight,
+  IconDrive,
+  IconInbox,
+  IconKey,
+  IconUpload,
+  IconLedger,
+  IconLogout,
+  IconOutbox,
+  IconSend,
+  IconShield,
+  IconUsers,
+} from './Icons';
 import { AppDownload } from './AppDownload';
 import { useReveal, useShellIntro } from './reveal';
-import { Link, initials } from './ui';
+import { NavTools } from './NavTools';
+import { Link } from './ui';
 
 /* Layout from the Vision UI dashboard (Figma): floating sidebar with a spaced word mark, icon-tile
    nav items, a section label and a help card at the bottom; a breadcrumb navbar over the content. */
@@ -16,7 +31,7 @@ import { Link, initials } from './ui';
 const PILL_SPRING = { type: 'spring', duration: 0.6, bounce: 0.25 } as const;
 
 function NavItem({ to, icon, label, path, extra }: { to: string; icon: ReactNode; label: string; path: string; extra?: boolean }) {
-  const current = to === '/' ? path === '/' || path.startsWith('/t/') : path.startsWith(to);
+  const current = to === '/' ? path === '/' || path === '/recent' || path.startsWith('/t/') : path.startsWith(to);
   const still = useReducedMotion();
   return (
     <Link to={to} current={current} aria-label={label} className={extra ? 'nav-item nav-extra' : 'nav-item'}>
@@ -39,51 +54,20 @@ const TITLES: [string, string][] = [
   ['/guardian-requests', 'Guardian requests'],
   ['/audit', 'Audit log'],
   ['/admin', 'Administration'],
+  ['/install', 'Get the app'],
+  ['/recent', 'Recent files'],
   ['/t/', 'Transfer'],
 ];
 const pageTitle = (path: string) => TITLES.find(([p]) => path.startsWith(p))?.[1] ?? 'Inbox';
-
-function AnchorStatus() {
-  const { anchor } = useApp();
-  switch (anchor.status) {
-    case 'ok':
-      return (
-        <span className="status-item ok" title="The audit entry this device remembered from an earlier visit still has the same hash.">
-          <IconChain /> Audit anchor #{anchor.seq} matches
-        </span>
-      );
-    case 'first':
-      return (
-        <span className="status-item" title="This device has not remembered an audit head yet; it records one now and checks it next time.">
-          <IconChain /> Audit anchor recorded
-        </span>
-      );
-    case 'changed':
-      return (
-        <span className="status-item bad">
-          <IconAlert /> Audit history changed
-        </span>
-      );
-    case 'error':
-      return (
-        <span className="status-item">
-          <IconChain /> Audit anchor not checked
-        </span>
-      );
-    default:
-      return (
-        <span className="status-item">
-          <span className="spinner" aria-hidden="true" /> Checking audit anchor…
-        </span>
-      );
-  }
-}
 
 export function Shell({ children }: { children: ReactNode }) {
   const { me, ownFp, isAuditor, isAdmin, isApprover, anchor } = useApp();
   const path = usePath();
   const name = me.displayName || me.email;
   const title = pageTitle(path);
+  useEffect(() => {
+    document.title = `${title} · Seyf`;
+  }, [title]);
   const app = useRef<HTMLDivElement>(null);
   const topbar = useRef<HTMLElement>(null);
   const rail = useRef<HTMLElement>(null);
@@ -111,7 +95,8 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="app" ref={app}>
       <aside className="sidenav" ref={rail} data-dock="">
         <Link to="/" className="sidenav-brand" aria-label="Seyf, inbox">
-          SEYF <span>SECURE</span>
+          <img src="/favicon.svg" alt="" width="28" height="28" />
+          <span>Seyf</span>
         </Link>
         <hr className="sidenav-hr" />
         <nav className="sidenav-nav" aria-label="Main">
@@ -158,45 +143,13 @@ export function Shell({ children }: { children: ReactNode }) {
             <span>Sign out</span>
           </button>
         </nav>
-        <div className="help-card">
-          <span className="help-icon" aria-hidden="true">
-            <IconShieldCheck />
-          </span>
-          <b>Encrypted here</b>
-          <span>Keys never leave this device</span>
-          <Link to="/send" className="help-btn">
-            New transfer
-          </Link>
-        </div>
       </aside>
 
       <div className="main">
         <header className="navbar" ref={topbar}>
-          <div className="nav-crumbs">
-            <div className="crumb">Seyf</div>
-            <div className="crumb-title">{title}</div>
-          </div>
           <div className="navbar-right">
-            <span className="status-item ok" title="Files are encrypted and decrypted in this browser.">
-              <IconLock /> Encrypted in this browser
-            </span>
-            <span className="status-item ok" title="Your private keys are stored on this device.">
-              <IconDevice /> Keys on this device
-            </span>
-            <AnchorStatus />
             <AppDownload />
-            <div className="user-chip" title={`Your key fingerprint: ${ownFp}`}>
-              <div className="avatar" aria-hidden="true">
-                {initials(name)}
-              </div>
-              <div className="who-text">
-                <div className="who-name">{name}</div>
-                <div className="who-mail mono">{ownFp.split(' ').slice(0, 2).join(' ')} …</div>
-              </div>
-            </div>
-            <button type="button" className="icon-btn" onClick={() => void signOut()} aria-label="Sign out" title="Sign out">
-              <IconLogout />
-            </button>
+            <NavTools name={name} ownFp={ownFp} />
           </div>
         </header>
         {anchor.status === 'changed' ? (
@@ -205,8 +158,8 @@ export function Shell({ children }: { children: ReactNode }) {
             <div>
               The server’s audit history changed.{' '}
               <span className="sub">
-                Entry #{anchor.seq}, which this device saw earlier, {anchor.detail}. Someone with database or server access may have
-                rewritten or truncated the log. Tell your security team; do not rely on the audit log until it is explained.
+                Entry #{anchor.seq}, which this device saw earlier, {anchor.detail}. Someone with database or server access may have rewritten or truncated the
+                log. Tell your security team; do not rely on the audit log until it is explained.
               </span>
             </div>
           </div>

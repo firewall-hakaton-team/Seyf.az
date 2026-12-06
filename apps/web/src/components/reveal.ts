@@ -8,8 +8,8 @@ import { COUNT_FORMATS, type CountFormat } from './charts';
  *  - on app load the frame opens downward from a line at the top, then the top bar and the
  *    rail icons come in, top to bottom;
  *  - each card comes in as a blurred shell, then its content sharpens into place; cards follow
- *    each other in reading order, about 0.22 s apart;
- *  - inside a card, numbers count up from zero over ~2.6 s with a long ease-out, ring gauges
+ *    each other in reading order, about 0.06 s apart;
+ *  - inside a card, numbers count up from zero over ~0.9 s with a long ease-out, ring gauges
  *    sweep, the lime bar grows from a pill, list rows rise out of a 4 px blur one after another.
  * It plays on every page, every tab switch and whenever data arrives, by watching the content
  * area: pages need no wrapper components. Motion runs it: motion/mini drives every property
@@ -26,11 +26,11 @@ const EASE_IN_OUT: Bezier = [0.77, 0, 0.175, 1];
 const BLOCKS = '.page-head, .card, .banner, .tabs, .empty, p.tiny, p.small';
 /** Rows that slide up inside their block. */
 const ROWS = '.list-row, .dl-row, .table tbody tr';
-const STEP_MS = 220;
-const MAX_LEAD_MS = 2000;
+const STEP_MS = 60;
+const MAX_LEAD_MS = 450;
 /** Hidden content comes back by itself this long after its animation should have ended. */
-const FAILSAFE_MS = 600;
-const COUNT_S = 2.6;
+const FAILSAFE_MS = 500;
+const COUNT_S = 0.9;
 
 let nextAt = 0; // when the next block may start (performance.now() ms)
 let holdUntil = 0; // content waits for the shell's own entrance on app load
@@ -80,25 +80,25 @@ function enter(block: HTMLElement, t: number) {
     return;
   }
   if (block.classList.contains('card')) {
-    tween(block, { opacity: '0', filter: 'blur(12px)' }, { opacity: '1', filter: 'blur(0px)' }, t, 0.7);
+    tween(block, { opacity: '0', filter: 'blur(12px)' }, { opacity: '1', filter: 'blur(0px)' }, t, 0.3);
     for (const child of Array.from(block.children)) {
-      tween(child, { opacity: '0', filter: 'blur(6px)', transform: 'translateY(6px)' }, { opacity: '1', filter: 'blur(0px)', transform: 'translateY(0px)' }, t + 0.2, 0.6);
+      tween(child, { opacity: '0', filter: 'blur(6px)', transform: 'translateY(6px)' }, { opacity: '1', filter: 'blur(0px)', transform: 'translateY(0px)' }, t + 0.05, 0.28);
     }
   } else {
-    tween(block, { opacity: '0', filter: 'blur(8px)', transform: 'translateY(8px)' }, { opacity: '1', filter: 'blur(0px)', transform: 'translateY(0px)' }, t, 0.6);
+    tween(block, { opacity: '0', filter: 'blur(8px)', transform: 'translateY(8px)' }, { opacity: '1', filter: 'blur(0px)', transform: 'translateY(0px)' }, t, 0.3);
   }
   block.querySelectorAll<HTMLElement>(ROWS).forEach((row, j) => {
-    tween(row, { opacity: '0', transform: 'translateY(14px)', filter: 'blur(4px)' }, { opacity: '1', transform: 'translateY(0px)', filter: 'blur(0px)' }, t + 0.35 + Math.min(j, 8) * 0.1, 0.6);
+    tween(row, { opacity: '0', transform: 'translateY(14px)', filter: 'blur(4px)' }, { opacity: '1', transform: 'translateY(0px)', filter: 'blur(0px)' }, t + 0.1 + Math.min(j, 8) * 0.03, 0.3);
   });
-  block.querySelectorAll<HTMLElement | SVGElement>('[data-count]').forEach((el) => countUp(el, t + 0.3));
+  block.querySelectorAll<HTMLElement | SVGElement>('[data-count]').forEach((el) => countUp(el, t + 0.1));
   block.querySelectorAll('.ring-val').forEach((ring) => {
     const end = Number(ring.getAttribute('stroke-dashoffset') ?? 100);
-    tween(ring, { 'stroke-dashoffset': '100px' }, { 'stroke-dashoffset': `${end}px` }, t + 0.35, 1.6);
+    tween(ring, { 'stroke-dashoffset': '100px' }, { 'stroke-dashoffset': `${end}px` }, t + 0.1, 0.8);
   });
   block.querySelectorAll('.bars .bar.on rect').forEach((bar) => {
-    tween(bar, { 'clip-path': 'inset(100% 0% 0% 0% round 17px)' }, { 'clip-path': 'inset(0% 0% 0% 0% round 17px)' }, t + 0.45, 1.1);
+    tween(bar, { 'clip-path': 'inset(100% 0% 0% 0% round 17px)' }, { 'clip-path': 'inset(0% 0% 0% 0% round 17px)' }, t + 0.15, 0.55);
   });
-  block.querySelectorAll('.bars .bar.on .bar-tip').forEach((tip) => tween(tip, { opacity: '0' }, { opacity: '1' }, t + 1.2, 0.3));
+  block.querySelectorAll('.bars .bar.on .bar-tip').forEach((tip) => tween(tip, { opacity: '0' }, { opacity: '1' }, t + 0.6, 0.2));
 }
 
 function schedule(blocks: HTMLElement[]) {
@@ -121,13 +121,13 @@ function enterRows(rows: HTMLElement[]) {
     const block = row.closest(BLOCKS);
     const base = Math.max(0, ((block && startsAt.get(block)) ?? now) - now) / 1000;
     if (reduced()) tween(row, { opacity: '0' }, { opacity: '1' }, base, 0.25);
-    else tween(row, { opacity: '0', transform: 'translateY(14px)', filter: 'blur(4px)' }, { opacity: '1', transform: 'translateY(0px)', filter: 'blur(0px)' }, base + 0.15 + Math.min(j, 8) * 0.1, 0.6);
+    else tween(row, { opacity: '0', transform: 'translateY(14px)', filter: 'blur(4px)' }, { opacity: '1', transform: 'translateY(0px)', filter: 'blur(0px)' }, base + 0.05 + Math.min(j, 8) * 0.03, 0.3);
   });
 }
 
 /** How long to gather blocks that arrive together (a page, then its data) before ordering them. */
-const SETTLE_MS = 90;
-const SETTLE_MAX_MS = 320;
+const SETTLE_MS = 25;
+const SETTLE_MAX_MS = 100;
 
 function within(nodes: Element[], sel: string): HTMLElement[] {
   const out: HTMLElement[] = [];
@@ -206,8 +206,8 @@ export function useReveal(ref: RefObject<HTMLElement | null>, path: string) {
 /** The shell's entrance on app load: frame opens downward, then the navbar, then the sidebar items top to bottom. */
 export function useShellIntro(app: RefObject<HTMLElement | null>, topbar: RefObject<HTMLElement | null>, rail: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
-    const bar = Array.from(topbar.current?.querySelectorAll('.nav-crumbs, .navbar-right > *') ?? []);
-    const items = Array.from(rail.current?.querySelectorAll('.sidenav-brand, .sidenav-hr, .nav-item, .nav-section, .help-card') ?? []);
+    const bar = Array.from(topbar.current?.querySelectorAll('.navbar-right > *') ?? []);
+    const items = Array.from(rail.current?.querySelectorAll('.sidenav-brand, .sidenav-hr, .nav-item, .nav-section') ?? []);
     if (reduced()) return;
     if (app.current) tween(app.current, { 'clip-path': 'inset(0% 0% 100% 0%)' }, { 'clip-path': 'inset(0% 0% 0% 0%)' }, 0.05, 0.7, EASE_IN_OUT);
     bar.forEach((el, i) => tween(el, { opacity: '0', filter: 'blur(8px)' }, { opacity: '1', filter: 'blur(0px)' }, 0.55 + i * 0.05, 0.5));

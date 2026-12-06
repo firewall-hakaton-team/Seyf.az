@@ -147,14 +147,12 @@
 <body id="keycloak-bg" class="${properties.kcBodyClass!} seyf" data-page-id="login-${pageId}">
 <div class="si">
   <div class="si-art" aria-hidden="true">
-    <svg class="si-squares" viewBox="0 0 600 600" focusable="false">
-      <g transform="rotate(45 300 300)">
-        <#list 0..8 as i>
-          <#assign size = 520 - i * 54>
-          <rect class="si-sq" x="${300 - size / 2}" y="${300 - size / 2}" width="${size}" height="${size}" rx="${46 - i * 3}" />
-        </#list>
-      </g>
-    </svg>
+    <div class="si-rings">
+      <#list 0..8 as i>
+        <#assign size = 400 - i * 40>
+        <svg class="si-ring" viewBox="0 0 600 600" focusable="false"><rect class="si-sq" x="${300 - size / 2}" y="${300 - size / 2}" width="${size}" height="${size}" rx="${36 - i * 3}" transform="rotate(45 300 300)" /></svg>
+      </#list>
+    </div>
     <p class="si-art-kicker">${msg("seyfArtKicker")}</p>
     <p class="si-art-title">${msg("seyfArtTitle")}</p>
   </div>
@@ -164,7 +162,6 @@
       <span>Seyf</span>
     </div>
     <h1 class="si-title" id="kc-page-title"><#nested "header"></h1>
-    <#if (pageId!"") == "login"><p class="si-sub">${msg("seyfSub")}</p></#if>
     <#if realm.internationalizationEnabled && locale.supported?size gt 1>
       <div class="si-locale">
         <select aria-label="${msg("languages")}" id="login-select-toggle" onchange="if (this.value) window.location.href=this.value">
@@ -260,7 +257,6 @@
     </div>
     <div class="si-foot">
         <@loginFooter.content/>
-        <p>FireWall 26 · Track C2</p>
     </div>
   </main>
 </div>

@@ -125,6 +125,23 @@ describe('leak canary (#68)', () => {
     expect(JSON.stringify(d)).not.toContain(t.token);
   });
 
+  it("records Word's burst of requests for one opening as one event, and a later opening as another", async () => {
+    const t = await armed();
+    // what Word sent for one real opening: discovery, OPTIONS, PROPFIND, GET, HEAD within ~100 ms
+    await Promise.all([
+      request(ctx.http).options(`/api/canary/${t.token}`),
+      request(ctx.http).get(`/api/canary/${t.token}`).set('User-Agent', 'Microsoft Office Word 2014'),
+      request(ctx.http).head(`/api/canary/${t.token}`).set('User-Agent', 'Microsoft Office Existence Discovery'),
+      request(ctx.http).get(`/api/canary/${t.token}`).set('User-Agent', 'Mozilla/4.0 (compatible; ms-office; MSOffice 16)'),
+    ]);
+    await settle();
+    expect(await auditCount(ctx, 'CANARY_TRIGGERED', t.transferId)).toBe(1);
+    await ctx.owner.query("UPDATE transfer_canary SET last_trigger_at = clock_timestamp() - interval '61 seconds' WHERE transfer_id = $1", [t.transferId]);
+    await request(ctx.http).get(`/api/canary/${t.token}`);
+    await settle();
+    expect(await auditCount(ctx, 'CANARY_TRIGGERED', t.transferId)).toBe(2);
+  });
+
   it('mails the sender content-free, at most once per hour', async () => {
     const t = await armed();
     const mailsTo = () => ctx.mailer.sent.filter((m) => m.to === leyla.email && m.subject.includes('opened outside Seyf'));
@@ -132,6 +149,8 @@ describe('leak canary (#68)', () => {
 
     await request(ctx.http).get(`/api/canary/${t.token}`);
     await settle();
+    // the same opening a minute later: no new event, still one mail
+    await ctx.owner.query("UPDATE transfer_canary SET last_trigger_at = clock_timestamp() - interval '61 seconds' WHERE transfer_id = $1", [t.transferId]);
     await request(ctx.http).head(`/api/canary/${t.token}`);
     await settle();
     expect(await auditCount(ctx, 'CANARY_TRIGGERED', t.transferId)).toBe(2);
@@ -142,7 +161,7 @@ describe('leak canary (#68)', () => {
     expect(m.text + m.subject).not.toContain(t.token);
 
     // An hour later the next hit mails again.
-    await ctx.owner.query("UPDATE transfer_canary SET last_mail_at = clock_timestamp() - interval '61 minutes' WHERE transfer_id = $1", [t.transferId]);
+    await ctx.owner.query("UPDATE transfer_canary SET last_mail_at = clock_timestamp() - interval '61 minutes', last_trigger_at = clock_timestamp() - interval '61 minutes' WHERE transfer_id = $1", [t.transferId]);
     await request(ctx.http).get(`/api/canary/${t.token}`);
     await settle();
     expect(mailsTo().length - start).toBe(2);

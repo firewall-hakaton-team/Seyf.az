@@ -10,10 +10,12 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 ADMIN_USER="$(env_get KC_BOOTSTRAP_ADMIN_USERNAME)"
 ADMIN_PW="$(env_get KC_BOOTSTRAP_ADMIN_PASSWORD)"
 DEMO_PW="$(env_get DEMO_USER_PASSWORD)"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+WIN_CLIENT="$(node -e 'const r=require(process.argv[1]);process.stdout.write(JSON.stringify(r.clients.find((c)=>c.clientId==="seyf-windows")))' "$ROOT/infra/keycloak/realm-seyf.json")"
 
 {
-  printf 'ADMIN_USER=%s\nADMIN_PW=%s\nDEMO_PW=%s\n' \
-    "$(shell_quote "$ADMIN_USER")" "$(shell_quote "$ADMIN_PW")" "$(shell_quote "$DEMO_PW")"
+  printf 'ADMIN_USER=%s\nADMIN_PW=%s\nDEMO_PW=%s\nWIN_CLIENT=%s\n' \
+    "$(shell_quote "$ADMIN_USER")" "$(shell_quote "$ADMIN_PW")" "$(shell_quote "$DEMO_PW")" "$(shell_quote "$WIN_CLIENT")"
   cat <<'INNER'
 set -euo pipefail
 K=/opt/keycloak/bin/kcadm.sh
@@ -25,7 +27,7 @@ kc config credentials --server http://localhost:8080 --realm master \
   --user "$ADMIN_USER" --password "$ADMIN_PW" >/dev/null
 
 # username|first name|last name|realm role (or -)
-USERS='leyla|Leyla|Aliyeva|-
+USERS='leyla|Leyla|Mammadova|-
 rauf|Rauf|Huseynov|-
 kamran|Kamran|Mammadov|-
 nigar|Nigar|Hasanova|seyf-approver
@@ -49,6 +51,12 @@ printf '%s\n' "$USERS" | while IFS='|' read -r u first last role; do
   fi
   echo "  $u@seyf.local  $state${role:+, role $role}" | sed 's/, role -$//'
 done
+
+# Realms imported before the Windows client existed lack it; add it once (docs/windows-client.md).
+if [ -z "$(kc get clients -r seyf -q clientId=seyf-windows --fields id --format csv --noquotes)" ]; then
+  printf '%s' "$WIN_CLIENT" | kc create clients -r seyf -f - >/dev/null
+  echo "  client seyf-windows created"
+fi
 INNER
 } | compose exec -T keycloak bash -s
 

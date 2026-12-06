@@ -10,7 +10,9 @@ else
   "$ROOT/infra/scripts/gen-env.sh" --add-missing
 fi
 
-for port in 443 80; do
+# Optional: SEYF_HTTP_PORT in the environment or in .env (compose reads it there too) moves the HTTP redirect off 80.
+SEYF_HTTP_PORT=${SEYF_HTTP_PORT:-$(sed -n 's/^SEYF_HTTP_PORT=//p' "$ROOT/.env" | tail -1)}
+for port in 443 "${SEYF_HTTP_PORT:-80}"; do
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1 && \
      ! compose ps --status running caddy 2>/dev/null | grep -q caddy; then
     echo "port $port is already in use on this machine; stop that service first" >&2

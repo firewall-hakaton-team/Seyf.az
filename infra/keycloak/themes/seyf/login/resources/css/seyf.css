@@ -87,7 +87,7 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-width: 420px;
+  max-width: 480px;
   margin: 0 auto;
   padding: 32px 20px 24px;
   box-sizing: border-box;
@@ -97,10 +97,9 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
   align-items: center;
   gap: 12px;
   margin-bottom: 28px;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 0.24em;
-  text-transform: uppercase;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 .si-mark {
   width: 32px;
@@ -109,10 +108,11 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
 }
 .si-title {
   margin: 0;
-  font-size: 32px;
-  font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.01em;
+  font-size: clamp(34px, 6vw, 46px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  text-align: center;
   color: var(--text);
 }
 .si-sub {
@@ -130,24 +130,30 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
   border-radius: 10px;
   padding: 6px 10px;
 }
+/* the card, as in Nijat's frame: a raised dark-grey panel with a soft border and large corners */
 .si-card {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  margin-top: 36px;
-  padding: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 24px;
-  background: linear-gradient(164deg, rgba(40, 41, 45, 0.82) 20%, rgba(22, 22, 25, 0.9) 90%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 24px 60px -24px rgba(0, 0, 0, 0.8);
-  backdrop-filter: blur(18px);
-  animation: si-in 520ms var(--ease-out) both;
+  gap: 22px;
+  margin-top: 40px;
+  padding: 32px 32px 28px;
+  border: 1px solid #34363b;
+  border-radius: 28px;
+  background: linear-gradient(165deg, #232428 0%, #18191c 100%);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  animation: si-in 260ms var(--ease-out) both;
 }
 .si-note {
-  margin: 2px 0 0;
-  color: var(--v-gray-2);
-  font-size: 12px;
+  margin: 0;
+  color: #8d8e93;
+  font-size: 14px;
   line-height: 1.5;
+}
+@media (max-width: 480px) {
+  .si-card {
+    padding: 24px 20px 22px;
+    border-radius: 22px;
+  }
 }
 .si-foot {
   margin: auto 0 0;
@@ -182,20 +188,38 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
     background: radial-gradient(closest-side at 50% 52%, rgba(218, 244, 63, 0.22), transparent 70%), linear-gradient(90deg, #0b1002, #050505);
     text-align: center;
   }
-  .si-squares {
+  /* the stack turns slowly; inside it, each ring twists a little further than the one outside it,
+     into a spiral and back. Every ring is its own layer and only transform changes: nothing is redrawn. */
+  .si-rings {
+    position: absolute;
+    inset: 0;
+    will-change: transform;
+    animation: si-turn 120s linear infinite;
+  }
+  .si-ring {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
-    animation: si-breathe 9s ease-in-out infinite alternate;
+    will-change: transform;
+    animation: si-twist 9s ease-in-out infinite alternate;
   }
+  .si-ring:nth-child(1) { --tw: 0deg; }
+  .si-ring:nth-child(2) { --tw: 11deg; }
+  .si-ring:nth-child(3) { --tw: 22deg; }
+  .si-ring:nth-child(4) { --tw: 33deg; }
+  .si-ring:nth-child(5) { --tw: 44deg; }
+  .si-ring:nth-child(6) { --tw: 55deg; }
+  .si-ring:nth-child(7) { --tw: 66deg; }
+  .si-ring:nth-child(8) { --tw: 77deg; }
+  .si-ring:nth-child(9) { --tw: 88deg; }
   .si-sq {
     fill: none;
     stroke: var(--accent);
     stroke-width: 1.2;
     stroke-opacity: 0.38;
   }
-  .si-sq:nth-child(2n) {
+  .si-ring:nth-child(2n) .si-sq {
     stroke-opacity: 0.22;
   }
   .si-art-kicker,
@@ -231,17 +255,23 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
     text-align: center;
   }
 }
-@keyframes si-breathe {
+@keyframes si-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes si-twist {
   from {
-    transform: scale(0.97);
+    transform: rotate(0deg);
   }
   to {
-    transform: scale(1.02);
+    transform: rotate(var(--tw, 0deg));
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .si-card,
-  .si-squares {
+  .si-rings,
+  .si-ring {
     animation: none;
   }
 }
@@ -255,34 +285,40 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
   background: none;
 }
 .si-card .pf-v5-c-form {
-  gap: 14px;
+  gap: 22px;
   display: flex;
   flex-direction: column;
+}
+/* keep the rhythm even: an input with no box and an empty error slot must not add a gap */
+.si-card #id-hidden-input,
+.si-card .pf-v5-c-form__helper-text:not(:has(.pf-v5-c-helper-text__item)) {
+  display: none;
 }
 .si-card .pf-v5-c-form__group {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   margin: 0;
 }
 .si-card .pf-v5-c-form__label,
 .si-card .pf-v5-c-form__label-text {
-  color: var(--text);
-  font-size: 14px;
-  font-weight: 500;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
 }
 .si-card .pf-v5-c-form__label-required {
   color: var(--accent);
 }
 
-/* text inputs: the parent wraps the <input> in a span.pf-v5-c-form-control and draws its border in ::before/::after */
+/* text inputs: the parent wraps the <input> in a span.pf-v5-c-form-control and draws its border in ::before/::after.
+   One plain field: 10px corners, a solid neutral border, focus = lime border only. */
 .si-card .pf-v5-c-form-control {
-  --pf-v5-c-form-control--BackgroundColor: var(--v-input);
+  --pf-v5-c-form-control--BackgroundColor: #111113;
   --pf-v5-c-form-control--Color: #fff;
-  height: 48px;
-  border: 1px solid var(--v-input-line);
-  border-radius: 14px;
-  background: var(--v-input);
+  height: 54px;
+  border: 1px solid #3a3c41;
+  border-radius: 16px;
+  background: #111214;
   color: #fff;
   overflow: hidden;
 }
@@ -293,52 +329,77 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
 .si-card .pf-v5-c-form-control > input,
 .si-card .pf-v5-c-form-control > select {
   height: 100%;
-  padding: 0 16px;
+  padding: 0 18px;
   border: 0;
   background: transparent;
   color: #fff;
-  font-size: 14px;
+  font-size: 15px;
   outline: none;
+}
+/* Keycloak's error/status icon: centred in the field, not pinned to its top corner */
+.si-card .pf-v5-c-form-control__utilities {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding-right: 16px;
 }
 .si-card .pf-v5-c-form-control:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(218, 244, 63, 0.18);
 }
 .si-card .pf-v5-c-form-control.pf-m-error {
   border-color: #ff8274;
 }
+
+/* password + show/hide: one field with the eye inside it, not two boxes */
 .si-card .pf-v5-c-input-group {
-  gap: 8px;
+  gap: 0;
+  height: 54px;
+  border: 1px solid #3a3c41;
+  border-radius: 16px;
+  background: #111214;
+  overflow: hidden;
 }
-/* show/hide password and restart-login buttons */
+.si-card .pf-v5-c-input-group:focus-within {
+  border-color: var(--accent);
+}
+.si-card .pf-v5-c-input-group:has(.pf-m-error) {
+  border-color: #ff8274;
+}
+.si-card .pf-v5-c-input-group .pf-v5-c-form-control {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
 .si-card .pf-v5-c-button.pf-m-control {
-  height: 48px;
-  min-width: 48px;
-  border: 1px solid var(--v-input-line);
-  border-radius: 14px;
-  background: var(--v-input);
+  height: 100%;
+  min-width: 52px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--v-gray);
 }
 .si-card .pf-v5-c-button.pf-m-control::after {
   display: none;
 }
-.si-card .pf-v5-c-button.pf-m-control:hover {
+.si-card .pf-v5-c-button.pf-m-control:hover,
+.si-card .pf-v5-c-button.pf-m-control:focus-visible {
   color: var(--text);
 }
 
 /* primary action */
 .si-card .pf-v5-c-button.pf-m-primary,
 .si-card input[type='submit'] {
-  height: 46px;
+  height: 56px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 16px;
   background: var(--accent);
   color: var(--accent-ink);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  box-shadow: 0 10px 30px rgba(218, 244, 63, 0.16);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
-  box-shadow: 0 0 26px rgba(218, 244, 63, 0.28);
   cursor: pointer;
   transition: transform 160ms var(--ease-out), background-color 180ms var(--ease-out);
 }
@@ -357,10 +418,10 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
 /* secondary actions ("try another way", back to application) */
 .si-card .pf-v5-c-button.pf-m-secondary,
 .si-card .pf-v5-c-button.pf-m-tertiary {
-  height: 46px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.05);
+  height: 54px;
+  border: 1px solid #3a3c41;
+  border-radius: 16px;
+  background: #141416;
   color: var(--text);
   font-size: 13px;
   font-weight: 600;

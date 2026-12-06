@@ -23,6 +23,7 @@ import { GuestPage } from './pages/Guest';
 import { RequestUploadPage } from './pages/RequestUpload';
 import { RequestsPage } from './pages/Requests';
 import { InboxPage } from './pages/Inbox';
+import { InstallPage } from './pages/Install';
 import { OnboardingPage } from './pages/Onboarding';
 import { OpenPage } from './pages/Open';
 import { RecoverPage } from './pages/Recover';
@@ -92,6 +93,7 @@ function MemberApp() {
         const returnTo = await completeSignIn();
         history.replaceState(null, '', returnTo);
       } else if (!session()) {
+        // No session: straight to the company sign-in page (Keycloak, in Seyf's look). The password is typed there only.
         setPhase({ k: 'boot', msg: 'Redirecting to sign-in…' });
         await signIn(location.pathname);
         return;
@@ -181,12 +183,20 @@ function MemberApp() {
       return <Splash title="Seyf" msg={phase.msg} busy />;
     case 'ended':
       return (
-        <Splash title={phase.reason === 'signed-out' ? 'Signed out' : 'Your session ended'} msg="Keys and open files were cleared from memory." icon={<IconLock />}>
+        <Splash
+          title={phase.reason === 'signed-out' ? 'Signed out' : 'Your session ended'}
+          msg="Keys and open files were cleared from memory."
+          icon={<IconLock />}
+        >
           {phase.reason !== 'signed-out' ? (
             <Button variant="primary" onClick={() => void signIn(location.pathname)}>
               Sign in again
             </Button>
-          ) : null}
+          ) : (
+            <Button variant="primary" onClick={() => void signIn('/')}>
+              Sign in
+            </Button>
+          )}
         </Splash>
       );
     case 'error':
@@ -198,7 +208,14 @@ function MemberApp() {
         </Splash>
       );
     case 'onboarding':
-      return <OnboardingPage base={phase.base} deviceHasKeys={phase.deviceHasKeys} onDone={(k) => onKeysReady(phase.base, k)} onNeedRecovery={() => setPhase({ k: 'recover', base: phase.base, why: 'no-local-keys' })} />;
+      return (
+        <OnboardingPage
+          base={phase.base}
+          deviceHasKeys={phase.deviceHasKeys}
+          onDone={(k) => onKeysReady(phase.base, k)}
+          onNeedRecovery={() => setPhase({ k: 'recover', base: phase.base, why: 'no-local-keys' })}
+        />
+      );
     case 'recover':
       return <RecoverPage base={phase.base} why={phase.why} onDone={(k) => onKeysReady(phase.base, k)} />;
     case 'mismatch':
@@ -208,7 +225,19 @@ function MemberApp() {
   }
 }
 
-function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: IdentityKeys; anchor: AnchorState; theme: 'dark' | 'light'; toggleTheme: () => void }) {
+function Ready({
+  base,
+  keys,
+  anchor,
+  theme,
+  toggleTheme,
+}: {
+  base: Base;
+  keys: IdentityKeys;
+  anchor: AnchorState;
+  theme: 'dark' | 'light';
+  toggleTheme: () => void;
+}) {
   const route = useRoute();
   const ctx = useMemo<AppCtx>(
     () => ({
@@ -235,6 +264,9 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
     case 'callback':
       page = <InboxPage />;
       break;
+    case 'recent':
+      page = <InboxPage part="recent" />;
+      break;
     case 'sent':
       page = <SentPage />;
       break;
@@ -252,6 +284,9 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
       break;
     case 'guardian-requests':
       page = <GuardianRequestsPage />;
+      break;
+    case 'install':
+      page = <InstallPage />;
       break;
     case 'drive':
       page = <DrivePage dirId={route.dirId} />;
@@ -291,7 +326,21 @@ function NotFound({ title, text }: { title: string; text: string }) {
   );
 }
 
-export function Splash({ title, msg, busy, icon, tone, children }: { title: string; msg: string; busy?: boolean; icon?: ReactNode; tone?: 'danger'; children?: ReactNode }) {
+export function Splash({
+  title,
+  msg,
+  busy,
+  icon,
+  tone,
+  children,
+}: {
+  title: string;
+  msg: string;
+  busy?: boolean;
+  icon?: ReactNode;
+  tone?: 'danger';
+  children?: ReactNode;
+}) {
   return (
     <div className="splash">
       <div className="splash-inner" role={tone === 'danger' ? 'alert' : 'status'}>
@@ -319,7 +368,9 @@ function KeyMismatch({ detail, onRecover }: { detail: string; onRecover: () => v
           </Banner>
           <p>The server holds a different public key for you than this device pinned. Sending and opening are blocked.</p>
           <More label="What to do">
-            <p className="muted small">If your keys were reset and you set up new ones elsewhere, restore with the new recovery code. Otherwise, contact your security team.</p>
+            <p className="muted small">
+              If your keys were reset and you set up new ones elsewhere, restore with the new recovery code. Otherwise, contact your security team.
+            </p>
           </More>
         </div>
         <div className="card-foot row">
