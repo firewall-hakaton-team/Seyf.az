@@ -95,6 +95,7 @@ public sealed class SeyfVolume : IDisposable
     private readonly byte[] _searchKey;
     private readonly ChunkCache _cache;
     private readonly object _meta = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _orphans = new(); // ids of half uploads to delete
     private readonly Dictionary<string, (List<Node> Children, DateTime At)> _dirs = new(StringComparer.Ordinal);
     /// <summary>Listings being fetched, so concurrent lookups of one folder share one request.</summary>
     private readonly Dictionary<string, Task<Node[]>> _fetches = new(StringComparer.Ordinal);
@@ -734,6 +735,7 @@ public sealed class SeyfVolume : IDisposable
     private async Task UploadAsync(Node n, PlainBuffer local, string id, string name, byte[] key, long length, string? parentId, DateTimeOffset modified, CancellationToken ct)
     {
         var total = DriveCrypto.ChunkCount(length);
+        await SweepOrphans(ct);
         try
         {
             var f = await _api.CreateAsync(NewItem(id, name, key, MimeOf(name), length, total, parentId, modified), ct);
@@ -773,10 +775,34 @@ public sealed class SeyfVolume : IDisposable
         }
     }
 
+    /// <summary>
+    /// Deletes a half-uploaded copy. If the server can't be reached the id is remembered and deleted before the next
+    /// upload: a new file keeps its id across retries, so a leftover entry would refuse every later save (409) and stay
+    /// listed as an unreadable, incomplete file.
+    /// </summary>
     private async Task TryDelete(string id)
     {
-        try { await _api.DeleteAsync(id, CancellationToken.None); }
-        catch (SeyfApiException) { }
+        try
+        {
+            await _api.DeleteAsync(id, CancellationToken.None);
+            _orphans.TryRemove(id, out _);
+        }
+        catch (SeyfApiException e)
+        {
+            if (e.Status is 404 or 410) _orphans.TryRemove(id, out _);
+            else _orphans[id] = 0;
+        }
+    }
+
+    /// <summary>Deletes copies an earlier failed save left on the server. Stops at the first one the server won't take.</summary>
+    private async Task SweepOrphans(CancellationToken ct)
+    {
+        foreach (var id in _orphans.Keys)
+        {
+            try { await _api.DeleteAsync(id, ct); }
+            catch (SeyfApiException e) when (e.Status is not (404 or 410)) { return; }
+            _orphans.TryRemove(id, out _);
+        }
     }
 
     /* ---------------- rename, delete ---------------- */
