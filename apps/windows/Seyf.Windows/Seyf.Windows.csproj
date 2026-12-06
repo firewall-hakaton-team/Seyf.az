@@ -10,6 +10,8 @@
     <AssemblyName>Seyf</AssemblyName>
     <RootNamespace>Seyf.Windows</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The Seyf mark at 16-256 px (tools/make_icon.py): Seyf.exe's icon, and the File Explorer drive icon -->
+    <ApplicationIcon>Assets\seyf.ico</ApplicationIcon>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <Version>0.2.0</Version>
@@ -28,6 +30,8 @@
   <ItemGroup>
     <!-- Plus Jakarta Sans (SIL OFL 1.1, Assets/Fonts/OFL.txt): the web app's typeface, static instances of the variable font. -->
     <AvaloniaResource Include="Assets\**" />
+    <!-- Next to Seyf.exe (also in a single-file publish): Explorer reads the drive icon from this file -->
+    <None Include="Assets\seyf.ico" Link="seyf.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Seyf.Screenshots" />

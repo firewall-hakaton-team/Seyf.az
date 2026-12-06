@@ -50,6 +50,7 @@ internal sealed class WindowsPlatform : IPlatform
     {
         var fs = new SeyfFileSystem(volume, touch, report);
         var host = new FileSystemHost(fs);
+        DriveIcon.Set(driveLetter); // before the drive appears, so Explorer shows "Seyf (S:)" with the Seyf icon at once
         int status;
         try
         {
@@ -58,14 +59,16 @@ internal sealed class WindowsPlatform : IPlatform
         catch (Exception e) when (e is DllNotFoundException or TypeInitializationException or BadImageFormatException)
         {
             host.Dispose();
+            DriveIcon.Remove(driveLetter);
             throw new InvalidOperationException("WinFsp is not installed. Install it from winfsp.dev, then try again.");
         }
         if (status != NtStatus.Success)
         {
             host.Dispose();
+            DriveIcon.Remove(driveLetter);
             throw new InvalidOperationException($"Could not use {driveLetter} (0x{status:X8}). Pick another drive letter in Settings.");
         }
-        return new WinFspMount(host, fs);
+        return new WinFspMount(host, fs, driveLetter);
     }
 
     public IReadOnlyList<string> FreeDriveLetters() => FreeLetters();
@@ -89,14 +92,21 @@ internal sealed class WindowsPlatform : IPlatform
         }
     }
 
-    private sealed class WinFspMount(FileSystemHost host, SeyfFileSystem fs) : IDriveMount
+    private sealed class WinFspMount(FileSystemHost host, SeyfFileSystem fs, string driveLetter) : IDriveMount
     {
         public bool FlushAll(CancellationToken ct) => fs.FlushAll(ct);
 
         public void Dispose()
         {
-            host.Unmount();
-            host.Dispose();
+            try
+            {
+                host.Unmount();
+                host.Dispose();
+            }
+            finally
+            {
+                DriveIcon.Remove(driveLetter);
+            }
         }
     }
 }

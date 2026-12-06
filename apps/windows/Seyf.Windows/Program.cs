@@ -19,7 +19,11 @@ internal static class Program
     {
         var demo = args.Contains("--demo") || !OperatingSystem.IsWindows();
         if (OperatingSystem.IsWindows() && !demo) return RunWindows(args);
-        if (OperatingSystem.IsWindows()) CrashDumps.Exclude(); // the demo drive can hold real files copied into it
+        if (OperatingSystem.IsWindows())
+        {
+            CrashDumps.Exclude(); // the demo drive can hold real files copied into it
+            DriveIcon.RemoveStale(); // a crash left the drive icon and label behind
+        }
         return Run(args, demo: true, exitEvent: null, showEvent: null);
     }
 
@@ -37,6 +41,7 @@ internal static class Program
         }
         if (args.Contains("--exit")) return 0;
         CrashDumps.Exclude();
+        DriveIcon.RemoveStale(); // only the first instance gets here, so no running Seyf owns those entries
         return Run(args, demo: false, exitEvent, showEvent);
     }
 

@@ -55,6 +55,20 @@ Test the drive in demo mode:
 4. Lock Seyf: `S:` disappears. Quit (tray, Quit Seyf) or end the process: `S:` disappears (WinFsp removes a drive when
    the process that serves it ends).
 
+### How the drive looks in Explorer
+
+- It appears as **Seyf (S:)** with the Seyf icon. The volume label is "Seyf" (`vol S:`). The icon and label are set per
+  user, without admin, under `HKCU\Software\Classes\Applications\Explorer.exe\Drives\<letter>` (`DefaultIcon` points
+  at `seyf.ico` next to `Seyf.exe`; `DefaultLabel`). Seyf marks the key it creates and only ever changes or removes a
+  marked key, so a user's own icon for that letter is left alone. The key is removed on unmount, lock and quit, and on
+  the next start after a crash (a letter that is mounted at that moment is skipped).
+- Items get their normal per-type icons, thumbnails, Open with and Properties: each item has its own stable file id,
+  and every time is a valid Windows time. A time Windows can't represent (before 1601) is reported as "no time"
+  rather than failing the call; the root folder is dated when the drive was mounted.
+- Seyf's file ACL grants the signed-in user, SYSTEM and Administrators. Sandboxed (AppContainer) apps get no access,
+  so a sandboxed previewer or thumbnailer may show a generic icon or preview for some types. That is deliberate: it
+  keeps decrypted files away from Store-app sandboxes.
+
 ## What the drive does
 
 | In Explorer | What happens |
