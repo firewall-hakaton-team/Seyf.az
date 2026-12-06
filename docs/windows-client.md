@@ -100,8 +100,10 @@ tampering is only detected chunk by chunk while reading, and reading every file 
 **How it works.** `SeyfBadges.dll` (`apps/windows/SeyfBadges/seyf_badges.c`, plain C, built with zig) holds four icon
 overlay handlers, one per badge. For each item Explorer shows, it asks the running app over a per-user named pipe
 (`Platform/BadgeServer.cs`), which answers from memory only (`SeyfVolume.Peek`, `BusyPaths`), never from the network.
-The app re-checks the items Explorer asked about every second and sends `SHCNE_UPDATEITEM` for each one that changed, so
-badges follow uploads, saves and failures live. While the drive is mounted the app publishes its letter and pipe under
+The app re-checks the items Explorer asked about every second, plus every file being saved or whose save failed, and
+for each one whose badge changed raises a file change on the drive (WinFsp `Notify`, "attributes changed") and sends
+`SHCNE_UPDATEITEM`. Explorer's folder views re-read the item on the file change, so badges follow uploads, saves and
+failures live, also while a copy is still running. While the drive is mounted the app publishes its letter and pipe under
 `HKCU\Software\Seyf\Badges`; the DLL answers "no badge" at once for every other drive, and for everything when the
 key is gone (lock, quit, and the next start after a crash all remove it). Names and paths are never logged.
 
@@ -332,6 +334,9 @@ On the Windows PC, with Docker Desktop running and Git Bash (comes with Git for 
   $b = [Text.Encoding]::Unicode.GetBytes('S:\Notes.md'); $c.Write([BitConverter]::GetBytes([uint16]($b.Length / 2)), 0, 2)
   $c.Write($b, 0, $b.Length); $c.ReadByte(); $c.Dispose()
   ```
+- **Did Explorer ask at all?** Replace `'S:\Notes.md'` above with `'?syncing'`: the app answers how many times it has
+  told Explorer "syncing" since the drive mounted (up to 255). Run it before and after a slow copy: if the number doesn't
+  grow while the probe for the file says 2, Explorer never asked about the file during the copy.
 - **Badge setup failed.** The command and Settings print the reason. "in use and differs" means an older badge DLL with
   the same version folder is loaded: restart Explorer (or Windows) and run it again.
 - **The overlay limit.** Windows uses only the first ~11 overlay handlers by name. Seyf's names sort first, so a

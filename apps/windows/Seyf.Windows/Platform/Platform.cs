@@ -74,7 +74,31 @@ internal sealed class WindowsPlatform : IPlatform
             DriveIcon.Remove(driveLetter);
             throw new InvalidOperationException($"Could not use {driveLetter} (0x{status:X8}). Pick another drive letter in Settings.");
         }
-        return new WinFspMount(host, fs, driveLetter, new BadgeServer(volume, driveLetter, fs.SaveFailed));
+        return new WinFspMount(host, fs, driveLetter, new BadgeServer(volume, driveLetter, fs.SaveFailed, paths => Changed(host, paths)));
+    }
+
+    /// <summary>
+    /// Raises a real file change ("attributes changed") for each path ("\a\b.txt"), as if it had been modified on the
+    /// drive. Explorer's folder views listen for these and re-read the item, overlay badge included; that is what makes
+    /// the arrows show while a copy is still running (SHChangeNotify alone doesn't). Names are upper-cased: WinFsp's
+    /// normalised form for a case-insensitive drive that doesn't normalise names itself.
+    /// </summary>
+    private static void Changed(FileSystemHost host, IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0 || host.NotifyBegin(200) != NtStatus.Success) return; // a rename is running: next tick
+        try
+        {
+            host.Notify(paths.Select(p => new Fsp.Interop.NotifyInfo
+            {
+                FileName = p.ToUpperInvariant(),
+                Action = Fsp.Interop.NotifyAction.Modified,
+                Filter = Fsp.Interop.NotifyFilter.ChangeAttributes,
+            }).ToArray());
+        }
+        finally
+        {
+            host.NotifyEnd();
+        }
     }
 
     public IReadOnlyList<string> FreeDriveLetters() => FreeLetters();

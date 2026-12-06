@@ -30,15 +30,19 @@ internal sealed class BadgeServer : IDisposable
     private readonly SeyfVolume _volume;
     private readonly string _letter; // "S"
     private readonly Func<Node, bool> _saveFailed;
+    private readonly Action<IReadOnlyList<string>>? _fileChanged;
     private readonly string _pipe = $"Seyf.Badges.{Environment.ProcessId}";
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentDictionary<string, BadgeState> _watched = new(StringComparer.OrdinalIgnoreCase);
     private readonly Timer _timer;
     private int _ticking;
+    private int _syncingAnswers; // how often Explorer was told "syncing": a count only, for troubleshooting
     private readonly PipeSecurity _security = CurrentUserOnly();
 
-    public BadgeServer(SeyfVolume volume, string driveLetter, Func<Node, bool> saveFailed)
+    /// <param name="fileChanged">Raises a file-system change for drive-relative paths ("\a\b.txt") whose badge changed.</param>
+    public BadgeServer(SeyfVolume volume, string driveLetter, Func<Node, bool> saveFailed, Action<IReadOnlyList<string>>? fileChanged = null)
     {
+        _fileChanged = fileChanged;
         _volume = volume;
         _letter = driveLetter[..1].ToUpperInvariant();
         _saveFailed = saveFailed;
@@ -88,7 +92,14 @@ internal sealed class BadgeServer : IDisposable
                 var body = new byte[chars * 2];
                 await server.ReadExactlyAsync(body, deadline.Token);
                 var path = System.Text.Encoding.Unicode.GetString(body);
+                if (path == "?syncing") // troubleshooting (docs/windows-client.md): how many "syncing" answers so far, 255 max
+                {
+                    server.WriteByte((byte)Math.Min(255, Volatile.Read(ref _syncingAnswers)));
+                    server.Flush();
+                    continue;
+                }
                 var state = StateOf(path);
+                if (state == BadgeState.Syncing) Interlocked.Increment(ref _syncingAnswers);
                 if (state != BadgeState.None || _watched.ContainsKey(path)) Watch(path, state);
                 server.WriteByte((byte)state);
                 server.Flush();
@@ -130,6 +141,7 @@ internal sealed class BadgeServer : IDisposable
     private void Tick()
     {
         if (Interlocked.Exchange(ref _ticking, 1) == 1) return;
+        var changed = new List<string>();
         try
         {
             var busy = Busy();
@@ -138,17 +150,19 @@ internal sealed class BadgeServer : IDisposable
                 var path = _letter + ":" + rel;
                 if (_watched.TryGetValue(path, out var known) && known == state) continue;
                 Watch(path, state);
-                Shell.UpdateItem(path);
+                changed.Add(path);
             }
-            if (_watched.IsEmpty) return;
             foreach (var (path, old) in _watched)
             {
                 if (_stop.IsCancellationRequested) return;
                 var now = StateOf(path, busy);
                 if (now == old) continue;
                 _watched[path] = now;
-                Shell.UpdateItem(path);
+                changed.Add(path);
             }
+            if (changed.Count == 0 || _stop.IsCancellationRequested) return;
+            _fileChanged?.Invoke(changed.Select(p => p[2..]).ToList());
+            foreach (var path in changed) Shell.UpdateItem(path);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -164,6 +178,8 @@ internal sealed class BadgeServer : IDisposable
     {
         _stop.Cancel();
         _timer.Dispose();
+        // A tick already running may be about to raise file changes on the drive: let it finish before the drive goes.
+        SpinWait.SpinUntil(() => Volatile.Read(ref _ticking) == 0, TimeSpan.FromSeconds(2));
         Unpublish(_letter);
         _watched.Clear();
     }
