@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { SANDBOX_MAX_BYTES, type SandboxResultResponse } from '@seyf/contracts';
+import { SANDBOX_MAX_BYTES, type SandboxResultResponse, type SandboxVerdict } from '@seyf/contracts';
 import { IconAlert, IconShieldCheck } from './Icons';
 import { Badge, Banner, Button, Dialog } from './ui';
 import { api, ApiError } from '../lib/api';
@@ -44,7 +44,20 @@ type State =
   | { s: 'done'; r: SandboxResultResponse }
   | { s: 'error'; msg: string };
 
-export function SandboxCard({ transferId, name, getBytes }: { transferId: string; name: string; getBytes: () => Uint8Array | undefined }) {
+export function SandboxCard({
+  transferId,
+  name,
+  getBytes,
+  required = false,
+  onVerdict,
+}: {
+  transferId: string;
+  name: string;
+  getBytes: () => Uint8Array | undefined;
+  /** this file cannot be downloaded until it has been checked (programs, unpreviewed files) */
+  required?: boolean;
+  onVerdict?: (v: SandboxVerdict) => void;
+}) {
   const [asking, setAsking] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [st, setSt] = useState<State>({ s: 'idle' });
@@ -62,7 +75,10 @@ export function SandboxCard({ transferId, name, getBytes }: { transferId: string
       await new Promise((r) => setTimeout(r, POLL_MS));
       try {
         const r = await api.sandboxResult(transferId, submissionId);
-        if (r.status === 'done') return setSt({ s: 'done', r });
+        if (r.status === 'done') {
+          if (r.verdict) onVerdict?.(r.verdict);
+          return setSt({ s: 'done', r });
+        }
       } catch (e) {
         return setSt({ s: 'error', msg: e instanceof ApiError ? `${e.code}${e.message ? `: ${e.message}` : ''}` : 'The sandbox could not be reached.' });
       }
@@ -89,8 +105,8 @@ export function SandboxCard({ transferId, name, getBytes }: { transferId: string
   return (
     <section className="card card-pad stack" aria-label="Sandbox detonation">
       <div className="row wrap">
-        <div className="strong">Not sure about this file?</div>
-        <Badge tone="neutral">Optional</Badge>
+        <div className="strong">{required ? 'Check this file before downloading' : 'Not sure about this file?'}</div>
+        <Badge tone={required ? 'warn' : 'neutral'}>{required ? 'Needed to download' : 'Optional'}</Badge>
       </div>
       {st.s === 'idle' ? (
         <>

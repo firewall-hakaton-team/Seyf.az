@@ -39,6 +39,7 @@ import { navigate } from '../lib/router';
 import { acceptKeyChange, checkContact, TrustError, type CheckedContact } from '../lib/trust';
 import type { ViewerChannel } from '../lib/viewer';
 import { onWipe } from '../lib/wipe';
+import { executableKind } from '../lib/executable';
 
 const MAX_FILE = 100 * 1024 * 1024;
 const MAX_TOTAL = 240 * 1024 * 1024;
@@ -55,6 +56,8 @@ interface PickedFile {
   type: string;
   size: number;
   scan: Scan;
+  /** a program or script (lib/executable): never sent */
+  exe: string | null;
 }
 
 function combineScans(list: PickedFile[]): Scan {
@@ -186,8 +189,9 @@ export function SendPage() {
     const added: PickedFile[] = [];
     for (const f of list) {
       const id = randomUuidV4();
-      bytes.current.set(id, new Uint8Array(await f.arrayBuffer()));
-      added.push({ id, name: f.name, type: f.type || 'application/octet-stream', size: f.size, scan: { s: 'idle' } });
+      const b = new Uint8Array(await f.arrayBuffer());
+      bytes.current.set(id, b);
+      added.push({ id, name: f.name, type: f.type || 'application/octet-stream', size: f.size, scan: { s: 'idle' }, exe: executableKind(f.name, b) });
     }
     setFiles((l) => [...l, ...added]);
     setOverride(null);
@@ -314,6 +318,7 @@ export function SendPage() {
   // Nothing was detected in an unread file, so "false positive" is not offered for it.
   const reasons = notScanned ? OVERRIDE_REASONS.filter((r) => r !== 'false-positive') : OVERRIDE_REASONS;
   const blocked = recipients.some((r) => r.trust === 'changed');
+  const programs = files.filter((f) => f.exe);
   const firstContacts = recipients.filter((r) => r.trust === 'first-contact').length;
   const scanSettled = scan.s === 'done';
   // PDF, DOCX and XLSX open in the watermarking viewer; any other file is downloaded by the recipient as it is.
@@ -324,7 +329,7 @@ export function SendPage() {
   const scanSubject = files.find((f) => f.scan.s === 'done' && f.scan.verdict === 'not-scanned') ?? files[0];
   const guestsRefused = guests.length > 0 && !rule.allowsGuests;
   const canaryOk = files.length === 1 && isDocx(files[0]!.name, files[0]!.type);
-  const canSend = files.length > 0 && recipients.length + guests.length > 0 && !guestsRefused && !blocked && scanSettled && (!needsOverride || override !== null) && stage === null;
+  const canSend = files.length > 0 && programs.length === 0 && recipients.length + guests.length > 0 && !guestsRefused && !blocked && scanSettled && (!needsOverride || override !== null) && stage === null;
 
   /* ---------- send ---------- */
   const send = async () => {
@@ -456,7 +461,9 @@ export function SendPage() {
                     {formatBytes(f.size)} · {f.type}
                   </div>
                 </div>
-                {f.scan.s === 'done' ? (
+                {f.exe ? (
+                  <Badge tone="danger">Program: not allowed</Badge>
+                ) : f.scan.s === 'done' ? (
                   <Badge tone={VERDICT_INFO[f.scan.verdict].tone}>{VERDICT_INFO[f.scan.verdict].title}</Badge>
                 ) : (
                   <Badge>Checking</Badge>
@@ -808,6 +815,12 @@ export function SendPage() {
               </Banner>
             ) : null}
             {blocked ? <Banner tone="danger" title="A recipient’s key changed. Review it before sending." /> : null}
+            {programs.length ? (
+              <Banner tone="danger" title={programs.length === 1 ? 'Programs and scripts cannot be sent' : `${programs.length} files are programs or scripts`}>
+                {programs.map((f) => `${sanitizeFileName(f.name)}: ${f.exe}`).join('; ')}. Seyf does not carry programs between people. Remove
+                {programs.length === 1 ? ' it' : ' them'} to send the rest; if a program must be shared, ask your IT team.
+              </Banner>
+            ) : null}
 
             {stage ? (
               <ol className="steps" aria-live="polite">
@@ -839,7 +852,7 @@ export function SendPage() {
               disabled={!canSend}
               onClick={() => void send()}
             />
-            {!canSend && stage === null ? <p className="muted tiny">{whyDisabled(files.length > 0, recipients.length + guests.length, blocked, scan, needsOverride && !override, guestsRefused)}</p> : null}
+            {!canSend && stage === null ? <p className="muted tiny">{whyDisabled(files.length > 0, recipients.length + guests.length, blocked, scan, needsOverride && !override, guestsRefused, programs.length > 0)}</p> : null}
           </div>
           <div className="card-foot small">
             <More label="What the server sees">
@@ -902,8 +915,9 @@ export function SendPage() {
   );
 }
 
-function whyDisabled(hasFile: boolean, n: number, blocked: boolean, scan: Scan, needReason: boolean, guestsRefused: boolean): string {
+function whyDisabled(hasFile: boolean, n: number, blocked: boolean, scan: Scan, needReason: boolean, guestsRefused: boolean, program: boolean): string {
   if (!hasFile) return 'Choose a file.';
+  if (program) return 'Remove the program or script.';
   if (n === 0) return 'Add at least one recipient or guest.';
   if (guestsRefused) return 'This label does not allow guest links.';
   if (blocked) return 'Review the changed key.';

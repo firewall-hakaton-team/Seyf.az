@@ -14,7 +14,7 @@ import { VerifyDialog, type VerifyTarget } from '../components/VerifyDialog';
 import { ServerEye, b64Preview, bytesPreview, contentPreview, sha256Fingerprint, type EyeRow } from '../components/ServerEye';
 import { SandboxCard } from '../components/SandboxCard';
 import { ViewerFrame } from '../components/ViewerFrame';
-import { Badge, Banner, Button, Countdown, Fingerprint, LabelChip, Loading, PageHead, useNow, More } from '../components/ui';
+import { Badge, Banner, Button, Countdown, Dialog, Fingerprint, LabelChip, Loading, PageHead, useNow, More } from '../components/ui';
 import { api, ApiError, downloadObject } from '../lib/api';
 import { downloadLimit } from '../lib/download';
 import { toArrayBuffer, zero } from '../lib/bytes';
@@ -27,6 +27,8 @@ import { navigate } from '../lib/router';
 import { acceptKeyChange, checkContact, TrustError, type CheckedContact, type TrustState } from '../lib/trust';
 import type { ViewerChannel } from '../lib/viewer';
 import { onWipe } from '../lib/wipe';
+import { executableKind } from '../lib/executable';
+import type { SandboxVerdict } from '@seyf/contracts';
 
 type StepState = 'pending' | 'running' | 'ok' | 'fail' | 'skipped';
 type PreId = 'release' | 'sender' | 'download';
@@ -619,6 +621,16 @@ function ResultView({
   const label = m.label as Label;
   const file = result.files[selected]!;
   const many = result.files.length > 1;
+  // Files this browser cannot show are not downloaded blind: programs only after the sandbox has checked them
+  // (never when it says malicious); other unpreviewed files after the check or an explicit "download unchecked".
+  const program = file.preview ? null : executableKind(file.name, getBytes());
+  const [verdicts, setVerdicts] = useState<Record<string, SandboxVerdict>>({});
+  const [unchecked, setUnchecked] = useState<Record<string, boolean>>({});
+  const [confirming, setConfirming] = useState(false);
+  const verdict = verdicts[file.name];
+  const gated = !file.preview;
+  const canDownload = !gated || (verdict ? verdict !== 'malicious' : !program && unchecked[file.name] === true);
+  const askDownload = () => (gated && verdict !== 'clean' ? setConfirming(true) : onDownload(selected));
   return (
     <div className="stack-lg">
       <Banner tone="accent" title="Verified and decrypted in this browser" icon={<IconShieldCheck />}>
@@ -708,10 +720,24 @@ function ResultView({
             </>
           ) : (
             <>
-              <p className="small muted">This type is not previewed. Check the name before opening the download.</p>
-              <Button variant="primary" onClick={() => onDownload(selected)}>
-                <IconDownload /> Download {file.name}
-              </Button>
+              {program ? (
+                <Banner tone="danger" title={`${program}: this file can run code`} icon={<IconAlert />}>
+                  Seyf does not show or run programs. Download is off until the sandbox has checked it.
+                </Banner>
+              ) : (
+                <p className="small muted">This type is not previewed, so nothing has checked it yet. Run the sandbox check first.</p>
+              )}
+              {verdict === 'malicious' ? (
+                <p className="small">The sandbox found it malicious. Download is off; tell your security team.</p>
+              ) : canDownload ? (
+                <Button variant={verdict === 'clean' ? 'primary' : 'secondary'} onClick={askDownload}>
+                  <IconDownload /> Download {file.name}
+                </Button>
+              ) : program ? null : (
+                <Button variant="ghost" onClick={() => setConfirming(true)}>
+                  Download without checking…
+                </Button>
+              )}
             </>
           )}
           <p className="tiny muted">Leaving this page clears the file from memory.</p>
@@ -739,7 +765,41 @@ function ResultView({
           Not previewed. Download only if you expected it.
         </Banner>
       ) : null}
-      <SandboxCard transferId={transferId} name={file.name} getBytes={getBytes} />
+      <SandboxCard
+        transferId={transferId}
+        name={file.name}
+        getBytes={getBytes}
+        required={gated && !verdict}
+        onVerdict={(v) => setVerdicts((m) => ({ ...m, [file.name]: v }))}
+      />
+      <Dialog
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        tone="danger"
+        icon={<IconAlert />}
+        title={verdict === 'suspicious' ? 'Download a suspicious file?' : 'Download without checking?'}
+        footer={
+          <>
+            <Button onClick={() => setConfirming(false)}>Cancel</Button>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setConfirming(false);
+                setUnchecked((m) => ({ ...m, [file.name]: true }));
+                onDownload(selected);
+              }}
+            >
+              Download anyway
+            </Button>
+          </>
+        }
+      >
+        <p className="small">
+          {verdict === 'suspicious'
+            ? 'The sandbox flagged this file. Open it only if you expected exactly this file from this sender.'
+            : 'Nothing has checked this file. It may contain anything the sender put in it. Open it only if you expected exactly this file from this sender.'}
+        </p>
+      </Dialog>
       <More label="Server's eye: what the server holds for this transfer">
         <ServerEye server={result.eye.server} local={result.eye.local} />
       </More>
