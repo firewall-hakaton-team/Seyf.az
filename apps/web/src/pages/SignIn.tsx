@@ -8,10 +8,24 @@ import { signIn } from '../lib/auth';
  * (Keycloak) asks for it on its own page. The email only becomes a `login_hint` that pre-fills that page.
  * Classes only (no style attributes: CSP style-src 'self').
  */
-const SQUARES = Array.from({ length: 10 }, (_, i) => i);
+const SQUARES = Array.from({ length: 9 }, (_, i) => i);
 
-/** Hovering the art speeds the tunnel up, eased in and out (WAAPI playbackRate, no styles). */
-const FAST = 3;
+/** One layer of nested diamonds (every other ring); each layer turns as a whole, so nothing is redrawn. */
+function Layer({ odd }: { odd: boolean }) {
+  return (
+    <svg className={`si-squares ${odd ? 'si-cw' : 'si-ccw'}`} viewBox="0 0 600 600" aria-hidden="true" focusable="false">
+      <g transform="rotate(45 300 300)">
+        {SQUARES.filter((i) => i % 2 === (odd ? 0 : 1)).map((i) => {
+          const size = 400 - i * 40;
+          return <rect key={i} className="si-sq" x={300 - size / 2} y={300 - size / 2} width={size} height={size} rx={36 - i * 3} />;
+        })}
+      </g>
+    </svg>
+  );
+}
+
+/** Hovering the art makes both layers turn faster, eased in and out (WAAPI playbackRate, no styles). */
+const FAST = 4;
 const RAMP_MS = 900;
 function useSpeedUpOnHover(ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
@@ -46,14 +60,10 @@ function useSpeedUpOnHover(ref: RefObject<HTMLElement | null>) {
 
 function Art() {
   return (
-    <svg className="si-squares" viewBox="0 0 600 600" aria-hidden="true" focusable="false">
-      <g transform="rotate(45 300 300)">
-        {SQUARES.map((i) => {
-          // one size for all; the tunnel animation scales each from the centre outwards
-          return <rect key={i} className="si-sq" x={100} y={100} width={400} height={400} rx={36} vectorEffect="non-scaling-stroke" />;
-        })}
-      </g>
-    </svg>
+    <>
+      <Layer odd />
+      <Layer odd={false} />
+    </>
   );
 }
 

@@ -1,7 +1,7 @@
-// Seyf sign-in: hovering the art panel speeds the tunnel up, eased in and out.
+// Seyf sign-in: hovering the art panel makes both layers of diamonds turn faster, eased in and out.
 // Same behaviour as apps/web/src/pages/SignIn.tsx. Web Animations playbackRate only; no styles are written.
 (function () {
-  var FAST = 3;
+  var FAST = 4;
   var RAMP_MS = 900;
   function start() {
     var el = document.querySelector('.si-art');

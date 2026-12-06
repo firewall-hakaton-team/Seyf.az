@@ -147,10 +147,23 @@
 <body id="keycloak-bg" class="${properties.kcBodyClass!} seyf" data-page-id="login-${pageId}">
 <div class="si">
   <div class="si-art" aria-hidden="true">
-    <svg class="si-squares" viewBox="0 0 600 600" focusable="false">
+    <svg class="si-squares si-cw" viewBox="0 0 600 600" focusable="false">
       <g transform="rotate(45 300 300)">
-        <#list 0..9 as i>
-          <rect class="si-sq" x="100" y="100" width="400" height="400" rx="36" vector-effect="non-scaling-stroke" />
+        <#list 0..8 as i>
+          <#if i % 2 == 0>
+            <#assign size = 400 - i * 40>
+            <rect class="si-sq" x="${300 - size / 2}" y="${300 - size / 2}" width="${size}" height="${size}" rx="${36 - i * 3}" />
+          </#if>
+        </#list>
+      </g>
+    </svg>
+    <svg class="si-squares si-ccw" viewBox="0 0 600 600" focusable="false">
+      <g transform="rotate(45 300 300)">
+        <#list 0..8 as i>
+          <#if i % 2 == 1>
+            <#assign size = 400 - i * 40>
+            <rect class="si-sq" x="${300 - size / 2}" y="${300 - size / 2}" width="${size}" height="${size}" rx="${36 - i * 3}" />
+          </#if>
         </#list>
       </g>
     </svg>
