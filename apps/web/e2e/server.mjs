@@ -103,6 +103,7 @@ const pub = (id) => { const u = USERS[id]; const k = keys.get(id); return { user
 const reqItem = (id) => { const l = requestLinks.get(id); return { requestId: id, label: l.label, createdAt: l.createdAt, expiresAt: l.expiresAt, maxUploads: l.maxUploads, uploadsUsed: l.uploadsUsed, revokedAt: l.revokedAt, open: !l.revokedAt && new Date(l.expiresAt) > new Date() && l.uploadsUsed < l.maxUploads, uploads: [...transfers].filter(([, t]) => t.request?.requestId === id).map(([tid, t]) => ({ transferId: tid, email: t.request.email, createdAt: t.createdAt, completed: t.completed })) }; };
 function body(req) { return new Promise((r) => { const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => { try { r(c.length ? JSON.parse(Buffer.concat(c).toString()) : undefined); } catch { r(undefined); } }); }); }
 
+const drive = new Map(); // drive items: id -> record (owner, encrypted name/key, chunks)
 async function api(req, res) {
   const head = audit[audit.length - 1];
   const send = (status, obj) => { res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'x-seyf-audit-head': `${head.seq}:${head.hash}` }); res.end(obj === undefined ? '' : JSON.stringify(obj)); };
@@ -171,6 +172,30 @@ async function api(req, res) {
   log.push(`${m} ${p}`);
   let r;
   if (m === 'GET' && p === '/me') return send(200, { userId: me, ...USERS[me], hasKeys: keys.has(me) });
+  /* drive (My files): in-memory, ciphertext only, same shapes as the API */
+  if (p === '/storage' || p.startsWith('/storage/')) {
+    const mine = (id) => { const f = drive.get(id); return f && f.owner === me ? f : null; };
+    const pubF = (f) => { const { owner, chunkData, searchTokens, ...rest } = f; return { ...rest, chunksStored: chunkData.size, uploadedChunks: [...chunkData.keys()].sort((a, b) => a - b) }; };
+    const parentsOf = (id) => { const out = []; let c = id ? mine(id) : null; while (c) { out.unshift(pubF(c)); c = c.fileId ? mine(c.fileId) : null; } return out; };
+    if (m === 'POST' && p === '/storage') { const b = await body(req); if (drive.has(b.id)) return send(409, { error: 'CONFLICT' }); if ([...drive.values()].some((f) => f.owner === me && f.fileId === (b.fileId ?? null) && f.nameHash === b.nameHash)) return send(409, { error: 'CONFLICT' }); const now = new Date().toISOString(); const isDir = b.mime === 'dir'; const f = { id: b.id, owner: me, isOwner: true, encryptedKey: b.encryptedKey, encryptedName: b.encryptedName, nameHash: b.nameHash, searchTokens: b.searchTokens ?? [], mime: b.mime, size: isDir ? null : b.size ?? 0, chunks: isDir ? null : b.chunks ?? 0, fileId: b.fileId ?? null, cipher: 'seyf-drive-v1', sha256: b.sha256 ?? null, fileModifiedAt: b.fileModifiedAt ?? now, createdAt: now, finishedUploadAt: isDir ? now : null, chunkData: new Map() }; drive.set(b.id, f); return send(201, pubF(f)); }
+    if (m === 'GET' && p === '/storage') { const dirId = u.searchParams.get('dirId') || null; const dirsOnly = u.searchParams.get('dirsOnly') === 'true'; const kids = [...drive.values()].filter((f) => f.owner === me && f.fileId === dirId && (!dirsOnly || f.mime === 'dir')).map(pubF); return send(200, { parents: parentsOf(dirId), children: kids }); }
+    if (m === 'POST' && p === '/storage/stats') { const all = [...drive.values()].filter((f) => f.owner === me && f.mime !== 'dir'); const by = new Map(); for (const f of all) { const e = by.get(f.mime) ?? { mime: f.mime, size: 0, count: 0 }; e.size += f.size ?? 0; e.count++; by.set(f.mime, e); } return send(200, { stats: [...by.values()], usedSpace: all.reduce((a, f) => a + (f.size ?? 0), 0), quota: 5 * 1024 ** 3 }); }
+    if (m === 'POST' && p === '/storage/search') { const b = await body(req); const hits = [...drive.values()].filter((f) => f.owner === me && b.searchTokens.every((t) => f.searchTokens.includes(t))).map(pubF); return send(200, hits.slice(0, b.limit ?? 50)); }
+    if (m === 'POST' && p === '/storage/move-many') { const b = await body(req); let n = 0; for (const id of b.ids) { const f = mine(id); if (f) { f.fileId = b.fileId ?? null; n++; } } return send(200, { count: n }); }
+    if (m === 'POST' && p === '/storage/delete-many') { const b = await body(req); let n = 0; const del = (id) => { for (const k of [...drive.values()].filter((x) => x.fileId === id)) del(k.id); if (drive.delete(id)) n++; }; for (const id of b.ids) if (mine(id)) del(id); return send(200, { count: n }); }
+    let d;
+    if (m === 'GET' && (d = /^\/storage\/([^/]+)\/name-hash$/.exec(p))) { const dirId = u.searchParams.get('dirId') || null; const f = [...drive.values()].find((x) => x.owner === me && x.fileId === dirId && x.nameHash === d[1]); return f ? send(200, pubF(f)) : send(404, { error: 'NOT_FOUND' }); }
+    if (m === 'GET' && (d = /^\/storage\/([^/]+)\/metadata$/.exec(p))) { const f = mine(d[1]); return f ? send(200, pubF(f)) : send(404, { error: 'NOT_FOUND' }); }
+    if ((d = /^\/storage\/([^/]+)$/.exec(p))) {
+      const f = mine(d[1]); if (!f) return send(404, { error: 'NOT_FOUND' });
+      const chunk = u.searchParams.get('chunk');
+      if (m === 'POST' && chunk !== null) { const c = []; for await (const x of req) c.push(x); const buf = Buffer.concat(c); if (crypto.createHash('sha256').update(buf).digest('hex') !== u.searchParams.get('checksum')) return send(400, { error: 'VALIDATION' }); f.chunkData.set(Number(chunk), buf); if (f.chunkData.size === f.chunks) f.finishedUploadAt = new Date().toISOString(); return send(200, pubF(f)); }
+      if (m === 'GET' && chunk !== null) { const buf = f.chunkData.get(Number(chunk)); if (!buf) return send(404, { error: 'NOT_FOUND' }); res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' }); return res.end(buf); }
+      if (m === 'PUT') { const b = await body(req); Object.assign(f, { nameHash: b.nameHash, encryptedName: b.encryptedName, searchTokens: b.searchTokens ?? f.searchTokens }); return send(200, pubF(f)); }
+      if (m === 'DELETE') { let n = 0; const del = (id) => { for (const k of [...drive.values()].filter((x) => x.fileId === id)) del(k.id); if (drive.delete(id)) n++; }; del(f.id); return send(200, { count: n }); }
+    }
+    return send(404, { error: 'NOT_FOUND' });
+  }
   if (m === 'POST' && p === '/keys') { if (keys.has(me)) return send(409, { error: 'CONFLICT' }); keys.set(me, await body(req)); ktAppend(me, 'REGISTERED', keys.get(me).keyRecord); append(me, 'KEY_REGISTERED', { userId: me }); return send(201, { userId: me }); }
   if (m === 'GET' && p === '/keys/me') return keys.has(me) ? send(200, keys.get(me)) : send(404, { error: 'NOT_FOUND' });
   if (m === 'GET' && p === '/users') { const q = (u.searchParams.get('search') ?? '').toLowerCase(); if (q.length < 3) return send(400, { error: 'VALIDATION' }); return send(200, [...keys.keys()].filter((id) => USERS[id].email.includes(q) || USERS[id].displayName.toLowerCase().includes(q)).map(pub)); }
@@ -267,9 +292,12 @@ http.createServer((req, res) => {
   if (req.method === 'OPTIONS') { res.writeHead(204, { ...cors, 'Access-Control-Allow-Headers': 'content-type, authorization', 'Access-Control-Allow-Methods': 'GET, POST' }); return res.end(); }
   if (u.pathname === '/realms/seyf/.well-known/openid-configuration') { res.writeHead(200, cors); return res.end(JSON.stringify({ issuer: ISS, authorization_endpoint: `${ISS}/protocol/openid-connect/auth`, token_endpoint: `${ISS}/protocol/openid-connect/token`, end_session_endpoint: `${ISS}/protocol/openid-connect/logout`, jwks_uri: `${ISS}/protocol/openid-connect/certs`, response_types_supported: ['code'], code_challenge_methods_supported: ['S256'] })); }
   if (u.pathname.endsWith('/openid-connect/auth')) {
-    authHits.push({ pkce: u.searchParams.get('code_challenge_method'), response_type: u.searchParams.get('response_type'), scope: u.searchParams.get('scope'), client_id: u.searchParams.get('client_id'), redirect_uri: u.searchParams.get('redirect_uri') });
+    authHits.push({ pkce: u.searchParams.get('code_challenge_method'), response_type: u.searchParams.get('response_type'), scope: u.searchParams.get('scope'), client_id: u.searchParams.get('client_id'), redirect_uri: u.searchParams.get('redirect_uri'), prompt: u.searchParams.get('prompt') });
+    // the IdP's own single-sign-on session is a cookie on its origin; prompt=none only answers from it
+    const sso = /(?:^|; )mock_sso=1/.test(req.headers.cookie ?? '');
+    if (u.searchParams.get('prompt') === 'none' && !sso) { res.writeHead(302, { Location: `${u.searchParams.get('redirect_uri')}?state=${encodeURIComponent(u.searchParams.get('state'))}&error=login_required` }); return res.end(); }
     const code = crypto.randomBytes(16).toString('hex'); codes.set(code, { sub: oidcUser, challenge: u.searchParams.get('code_challenge'), nonce: u.searchParams.get('nonce') });
-    res.writeHead(302, { Location: `${u.searchParams.get('redirect_uri')}?state=${encodeURIComponent(u.searchParams.get('state'))}&session_state=s&code=${code}` }); return res.end();
+    res.writeHead(302, { 'Set-Cookie': 'mock_sso=1; Path=/realms; HttpOnly; SameSite=Lax', Location: `${u.searchParams.get('redirect_uri')}?state=${encodeURIComponent(u.searchParams.get('state'))}&session_state=s&code=${code}` }); return res.end();
   }
   if (u.pathname.endsWith('/openid-connect/token') && req.method === 'POST') {
     const c = []; req.on('data', (d) => c.push(d)); req.on('end', () => {
@@ -282,7 +310,7 @@ http.createServer((req, res) => {
       res.writeHead(200, cors); res.end(JSON.stringify({ access_token: at, id_token: idt, token_type: 'Bearer', expires_in: 300, refresh_token: 'rt-' + crypto.randomBytes(8).toString('hex'), scope: 'openid profile email' }));
     }); return;
   }
-  if (u.pathname.endsWith('/openid-connect/logout')) { res.writeHead(302, { Location: u.searchParams.get('post_logout_redirect_uri') ?? APP }); return res.end(); }
+  if (u.pathname.endsWith('/openid-connect/logout')) { res.writeHead(302, { 'Set-Cookie': 'mock_sso=; Path=/realms; Max-Age=0', Location: u.searchParams.get('post_logout_redirect_uri') ?? APP }); return res.end(); }
   res.writeHead(404, cors); res.end('{}');
 }).listen(5177, '127.0.0.1');
 // test hooks
