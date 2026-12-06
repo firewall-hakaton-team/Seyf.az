@@ -114,6 +114,22 @@ drive.Filter = "nothing-like-this";
 Shot("drive-no-matches");
 drive.Filter = "";
 await Run(drive.GoToCommand.ExecuteAsync(drive.Crumbs[0]));
+
+// Drop zone: an empty folder, then the drag-over state (as while files are dragged over the list).
+await Run(session.Volume!.CloseAsync(await session.Volume.CreateAsync("\\Inbox scans", isDir: true)));
+await Run(drive.RefreshCommand.ExecuteAsync(null));
+await Run(drive.OpenCommand.ExecuteAsync(drive.Items.First(i => i.Name == "Inbox scans")));
+shell.Notice = null;
+Shot("drive-empty-drop-zone");
+var hint = w.GetVisualDescendants().OfType<Avalonia.Controls.Border>().First(b => b.Name == "DropHint");
+var chip = w.GetVisualDescendants().OfType<Avalonia.Controls.Border>().First(b => b.Name == "DropChip");
+await Run(drive.GoToCommand.ExecuteAsync(drive.Crumbs[0]));
+(hint.IsVisible, hint.Opacity) = (true, 1);
+chip.Classes.Set("over", true);
+Shot("drive-drag-over");
+(hint.IsVisible, hint.Opacity) = (false, 0);
+chip.Classes.Set("over", false);
+
 shell.OpenSettingsCommand.Execute(null);
 Shot("settings");
 shell.Settings!.CloseCommand.Execute(null);

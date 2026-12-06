@@ -9,9 +9,14 @@ design, see [windows-client-plan.md](windows-client-plan.md).
 |---|---|---|
 | ![Sign in](img/windows/01-sign-in.png) | ![Recovery code](img/windows/03-setup-recovery-code.png) | ![Fingerprint](img/windows/05-setup-fingerprint.png) |
 | **My files** | **Uploads and transfers** | **Locked** |
-| ![My files](img/windows/06-drive-my-files.png) | ![Transfers](img/windows/10-drive-uploaded.png) | ![Locked](img/windows/14-locked.png) |
+| ![My files](img/windows/06-drive-my-files.png) | ![Transfers](img/windows/10-drive-uploaded.png) | ![Locked](img/windows/16-locked.png) |
+| **Empty folder: drop zone** | **Dragging files in** | **Settings** |
+| ![Drop zone](img/windows/13-drive-empty-drop-zone.png) | ![Drag over](img/windows/14-drive-drag-over.png) | ![Settings](img/windows/15-settings.png) |
 
-The app uses the web app's look (dark, lime accent, Plus Jakarta Sans, the same icons and copy), so both feel like one product.
+The app uses the web app's "Vision" look (docs/ui-handoff.md): black and lime, glass cards, a bento summary with one
+lime hero tile, the lime pill for the current sidebar item, the dashed drag-to-upload drop zone, Plus Jakarta Sans and
+the same icons and copy, so both feel like one product. Motion is transform and opacity only, and off when Windows'
+"Show animations" setting is off.
 
 ## The app
 

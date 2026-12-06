@@ -120,3 +120,26 @@ internal static class CrashDumps
         catch (EntryPointNotFoundException) { }
     }
 }
+
+/// <summary>The Windows "Show animations in Windows" setting (SPI_GETCLIENTAREAANIMATION); off elsewhere means motion is fine.</summary>
+internal static class Motion
+{
+    [DllImport("user32.dll", SetLastError = false)]
+    private static extern bool SystemParametersInfo(uint action, uint param, out bool value, uint winIni);
+
+    public static bool Reduced
+    {
+        get
+        {
+            if (!OperatingSystem.IsWindows()) return false;
+            try
+            {
+                return SystemParametersInfo(0x1042 /* SPI_GETCLIENTAREAANIMATION */, 0, out var on, 0) && !on;
+            }
+            catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+            {
+                return false;
+            }
+        }
+    }
+}
