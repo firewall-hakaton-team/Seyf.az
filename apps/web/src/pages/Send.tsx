@@ -56,7 +56,7 @@ interface PickedFile {
   type: string;
   size: number;
   scan: Scan;
-  /** a program or script (lib/executable): never sent */
+  /** a program or script (lib/executable): sent, but the recipient gets it only after the sandbox check */
   exe: string | null;
 }
 
@@ -329,7 +329,7 @@ export function SendPage() {
   const scanSubject = files.find((f) => f.scan.s === 'done' && f.scan.verdict === 'not-scanned') ?? files[0];
   const guestsRefused = guests.length > 0 && !rule.allowsGuests;
   const canaryOk = files.length === 1 && isDocx(files[0]!.name, files[0]!.type);
-  const canSend = files.length > 0 && programs.length === 0 && recipients.length + guests.length > 0 && !guestsRefused && !blocked && scanSettled && (!needsOverride || override !== null) && stage === null;
+  const canSend = files.length > 0 && recipients.length + guests.length > 0 && !guestsRefused && !blocked && scanSettled && (!needsOverride || override !== null) && stage === null;
 
   /* ---------- send ---------- */
   const send = async () => {
@@ -462,7 +462,7 @@ export function SendPage() {
                   </div>
                 </div>
                 {f.exe ? (
-                  <Badge tone="danger">Program: not allowed</Badge>
+                  <Badge tone="warn">Program: sandbox check</Badge>
                 ) : f.scan.s === 'done' ? (
                   <Badge tone={VERDICT_INFO[f.scan.verdict].tone}>{VERDICT_INFO[f.scan.verdict].title}</Badge>
                 ) : (
@@ -816,9 +816,9 @@ export function SendPage() {
             ) : null}
             {blocked ? <Banner tone="danger" title="A recipient’s key changed. Review it before sending." /> : null}
             {programs.length ? (
-              <Banner tone="danger" title={programs.length === 1 ? 'Programs and scripts cannot be sent' : `${programs.length} files are programs or scripts`}>
-                {programs.map((f) => `${sanitizeFileName(f.name)}: ${f.exe}`).join('; ')}. Seyf does not carry programs between people. Remove
-                {programs.length === 1 ? ' it' : ' them'} to send the rest; if a program must be shared, ask your IT team.
+              <Banner tone="warn" title={programs.length === 1 ? 'This file is a program or script' : `${programs.length} files are programs or scripts`}>
+                {programs.map((f) => `${sanitizeFileName(f.name)}: ${f.exe}`).join('; ')}. The recipient cannot download
+                {programs.length === 1 ? ' it' : ' them'} until the sandbox has checked {programs.length === 1 ? 'it' : 'them'}, and never if the check finds it malicious.
               </Banner>
             ) : null}
 
@@ -852,7 +852,7 @@ export function SendPage() {
               disabled={!canSend}
               onClick={() => void send()}
             />
-            {!canSend && stage === null ? <p className="muted tiny">{whyDisabled(files.length > 0, recipients.length + guests.length, blocked, scan, needsOverride && !override, guestsRefused, programs.length > 0)}</p> : null}
+            {!canSend && stage === null ? <p className="muted tiny">{whyDisabled(files.length > 0, recipients.length + guests.length, blocked, scan, needsOverride && !override, guestsRefused)}</p> : null}
           </div>
           <div className="card-foot small">
             <More label="What the server sees">
@@ -915,9 +915,8 @@ export function SendPage() {
   );
 }
 
-function whyDisabled(hasFile: boolean, n: number, blocked: boolean, scan: Scan, needReason: boolean, guestsRefused: boolean, program: boolean): string {
+function whyDisabled(hasFile: boolean, n: number, blocked: boolean, scan: Scan, needReason: boolean, guestsRefused: boolean): string {
   if (!hasFile) return 'Choose a file.';
-  if (program) return 'Remove the program or script.';
   if (n === 0) return 'Add at least one recipient or guest.';
   if (guestsRefused) return 'This label does not allow guest links.';
   if (blocked) return 'Review the changed key.';
