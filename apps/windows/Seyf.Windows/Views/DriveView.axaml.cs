@@ -19,7 +19,6 @@ public partial class DriveView : UserControl
             if (e.Source is Control { DataContext: FileItem item } && DataContext is DriveViewModel vm && !DialogOpen) Run(vm.OpenCommand, item);
         };
         files.KeyDown += OnFilesKey;
-        KeyDown += OnViewKey;
 
         var zone = this.FindControl<Border>("DropZone")!;
         var hint = this.FindControl<Border>("DropHint")!;
@@ -57,6 +56,24 @@ public partial class DriveView : UserControl
             var paths = e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>().ToList() ?? [];
             if (paths.Count > 0 && DataContext is DriveViewModel vm) await vm.UploadPaths(paths);
         });
+    }
+
+    // Shortcuts (F5, Ctrl+U, ...) listen on the window, not this view: with focus in the sidebar, on a button or nowhere,
+    // key presses never reach the view, and F5 did nothing.
+    private TopLevel? _top;
+
+    protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _top = TopLevel.GetTopLevel(this);
+        _top?.AddHandler(KeyDownEvent, OnViewKey);
+    }
+
+    protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        _top?.RemoveHandler(KeyDownEvent, OnViewKey);
+        _top = null;
+        base.OnDetachedFromVisualTree(e);
     }
 
     /// <summary>A command run from a key, only when it isn't already running and no dialog is open.</summary>
