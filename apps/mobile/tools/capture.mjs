@@ -1,3 +1,5 @@
+// Regenerates the static pages of apps/mobile from the running harness build of apps/web (see ../README.md, "Regenerating").
+// Usage: CHROME=<path to chromium> node apps/mobile/tools/capture.mjs apps/mobile   (harness rig on http://127.0.0.1:5173, SEYF_DEMO=1, fresh state)
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 const out = process.argv[2];
