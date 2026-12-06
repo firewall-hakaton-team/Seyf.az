@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { headerSafe } from '../src/platform/mailer';
+import { headerSafe, htmlBody } from '../src/platform/mailer';
 import { loadConfig } from '../src/platform/config';
 import { newTransferMessage } from '../src/transfers/notifications';
 import { auth, buildTransfer, createTestApp, newEnrolledUser, objectKeyFromUrl, sendTransfer, type TestCtx, type TestUser } from './helpers';
@@ -100,5 +100,19 @@ describe('notification message and config', () => {
   it('refuses a non-SMTP URL and a multi-line MAIL_FROM', () => {
     expect(() => loadConfig({ ...base, SMTP_URL: 'http://mail:1025' })).toThrow(/SMTP_URL/);
     expect(() => loadConfig({ ...base, SMTP_URL: 'smtp://mail:1025', MAIL_FROM: 'a\nBcc: b' })).toThrow(/MAIL_FROM/);
+  });
+});
+
+describe('HTML alternative', () => {
+  it('escapes everything, links only https URLs, and loads nothing remote', () => {
+    const h = htmlBody('From: Evil <img src=x onerror=alert(1)>\nOpen: https://seyf.localhost/t/abc?x=1&y=2\nhttp://plain.example/');
+    expect(h).toContain('Evil &lt;img src=x onerror=alert(1)&gt;<br>');
+    expect(h).toContain('<a href="https://seyf.localhost/t/abc?x=1&amp;y=2">https://seyf.localhost/t/abc?x=1&amp;y=2</a>');
+    expect(h).not.toContain('<a href="http://plain');
+    expect(h).not.toMatch(/<(img|script|link|style|iframe)|<[^>]*\ssrc=|url\(/i);
+  });
+
+  it('cannot break out of a link with a quote', () => {
+    expect(htmlBody('https://a.example/"onmouseover="x')).toContain('<a href="https://a.example/">https://a.example/</a>&quot;onmouseover=&quot;x');
   });
 });

@@ -156,6 +156,11 @@ services:
       MP_DISABLE_VERSION_CHECK: "true"
       MP_BLOCK_REMOTE_CSS_AND_FONTS: "true"
       MP_MAX_MESSAGES: "500"
+      # Link Check follows the app links in Seyf mails. They point at Caddy (a private address,
+      # reached through its alias below) whose certificate comes from Caddy's local CA. Mailpit
+      # is not given that CA: the CA's key lives next to it in caddy-data. Demo mail catcher only.
+      MP_ALLOW_INTERNAL_HTTP_REQUESTS: "true"
+      MP_ALLOW_UNTRUSTED_TLS: "true"
     tmpfs:
       - /tmp:mode=1777
     networks:
@@ -252,7 +257,11 @@ services:
       - caddy-config:/config
     tmpfs:
       - /tmp:mode=1777
-    networks: [internal, edge]
+    networks:
+      internal:
+        # the public name resolves to Caddy inside the stack too (Mailpit's Link Check)
+        aliases: ["${SEYF_DOMAIN:-seyf.localhost}"]
+      edge: {}
     depends_on:
       api: { condition: service_healthy }
       keycloak: { condition: service_healthy }
