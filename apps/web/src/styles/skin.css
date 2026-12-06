@@ -2505,7 +2505,7 @@ a.appdl-row:hover {
     transform: translateY(10px);
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 640px) {
   .app {
     display: block;
   }
@@ -3060,7 +3060,7 @@ a.appdl-row:hover {
     grid-row: auto;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 640px) {
   .bstats {
     gap: 12px;
   }
@@ -4743,3 +4743,40 @@ a.appdl-row:hover {
 /* Phone inbox in two screens (apps/mobile): the link between "/" and "/recent". */
 .ib-more { align-self: stretch; margin: 4px 0 0; justify-content: center; text-decoration: none; }
 .ib-grid > .ib-more { grid-column: 1 / -1; }
+
+/* My files on a phone: one tidy card per row. Line 1: checkbox, name, actions. Line 2: size · type · date,
+   under the name. (The generic phone rule stacks every cell; this table needs its own layout.) */
+@media (max-width: 640px) {
+  .table-wrap .table.drive-table tr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 10px;
+    row-gap: 2px;
+    padding: 12px 14px;
+  }
+  .table-wrap .table.drive-table tr > td:nth-child(n) {
+    display: block;
+    width: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+  .table-wrap .table.drive-table tr > td.check-cell { order: 0; flex: none; width: 24px; }
+  .table-wrap .table.drive-table tr > td.name-cell { order: 1; flex: 1 1 0; min-width: 0; }
+  .table-wrap .table.drive-table tr > td:last-child { order: 2; flex: none; }
+  .table.drive-table tr::before { content: ''; order: 3; flex-basis: 100%; height: 0; }
+  .table-wrap .table.drive-table tr > td:nth-child(3),
+  .table-wrap .table.drive-table tr > td:nth-child(4),
+  .table-wrap .table.drive-table tr > td:nth-child(5) {
+    order: 4;
+    font-size: 12px;
+    color: var(--v-gray);
+  }
+  .table-wrap .table.drive-table tr > td:nth-child(3) { margin-left: 34px; }
+  .table-wrap .table.drive-table tr > td:nth-child(4)::before,
+  .table-wrap .table.drive-table tr > td:nth-child(5)::before { content: '· '; }
+  .table.drive-table tr > td:nth-child(3):empty + td::before { content: ''; }
+  .table.drive-table .row-actions { gap: 2px; }
+  .table-wrap .table.drive-table thead { display: none; }
+}
