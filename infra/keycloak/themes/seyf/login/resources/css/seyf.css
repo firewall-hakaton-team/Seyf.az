@@ -193,20 +193,11 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
     fill: none;
     stroke: var(--accent);
     stroke-width: 1.2;
-    stroke-opacity: 0.3;
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: si-pulse 4.8s ease-in-out infinite both;
+    stroke-opacity: 0.38;
   }
-  /* a wave of light rolls through the rings */
-  .si-sq:nth-child(2) { animation-delay: -0.4s; }
-  .si-sq:nth-child(3) { animation-delay: -0.8s; }
-  .si-sq:nth-child(4) { animation-delay: -1.2s; }
-  .si-sq:nth-child(5) { animation-delay: -1.6s; }
-  .si-sq:nth-child(6) { animation-delay: -2s; }
-  .si-sq:nth-child(7) { animation-delay: -2.4s; }
-  .si-sq:nth-child(8) { animation-delay: -2.8s; }
-  .si-sq:nth-child(9) { animation-delay: -3.2s; }
+  .si-sq:nth-child(2n) {
+    stroke-opacity: 0.22;
+  }
   .si-art-kicker,
   .si-art-title {
     position: relative;
@@ -245,21 +236,9 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
     transform: rotate(360deg);
   }
 }
-@keyframes si-pulse {
-  0%,
-  100% {
-    stroke-opacity: 0.14;
-    transform: scale(0.985);
-  }
-  50% {
-    stroke-opacity: 0.75;
-    transform: scale(1.015);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .si-card,
-  .si-squares,
-  .si-sq {
+  .si-squares {
     animation: none;
   }
 }
