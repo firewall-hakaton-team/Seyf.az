@@ -55,10 +55,29 @@ PREV="$(readlink -f "$BASE/current" 2>/dev/null || true)"
 # Compose always runs through the fixed link $BASE/live, never a release path: bind-mount sources then
 # stay the same between releases, so services whose image and config did not change keep running.
 LIVE="$BASE/live"
+# Optional Windows Sandbox detonation (docs/windows-sandbox.md): with SANDBOX_HOST_PORT in shared/.env the
+# `sandbox` service becomes a relay to the detonator, reached through an SSH reverse tunnel that listens on
+# the docker0 address. The relay's health check goes through to the detonator, so a dead tunnel would fail
+# this deploy and roll it back: use the overlay only when the detonator answers now, else stay static.
+WSB=0
+SANDBOX_PORT="$(grep -E '^SANDBOX_HOST_PORT=' "$BASE/shared/.env" | cut -d= -f2- || true)"
+if [[ "$SANDBOX_PORT" =~ ^[0-9]{2,5}$ ]]; then
+  GW="$(ip -4 -o addr show docker0 2>/dev/null | awk '{print $4}' | cut -d/ -f1)"
+  if [ -n "$GW" ] && curl -fsS --max-time 5 "http://$GW:$SANDBOX_PORT/healthz" >/dev/null 2>&1; then
+    WSB=1; log "Windows Sandbox detonator answers on $GW:$SANDBOX_PORT: sandbox runs as a relay"
+  else
+    log "SANDBOX_HOST_PORT is set but no detonator answers on ${GW:-docker0}:$SANDBOX_PORT: static checks only for this release"
+  fi
+fi
+# docker compose for the live release, with the sandbox relay overlay when it is on and the release has it
+dc() {
+  local f=(-f "$LIVE/compose.yaml" -f "$LIVE/infra/deploy/compose.prod.yaml")
+  if [ "$WSB" = 1 ] && [ -f "$LIVE/infra/sandbox-host/compose.wsb.yaml" ]; then f+=(-f "$LIVE/infra/sandbox-host/compose.wsb.yaml"); fi
+  docker compose --project-directory "$LIVE" "${f[@]}" "$@"
+}
 up() {
   ln -sfn "$1" "$LIVE"
-  docker compose --project-directory "$LIVE" -f "$LIVE/compose.yaml" -f "$LIVE/infra/deploy/compose.prod.yaml" \
-    up -d --no-build --remove-orphans --wait --wait-timeout 300
+  dc up -d --no-build --remove-orphans --wait --wait-timeout 300
 }
 
 trap - ERR
@@ -76,14 +95,14 @@ if up "$DIR"; then
   docker image prune -f >/dev/null || true
 else
   log "release $REL failed its health checks"
-  docker compose --project-directory "$LIVE" -f "$LIVE/compose.yaml" -f "$LIVE/infra/deploy/compose.prod.yaml" ps -a || true
+  dc ps -a || true
   if [ -n "$PREV" ] && [ -d "$PREV" ]; then
     log "rolling back to $(basename "$PREV")"
     use_release "$(basename "$PREV")" && up "$PREV" || true
   else
     # Nothing to roll back to: stop the failed release, or its restarting containers keep
     # recreating bind-mount paths (as root) inside the folder removed below.
-    docker compose --project-directory "$LIVE" -f "$LIVE/compose.yaml" -f "$LIVE/infra/deploy/compose.prod.yaml" down || true
+    dc down || true
   fi
   for i in $IMAGES; do docker rmi "$i:rel-$REL" >/dev/null 2>&1 || true; done
   rm -rf "$DIR"

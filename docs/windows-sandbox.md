@@ -71,3 +71,27 @@ sandbox routes, and nothing else, to `host.docker.internal:8090`.
 
 A harmless sample for the demo: a `.bat` that adds a Run value and copies `cmd.exe` to AppData comes
 back **malicious** with `DYN_PERSISTENCE_RUN_KEY` and `DYN_DROPPED_EXECUTABLE` in about 45 seconds.
+
+## Production: a detonator on another Windows PC, over an SSH reverse tunnel
+
+The server cannot run Windows Sandbox, so the live `sandbox` service relays to a detonator on a Windows PC.
+The PC dials out; nothing new is exposed to the internet and `seyf-api` stays on its internal networks.
+
+- **Server.** A tunnel-only user `seyftunnel` (shell `/usr/sbin/nologin`). Its `authorized_keys` line is
+  `restrict,port-forwarding,permitlisten="172.17.0.1:18090" ssh-ed25519 … umud-sandbox`, and `sshd_config` has a
+  `Match User seyftunnel` block with `GatewayPorts clientspecified`, `AllowTcpForwarding remote`, `PermitTTY no`,
+  `X11Forwarding no`. The listener is on the docker0 address (172.17.0.1), not on the public interface; ufw allows
+  only docker subnets to reach it (`ufw allow from 172.16.0.0/12 to 172.17.0.1 port 18090 proto tcp`).
+- **Switch.** `SANDBOX_HOST_PORT=18090` in `/opt/seyf/shared/.env`. On each deploy `infra/deploy/receive.sh` asks
+  `http://172.17.0.1:18090/healthz`; if the detonator answers it adds `infra/sandbox-host/compose.wsb.yaml` (relay
+  mode), otherwise it deploys static checks only and logs why. (The relay's health check goes through to the
+  detonator, so deploying the overlay with a dead tunnel would fail the deploy and roll it back.)
+- **While running.** If the tunnel drops after a relay-mode deploy, sandbox requests return 502 (no static fallback)
+  until it is back; redeploy with the tunnel down, or remove `SANDBOX_HOST_PORT`, to return to static mode.
+- **Windows PC** (Windows 11 24H2+, Windows Sandbox on, Node 24, this repo):
+  1. `ssh-keygen -t ed25519 -f $HOME\.ssh\seyf_tunnel` and send `seyf_tunnel.pub` to the server admin.
+  2. `powershell -ExecutionPolicy Bypass -File infra\sandbox-host\start.ps1 -Show`
+  3. `ssh -N -o ServerAliveInterval=30 -o ExitOnForwardFailure=yes -i $HOME\.ssh\seyf_tunnel -R 172.17.0.1:18090:127.0.0.1:8090 seyftunnel@<server>`
+  Keep both windows open. Then redeploy (or re-run the last deploy) so the server picks relay mode.
+- **Check** on the server: `curl -s http://172.17.0.1:18090/healthz`, then open a `.bat`/`.exe` transfer and
+  *Detonate in sandbox*: the report says "Static checks and a run in Windows Sandbox".
