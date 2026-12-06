@@ -1,0 +1,49 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Seyf.Windows.ViewModels"
+             xmlns:v="using:Seyf.Windows.Views"
+             x:Class="Seyf.Windows.Views.LockedView"
+             x:DataType="vm:LockedViewModel">
+  <Grid>
+    <Button Classes="ghost sm" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,18,22,0" Command="{Binding OpenSettingsCommand}">
+      <StackPanel Orientation="Horizontal" Spacing="8">
+        <v:Icon Data="{StaticResource I.Gear}" Width="14" Height="14" />
+        <TextBlock Text="SETTINGS" />
+      </StackPanel>
+    </Button>
+    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="26" Width="440">
+      <StackPanel Orientation="Horizontal" Spacing="14" HorizontalAlignment="Center">
+        <v:BrandMark Width="30" Height="30" />
+        <TextBlock VerticalAlignment="Center" FontSize="14" FontWeight="Medium" LetterSpacing="2.5" Foreground="White">
+          <Run Text="SEYF" /><Run Text="  SECURE" Foreground="{StaticResource Muted}" />
+        </TextBlock>
+      </StackPanel>
+      <Border Classes="card" Padding="34,32" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1">
+        <StackPanel Spacing="20">
+          <Border Width="64" Height="64" CornerRadius="20" Background="{StaticResource Tile}" HorizontalAlignment="Center">
+            <v:Icon Data="{StaticResource I.Lock}" Foreground="{StaticResource Accent}" Width="28" Height="28" />
+          </Border>
+          <StackPanel Spacing="6" HorizontalAlignment="Center">
+            <TextBlock Classes="h1" Text="Seyf is locked" HorizontalAlignment="Center" />
+            <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+              <Border Width="24" Height="24" CornerRadius="12" Background="{StaticResource Accent}">
+                <TextBlock Text="{Binding Initials}" FontSize="10" FontWeight="Bold" Foreground="{StaticResource AccentInk}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <TextBlock Classes="muted" VerticalAlignment="Center" Text="{Binding Email}" />
+            </StackPanel>
+          </StackPanel>
+          <TextBlock Classes="muted small" TextWrapping="Wrap" TextAlignment="Center"
+                     Text="Your keys are on this PC, protected by Windows. Unlock to browse your files and show them in File Explorer." />
+          <Button Classes="primary big" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding UnlockCommand}" IsEnabled="{Binding !IsBusy}" IsDefault="True">
+            <StackPanel Orientation="Horizontal" Spacing="10">
+              <v:Icon Data="{StaticResource I.Unlock}" Width="15" Height="15" />
+              <TextBlock Text="{Binding IsBusy, Converter={x:Static v:Conv.BusyText}, ConverterParameter='UNLOCK'}" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <TextBlock Classes="error" TextAlignment="Center" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <Button Classes="link" HorizontalAlignment="Center" Command="{Binding SignOutCommand}">Not you? Sign out</Button>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </Grid>
+</UserControl>

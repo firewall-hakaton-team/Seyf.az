@@ -1,0 +1,142 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:Seyf.Windows.ViewModels"
+             xmlns:v="using:Seyf.Windows.Views"
+             x:Class="Seyf.Windows.Views.SetupView"
+             x:DataType="vm:SetupViewModel">
+  <UserControl.Styles>
+    <!-- Segmented switch: recovery code | key file -->
+    <Style Selector="Button.seg">
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="11" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{StaticResource Muted}" />
+    </Style>
+    <Style Selector="Button.seg.on">
+      <Setter Property="Background" Value="{StaticResource Tile}" />
+      <Setter Property="Foreground" Value="White" />
+    </Style>
+    <Style Selector="Button.seg.on v|Icon"><Setter Property="Foreground" Value="{StaticResource Accent}" /></Style>
+    <Style Selector="Border.step">
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{StaticResource Line}" />
+    </Style>
+    <Style Selector="Border.step TextBlock"><Setter Property="FontSize" Value="12" /><Setter Property="FontWeight" Value="Medium" /><Setter Property="Foreground" Value="{StaticResource Muted}" /></Style>
+    <Style Selector="Border.step.done"><Setter Property="Background" Value="{StaticResource Tile}" /><Setter Property="BorderThickness" Value="0" /></Style>
+    <Style Selector="Border.step.done TextBlock"><Setter Property="Foreground" Value="{StaticResource Ink2}" /></Style>
+    <Style Selector="Border.step.now"><Setter Property="Background" Value="{StaticResource Accent}" /><Setter Property="BorderThickness" Value="0" /></Style>
+    <Style Selector="Border.step.now TextBlock"><Setter Property="Foreground" Value="{StaticResource AccentInk}" /><Setter Property="FontWeight" Value="Bold" /></Style>
+  </UserControl.Styles>
+
+  <Grid ColumnDefinitions="5*,7*">
+    <v:BrandPanel />
+    <Grid Grid.Column="1">
+      <Button Classes="ghost sm" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,18,22,0" Command="{Binding OpenSettingsCommand}">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <v:Icon Data="{StaticResource I.Gear}" Width="14" Height="14" />
+          <TextBlock Text="SERVER SETTINGS" />
+        </StackPanel>
+      </Button>
+
+      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="460" Spacing="22">
+        <!-- Steps -->
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Border Classes="step done">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <v:Icon Data="{StaticResource I.Check}" Foreground="{StaticResource Accent}" Width="12" Height="12" Thickness="2.5" />
+              <TextBlock Text="Signed in" />
+            </StackPanel>
+          </Border>
+          <Border Classes="step" Classes.now="{Binding !IsConfirming}" Classes.done="{Binding IsConfirming}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <v:Icon Data="{StaticResource I.Check}" Foreground="{StaticResource Accent}" Width="12" Height="12" Thickness="2.5" IsVisible="{Binding IsConfirming}" />
+              <TextBlock Text="Bring your keys" />
+            </StackPanel>
+          </Border>
+          <Border Classes="step" Classes.now="{Binding IsConfirming}"><TextBlock Text="Check fingerprint" /></Border>
+        </StackPanel>
+
+        <!-- Enter a recovery code or key file -->
+        <StackPanel Spacing="20" IsVisible="{Binding !IsConfirming}">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="h1" Text="Set up this PC" />
+            <TextBlock Classes="muted" TextWrapping="Wrap">
+              <Run Text="Signed in as" /> <Run Text="{Binding Email}" Foreground="White" FontWeight="Medium" /><Run Text=". Bring your keys to this PC once, with your recovery code or a key file exported from the web app." />
+            </TextBlock>
+          </StackPanel>
+
+          <Border Background="{StaticResource InputBg}" BorderBrush="{StaticResource InputLine}" BorderThickness="1" CornerRadius="15" Padding="4">
+            <Grid ColumnDefinitions="*,*">
+              <Button Classes="seg" Classes.on="{Binding IsCodeTab}" Command="{Binding ShowTabCommand}" CommandParameter="code">
+                <StackPanel Orientation="Horizontal" Spacing="8"><v:Icon Data="{StaticResource I.Key}" Width="14" Height="14" /><TextBlock Text="RECOVERY CODE" /></StackPanel>
+              </Button>
+              <Button Grid.Column="1" Classes="seg" Classes.on="{Binding IsFileTab}" Command="{Binding ShowTabCommand}" CommandParameter="file">
+                <StackPanel Orientation="Horizontal" Spacing="8"><v:Icon Data="{StaticResource I.File}" Width="14" Height="14" /><TextBlock Text="KEY FILE" /></StackPanel>
+              </Button>
+            </Grid>
+          </Border>
+
+          <StackPanel Spacing="10" IsVisible="{Binding IsCodeTab}">
+            <TextBlock Classes="label" Text="Recovery code" />
+            <TextBox Text="{Binding RecoveryCode}" Watermark="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XX" PasswordChar="•" FontFamily="{StaticResource Mono}" />
+            <TextBlock Classes="small muted" TextWrapping="Wrap" Text="The 26-character code you saved when you created your Seyf keys. Dashes are optional." />
+            <Button Classes="link" IsVisible="{Binding IsDemo}" Command="{Binding UseDemoCodeCommand}">Fill in the demo recovery code</Button>
+          </StackPanel>
+
+          <StackPanel Spacing="10" IsVisible="{Binding IsFileTab}">
+            <TextBlock Classes="label" Text="Key file" />
+            <Grid ColumnDefinitions="*,Auto">
+              <Border Background="{StaticResource InputBg}" BorderBrush="{StaticResource InputLine}" BorderThickness="1" CornerRadius="15" Height="46" Padding="14,0">
+                <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+                  <v:Icon Data="{StaticResource I.Key}" Foreground="{StaticResource Muted}" Width="15" Height="15" />
+                  <TextBlock Text="{Binding KeyFileName, TargetNullValue='No file chosen'}" Foreground="{StaticResource Ink2}" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+              </Border>
+              <Button Grid.Column="1" Margin="10,0,0,0" Content="CHOOSE FILE" Command="{Binding ChooseKeyFileCommand}" />
+            </Grid>
+            <TextBox Text="{Binding Passphrase}" PasswordChar="•" Watermark="Key file passphrase" />
+            <TextBlock Classes="small muted" TextWrapping="Wrap" Text="In the web app: Contacts &amp; keys → Export for Windows." />
+            <Button Classes="link" IsVisible="{Binding IsDemo}" Command="{Binding UseDemoKeyFileCommand}">Use the demo key file</Button>
+          </StackPanel>
+
+          <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
+          <Grid ColumnDefinitions="*,Auto">
+            <Button Classes="ghost" Content="SIGN OUT" Command="{Binding SignOutCommand}" HorizontalAlignment="Left" />
+            <Button Grid.Column="1" Classes="primary big" Command="{Binding ContinueCommand}" IsEnabled="{Binding !IsBusy}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="{Binding IsBusy, Converter={x:Static v:Conv.BusyText}, ConverterParameter='CONTINUE'}" VerticalAlignment="Center" />
+                <v:Icon Data="{StaticResource I.Chevron}" Width="14" Height="14" Thickness="2" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </StackPanel>
+
+        <!-- Compare the fingerprint -->
+        <StackPanel Spacing="20" IsVisible="{Binding IsConfirming}">
+          <StackPanel Spacing="8">
+            <TextBlock Classes="h1" Text="Check your fingerprint" />
+            <TextBlock Classes="muted" TextWrapping="Wrap"
+                       Text="In the web app, open Contacts &amp; keys → Your fingerprint and compare. A match means nobody swapped your keys on the way." />
+          </StackPanel>
+          <Border Classes="inner" Padding="24,22" BorderBrush="{StaticResource AccentLine}" BorderThickness="1">
+            <TextBlock Text="{Binding Fingerprint}" FontFamily="{StaticResource Mono}" FontSize="22" FontWeight="SemiBold"
+                       Foreground="{StaticResource Accent}" TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center" LetterSpacing="1.5" LineHeight="34" />
+          </Border>
+          <Button Classes="link" HorizontalAlignment="Left" Command="{Binding OpenWebAppCommand}">Open Seyf in the browser</Button>
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <Button Grid.Column="1" Classes="danger" Margin="0,0,10,0" Content="THEY DON'T MATCH" Command="{Binding RejectMatchCommand}" />
+            <Button Grid.Column="2" Classes="primary big" Command="{Binding ConfirmMatchCommand}">
+              <StackPanel Orientation="Horizontal" Spacing="10">
+                <v:Icon Data="{StaticResource I.Check}" Width="14" Height="14" Thickness="2.5" />
+                <TextBlock Text="THEY MATCH" VerticalAlignment="Center" />
+              </StackPanel>
+            </Button>
+          </Grid>
+        </StackPanel>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</UserControl>

@@ -1,6 +1,6 @@
 # AGENTS.md — rules for every contributor, human or AI
 
-Seyf is an on-prem file exchange where files are encrypted in the browser and the server never holds plaintext or a usable key. Read `docs/crypto-spec.md` and `docs/BUILD-CONVENTIONS.md` before changing code. Anything below is an invariant: a change that breaks one is a bug, whatever the tests say.
+Seyf is an on-prem file exchange where files are encrypted in a trusted client (the web app in the browser, or the signed Windows desktop app) and the server never holds plaintext or a usable key. Read `docs/crypto-spec.md` and `docs/BUILD-CONVENTIONS.md` before changing code. Anything below is an invariant: a change that breaks one is a bug, whatever the tests say.
 
 ## Layout
 
@@ -10,13 +10,14 @@ Seyf is an on-prem file exchange where files are encrypted in the browser and th
 | `packages/crypto` | `seyf-v1` on `libsodium-wrappers` (standard build). Frozen interface in `src/index.ts` | A — crypto |
 | `apps/api` | NestJS 12 on the **Express** adapter, `pg`, `jose`, AWS SDK v3 | B — backend |
 | `apps/web` | React 19 + Vite 8 static SPA, served by Caddy at `https://seyf.localhost` | UI |
+| `apps/windows` | Windows client: C# .NET 8 + WinFsp, mounts My files as drive `S:` (`docs/windows-client.md`) | Desktop |
 | `apps/viewer` | Sandboxed viewer and policy-check frame at `https://view.seyf.localhost` | UI |
 | `infra/` | Compose, Caddy, Keycloak realm, Postgres init, scripts | C — platform |
 | `tools/` | Blindness test, security check, end-to-end and attack scripts | C — platform |
 
 ## Invariants
 
-1. **Plaintext, file keys and private keys exist only in the browser.** No server code path receives, logs or stores them. The API never generates or escrows key pairs.
+1. **Plaintext, file keys and private keys exist only in trusted clients (the web app and the signed desktop app), never on the server.** No server code path receives, logs or stores them; the desktop app keeps them in memory or under DPAPI, never in a log or an unencrypted temp file. The API never generates or escrows key pairs.
 2. **Deny by default.** Authentication is one global `APP_GUARD`; public routes are marked `@Public()` and listed in the route-walk test. Never path-scoped middleware for auth.
 3. **Authorization reads the database, never the request body.** The caller id is the verified token's `sub`. Every service method calls `policy` before any repository call.
 4. **Uniform refusals.** A transfer that exists but is not yours is `404`, exactly like a missing one. Every failed open is `410 GONE`, whatever the cause.

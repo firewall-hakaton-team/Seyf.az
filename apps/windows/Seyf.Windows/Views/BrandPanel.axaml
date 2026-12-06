@@ -1,0 +1,63 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:v="using:Seyf.Windows.Views"
+             x:Class="Seyf.Windows.Views.BrandPanel">
+  <!-- The art side of the web sign-in screen (apps/web/src/pages/SignIn.tsx, skin.css .si-art): nine rotated rounded
+       squares in lime on a dark lime glow, and one line about what Seyf does. Used by the sign-in and set-up screens. -->
+  <UserControl.Styles>
+    <!-- .si-squares breathes (scale 0.97 to 1.02, 9 s); not when Windows animations are off (MainWindow.reduced). -->
+    <Style Selector="Window:not(.reduced) Viewbox.squares">
+      <Style.Animations>
+        <Animation Duration="0:0:9" IterationCount="INFINITE" PlaybackDirection="Alternate" Easing="SineEaseInOut">
+          <KeyFrame Cue="0%"><Setter Property="ScaleTransform.ScaleX" Value="0.97" /><Setter Property="ScaleTransform.ScaleY" Value="0.97" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="ScaleTransform.ScaleX" Value="1.02" /><Setter Property="ScaleTransform.ScaleY" Value="1.02" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+  </UserControl.Styles>
+
+  <Border Margin="10" CornerRadius="20" ClipToBounds="True" BorderBrush="{StaticResource BorderSubtle}" BorderThickness="1">
+    <Border.Background>
+      <LinearGradientBrush StartPoint="0%,50%" EndPoint="100%,50%">
+        <GradientStop Offset="0" Color="#0B1002" />
+        <GradientStop Offset="1" Color="#050505" />
+      </LinearGradientBrush>
+    </Border.Background>
+    <Grid>
+      <Border>
+        <Border.Background>
+          <RadialGradientBrush Center="50%,52%" GradientOrigin="50%,52%" RadiusX="50%" RadiusY="50%">
+            <GradientStop Offset="0" Color="#38DAF43F" />
+            <GradientStop Offset="0.7" Color="#00DAF43F" />
+          </RadialGradientBrush>
+        </Border.Background>
+      </Border>
+
+      <Viewbox Classes="squares" Stretch="Uniform">
+        <Viewbox.RenderTransform><ScaleTransform /></Viewbox.RenderTransform>
+        <Grid Width="600" Height="600">
+          <Grid.RenderTransform><RotateTransform Angle="45" /></Grid.RenderTransform>
+            <Rectangle Width="520" Height="520" RadiusX="46" RadiusY="46" Stroke="{StaticResource Accent}" StrokeThickness="1.2" Opacity="0.38" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Rectangle Width="466" Height="466" RadiusX="43" RadiusY="43" Stroke="{StaticResource Accent}" StrokeThickness="1.2" Opacity="0.22" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Rectangle Width="412" Height="412" RadiusX="40" RadiusY="40" Stroke="{StaticResource Accent}" StrokeThickness="1.2" Opacity="0.38" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Rectangle Width="358" Height="358" RadiusX="37" RadiusY="37" Stroke="{StaticResource Accent}" StrokeThickness="1.2" Opacity="0.22" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Rectangle Width="304" Height="304" RadiusX="34" RadiusY="34" Stroke="{StaticResource Accent}" StrokeThickness="1.2" Opacity="0.38" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Rectangle Width="250" Height="250" RadiusX="31" RadiusY="31" Stroke="{StaticResource Accent}" StrokeThickness="1.2" Opacity="0.22" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Rectangle Width="196" Height="196" RadiusX="28" RadiusY="28" Stroke="{StaticResource Accent}" StrokeThickness="1.2" Opacity="0.38" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Rectangle Width="142" Height="142" RadiusX="25" RadiusY="25" Stroke="{StaticResource Accent}" StrokeThickness="1.2" Opacity="0.22" HorizontalAlignment="Center" VerticalAlignment="Center" />
+            <Rectangle Width="88" Height="88" RadiusX="22" RadiusY="22" Stroke="{StaticResource Accent}" StrokeThickness="1.2" Opacity="0.38" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        </Grid>
+      </Viewbox>
+
+      <StackPanel Orientation="Horizontal" Spacing="12" Margin="30,28,0,0" HorizontalAlignment="Left" VerticalAlignment="Top">
+        <v:BrandMark Width="30" Height="30" />
+        <TextBlock VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold" LetterSpacing="3" Foreground="White" Text="SEYF" />
+      </StackPanel>
+
+      <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" Margin="24,0">
+        <TextBlock HorizontalAlignment="Center" TextAlignment="Center" FontSize="14" LetterSpacing="3" Foreground="{StaticResource Ink2}" Text="ENCRYPTED ON THIS PC" />
+        <TextBlock HorizontalAlignment="Center" TextAlignment="Center" FontSize="26" FontWeight="SemiBold" LetterSpacing="4" Foreground="White" TextWrapping="Wrap" Text="THE SERVER SEES NOTHING" />
+      </StackPanel>
+    </Grid>
+  </Border>
+</UserControl>

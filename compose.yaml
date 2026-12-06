@@ -24,7 +24,7 @@ x-api-env: &api-env
   OIDC_ISSUER: https://auth.${SEYF_DOMAIN:-seyf.localhost}/realms/seyf
   OIDC_JWKS_URL: http://keycloak:8080/realms/seyf/protocol/openid-connect/certs
   OIDC_AUDIENCE: seyf-api
-  OIDC_AZP: seyf-web
+  OIDC_AZP: seyf-web,seyf-windows # web app and Windows client (docs/windows-client.md)
   S3_INTERNAL_ENDPOINT: http://store:9000
   S3_PUBLIC_ENDPOINT: https://s3.${SEYF_DOMAIN:-seyf.localhost}
   S3_BUCKET: seyf-objects
@@ -251,7 +251,8 @@ services:
       net.ipv4.ip_unprivileged_port_start: "0"
     ports:
       - "127.0.0.1:443:443"
-      - "127.0.0.1:80:80"
+      # Port 80 only redirects to HTTPS. SEYF_HTTP_PORT moves it when another server (IIS) holds 80; 443 stays.
+      - "127.0.0.1:${SEYF_HTTP_PORT:-80}:80"
     volumes:
       - caddy-data:/data
       - caddy-config:/config
