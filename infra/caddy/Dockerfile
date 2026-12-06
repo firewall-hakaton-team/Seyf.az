@@ -23,12 +23,14 @@ COPY apps/viewer apps/viewer
 # Shared crypto test vectors: apps/web/src/lib/keyexport.test.ts imports them and the build type-checks every file in src.
 COPY apps/windows/Seyf.Core.Tests/kats.json apps/windows/Seyf.Core.Tests/kats.json
 ARG SEYF_DOMAIN=seyf.localhost
+# The app's own host; empty means the domain itself.
+ARG SEYF_APP_HOST=
 ENV NODE_ENV=production \
     VITE_OIDC_AUTHORITY=https://auth.${SEYF_DOMAIN}/realms/seyf \
     VITE_OIDC_CLIENT_ID=seyf-web \
-    VITE_APP_ORIGIN=https://${SEYF_DOMAIN} \
     VITE_VIEWER_ORIGIN=https://view.${SEYF_DOMAIN}
-RUN npm run build -w @seyf/contracts \
+RUN export VITE_APP_ORIGIN="https://${SEYF_APP_HOST:-$SEYF_DOMAIN}" \
+ && npm run build -w @seyf/contracts \
  && npm run build -w @seyf/crypto \
  && npm run build -w @seyf/web \
  && npm run build -w @seyf/viewer \
@@ -39,11 +41,16 @@ RUN npm run build -w @seyf/contracts \
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 RUN addgroup -S -g 10080 caddy \
  && adduser -S -D -H -u 10080 -G caddy -h /data caddy \
- && mkdir -p /data/caddy /config/caddy /srv/app /srv/viewer \
+ && mkdir -p /data/caddy /config/caddy /srv/app /srv/viewer /srv/landing \
  && chown -R caddy:caddy /data /config
 COPY infra/caddy/Caddyfile /etc/caddy/Caddyfile
 COPY --from=web /src/apps/web/dist/ /srv/app/
 COPY --from=web /src/apps/viewer/dist/ /srv/viewer/
+# The landing page; its sign-in link points to the app host.
+ARG SEYF_DOMAIN=seyf.localhost
+ARG SEYF_APP_HOST=
+COPY landing/index.html /srv/landing/index.html
+RUN sed -i "s#https://seyf.localhost#https://${SEYF_APP_HOST:-$SEYF_DOMAIN}#g" /srv/landing/index.html
 # Validate with throw-away storage so no CA key is ever baked into a layer.
 RUN XDG_DATA_HOME=/tmp/v XDG_CONFIG_HOME=/tmp/v caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile \
  && rm -rf /tmp/v
