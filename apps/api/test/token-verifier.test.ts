@@ -29,7 +29,7 @@ describe('JoseTokenVerifier against a local JWKS (A9)', () => {
     verifier = new JoseTokenVerifier({
       issuer: ISSUER,
       audience: 'seyf-api',
-      azp: 'seyf-web',
+      azp: ['seyf-web', 'seyf-windows'],
       jwks: createRemoteJWKSet(new URL(`http://127.0.0.1:${port}/certs`)),
     });
   });
@@ -72,6 +72,9 @@ describe('JoseTokenVerifier against a local JWKS (A9)', () => {
   it('rejects a wrong issuer', async () => rejects(await sign({ ...good, iss: 'https://auth.seyf.localhost/realms/other' })));
   it('rejects an issuer that differs only by a trailing slash', async () => rejects(await sign({ ...good, iss: ISSUER + '/' })));
   it('rejects a wrong audience', async () => rejects(await sign({ ...good, aud: 'account' })));
+  it('accepts the desktop client (seyf-windows) from the allow-list', async () => {
+    expect((await verifier.verify(await sign({ ...good, azp: 'seyf-windows' }))).sub).toBe(sub);
+  });
   it('rejects a wrong azp (token from a second client)', async () => rejects(await sign({ ...good, azp: 'other-client' })));
   it('rejects a missing azp', async () => rejects(await sign({ ...good, azp: undefined })));
   it('rejects an expired token', async () => {

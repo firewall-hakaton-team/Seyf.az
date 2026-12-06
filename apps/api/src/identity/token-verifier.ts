@@ -26,9 +26,10 @@ function str(v: unknown, max: number): string {
   return typeof v === 'string' ? v.slice(0, max) : '';
 }
 
-/** Maps a verified payload to claims; shared by the real adapter so the mapping is tested once. */
-export function claimsFromPayload(payload: JWTPayload, expectedAzp: string): VerifiedClaims {
-  if (payload.azp !== expectedAzp) throw new TokenRejected('azp');
+/** Maps a verified payload to claims; shared by the real adapter so the mapping is tested once.
+ *  `allowedAzp` lists the trusted clients (the web app and the desktop app); anything else is rejected. */
+export function claimsFromPayload(payload: JWTPayload, allowedAzp: readonly string[]): VerifiedClaims {
+  if (typeof payload.azp !== 'string' || !allowedAzp.includes(payload.azp)) throw new TokenRejected('azp');
   // Keycloak marks ID tokens typ "ID" and access tokens typ "Bearer".
   if (payload.typ !== undefined && payload.typ !== 'Bearer') throw new TokenRejected('typ');
   if (!isUuidV4(payload.sub)) throw new TokenRejected('sub');
@@ -43,7 +44,7 @@ export function claimsFromPayload(payload: JWTPayload, expectedAzp: string): Ver
 export interface JoseVerifierOptions {
   issuer: string;
   audience: string;
-  azp: string;
+  azp: readonly string[];
   jwks: JWTVerifyGetKey;
 }
 

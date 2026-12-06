@@ -19,8 +19,16 @@ for _ in $(seq 1 20); do
   curl -sk -o /dev/null https://seyf.localhost/ || true
   sleep 1
 done
-compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > "$OUT"
+compose exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > "$OUT.tmp" || true
+if ! [ -s "$OUT.tmp" ]; then
+  rm -f "$OUT.tmp"
+  echo "could not read Caddy's root certificate (is the caddy container running?)" >&2
+  exit 1
+fi
+mv "$OUT.tmp" "$OUT"
 chmod 644 "$OUT"
+# Back on for the host tools below (openssl needs /c/... converted to C:/...).
+unset MSYS_NO_PATHCONV
 
 echo "Caddy local root CA written to: $OUT"
 openssl x509 -in "$OUT" -noout -subject -enddate -fingerprint -sha256 | sed 's/^/  /'

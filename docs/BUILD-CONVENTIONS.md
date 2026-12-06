@@ -50,6 +50,7 @@ Caddy publishes `127.0.0.1:443` and `127.0.0.1:80` only. Every other service is 
 
 ## Web build (apps/web, apps/viewer)
 
+- Build the shared packages first, once after `npm ci` and after changing them: `npm run build -w @seyf/contracts -w @seyf/crypto` (as CI does). The apps import their compiled output, so without it `tsc` fails with TS2307 on `@seyf/contracts`. `npm run build` at the root does everything in workspace order.
 - `npm run build -w @seyf/web` → `apps/web/dist`; `npm run build -w @seyf/viewer` → `apps/viewer/dist`.
 - Build-time constants (Vite `import.meta.env`, with these defaults): `VITE_OIDC_AUTHORITY=https://auth.seyf.localhost/realms/seyf`, `VITE_OIDC_CLIENT_ID=seyf-web`, `VITE_APP_ORIGIN=https://seyf.localhost`, `VITE_VIEWER_ORIGIN=https://view.seyf.localhost`.
 - No inline scripts, no `eval`, no service worker, no source maps in production, no third-party CDN, fonts self-hosted.
