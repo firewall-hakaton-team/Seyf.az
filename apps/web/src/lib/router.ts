@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 
 export type Route =
   | { name: 'inbox' }
+  | { name: 'recent' }
   | { name: 'sent' }
   | { name: 'send' }
   | { name: 'transfer'; id: string }
@@ -28,6 +29,8 @@ export function parseRoute(path: string): Route {
   switch (p) {
     case '/':
       return { name: 'inbox' };
+    case '/recent':
+      return { name: 'recent' };
     case '/sent':
       return { name: 'sent' };
     case '/send':

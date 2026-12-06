@@ -4530,3 +4530,7 @@ a.appdl-row:hover {
     transition-duration: 1ms;
   }
 }
+
+/* Phone inbox in two screens (apps/mobile): the link between "/" and "/recent". */
+.ib-more { align-self: stretch; margin: 4px 0 0; justify-content: center; text-decoration: none; }
+.ib-grid > .ib-more { grid-column: 1 / -1; }
