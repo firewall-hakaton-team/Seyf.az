@@ -25,16 +25,17 @@ import { VerifyDialog, type VerifyTarget } from '../components/VerifyDialog';
 import { ViewerFrame } from '../components/ViewerFrame';
 import { DropZone } from '../components/DropZone';
 import { DrawnTick, ProgressButton } from '../components/feedback';
-import { Badge, Banner, Button, CopyButton, Dialog, Fingerprint, LabelChip, PageHead, initials, More } from '../components/ui';
+import { Badge, Banner, Button, CopyButton, Dialog, Fingerprint, LabelChip, PageHead, initials, More, useNow } from '../components/ui';
 import { api, ApiError, uploadWithRetry } from '../lib/api';
 import { armDocx, canaryUrl, CanaryError, isDocx, newCanary } from '../lib/canary';
 import { toArrayBuffer } from '../lib/bytes';
 import { useApp } from '../lib/context';
 import { ENV } from '../lib/env';
-import { formatBytes, formatHours, isoSeconds } from '../lib/format';
+import { formatBytes, isoSeconds } from '../lib/format';
+import { adjustForLabel, defaultExpiry, latestFor, MIN_CUSTOM_MS, presetsFor, resolveExpiry, toLocalInput, type Expiry } from '../lib/expiry';
 import { DOC_KIND_LABEL, declaredKind } from '../lib/doctype';
 import { extensionOf, sanitizeFileName } from '../lib/filename';
-import { LABEL_INFO, OVERRIDE_INFO, RULE_INFO, VERDICT_INFO, expiryChoices } from '../lib/labels';
+import { LABEL_INFO, OVERRIDE_INFO, RULE_INFO, VERDICT_INFO } from '../lib/labels';
 import { navigate } from '../lib/router';
 import { acceptKeyChange, checkContact, TrustError, type CheckedContact } from '../lib/trust';
 import type { ViewerChannel } from '../lib/viewer';
@@ -98,10 +99,17 @@ interface Sent {
 // Same shape the API accepts for a guest e-mail (transfers.dto.ts).
 const GUEST_EMAIL = /^[^\s\u0000-\u001f\u007f@<>"',;]{1,64}@[^\s\u0000-\u001f\u007f@<>"',;]{1,255}$/;
 
-function defaults(label: Label): { expiry: number; opens: number } {
-  const r = LABEL_RULES[label];
-  return { expiry: Math.min(168, r.maxExpiryHours), opens: Math.min(3, r.maxOpensMax) };
+function defaultOpens(label: Label): number {
+  return Math.min(3, LABEL_RULES[label].maxOpensMax);
 }
+
+const PRESET_NAME: Record<number, string> = { 24: '1 day', 168: '7 days', 720: '30 days' };
+const presetName = (h: number) => PRESET_NAME[h] ?? (h % 24 === 0 ? `${h / 24} days` : `${h} hours`);
+const whenFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const when = (d: Date) => whenFmt.format(d);
+
+/** How many names a summary row lists before "+ N more". */
+const SUMMARY_NAMES = 3;
 
 const nextPaint = () => new Promise<void>((r) => requestAnimationFrame(() => setTimeout(r, 0)));
 
@@ -138,8 +146,9 @@ export function SendPage() {
 
   /* classification */
   const [label, setLabel] = useState<Label>('internal');
-  const [expiry, setExpiry] = useState(defaults('internal').expiry);
-  const [opens, setOpens] = useState(defaults('internal').opens);
+  const [expiry, setExpiry] = useState<Expiry>(defaultExpiry('internal'));
+  const [opens, setOpens] = useState(defaultOpens('internal'));
+  const now = useNow(30_000);
   const [override, setOverride] = useState<OverrideReason | null>(null);
   const [wantReceipt, setWantReceipt] = useState(false);
   const [wantCanary, setWantCanary] = useState(false);
@@ -301,8 +310,7 @@ export function SendPage() {
   const chooseLabel = (l: Label) => {
     setLabel(l);
     const r = LABEL_RULES[l];
-    const d = defaults(l);
-    setExpiry((h) => (h <= r.maxExpiryHours ? h : d.expiry));
+    setExpiry((e) => adjustForLabel(e, l));
     setOpens((n) => Math.min(Math.max(1, n), r.maxOpensMax));
   };
 
@@ -324,7 +332,8 @@ export function SendPage() {
   const scanSubject = files.find((f) => f.scan.s === 'done' && f.scan.verdict === 'not-scanned') ?? files[0];
   const guestsRefused = guests.length > 0 && !rule.allowsGuests;
   const canaryOk = files.length === 1 && isDocx(files[0]!.name, files[0]!.type);
-  const canSend = files.length > 0 && recipients.length + guests.length > 0 && !guestsRefused && !blocked && scanSettled && (!needsOverride || override !== null) && stage === null;
+  const expires = resolveExpiry(expiry, label, now, when);
+  const canSend = files.length > 0 && recipients.length + guests.length > 0 && !guestsRefused && !blocked && scanSettled && (!needsOverride || override !== null) && expires.ok && stage === null;
 
   /* ---------- send ---------- */
   const send = async () => {
@@ -339,7 +348,14 @@ export function SendPage() {
       await nextPaint();
       const t0 = Date.now();
       const createdAt = isoSeconds(new Date(t0));
-      const expiresAt = isoSeconds(new Date(t0 + expiry * 3_600_000));
+      // Re-checked at the moment of sending: a custom time can pass while the form is open.
+      const exp = resolveExpiry(expiry, label, t0, when);
+      if (!exp.ok) {
+        setSendError(exp.error);
+        setStage(null);
+        return;
+      }
+      const expiresAt = isoSeconds(exp.at);
       // Trust gate: only verified, pinned or first-contact keys reach the sealing step; a changed key
       // must have been accepted explicitly above (canSend is false while any recipient is 'changed').
       // Leak canary (#68): only for a single DOCX. The armed copy is what gets encrypted; the token
@@ -636,18 +652,43 @@ export function SendPage() {
                 </label>
               ))}
             </div>
-            <div className="grid-2">
-              <div className="field">
-                <span className="field-label">Expires after</span>
-                <select className="input select" aria-label="Expiry" value={expiry} onChange={(e) => setExpiry(Number(e.target.value))}>
-                  {expiryChoices(label).map((h) => (
-                    <option key={h} value={h}>
-                      {formatHours(h)}
-                    </option>
+            <fieldset className="field expiry" data-shot="expiry">
+                <legend className="field-label">Expires after</legend>
+                <div className="segmented" role="radiogroup" aria-label="Expires after">
+                  {presetsFor(label).map((h) => (
+                    <label key={h} className="seg">
+                      <input type="radio" name="expiry" checked={expiry.kind === 'preset' && expiry.hours === h} onChange={() => setExpiry({ kind: 'preset', hours: h })} />
+                      <span>{presetName(h)}</span>
+                    </label>
                   ))}
-                </select>
-                <span className="field-hint">Up to {formatHours(rule.maxExpiryHours)} for this label</span>
-              </div>
+                  <label className="seg">
+                    <input
+                      type="radio"
+                      name="expiry"
+                      aria-label="Custom"
+                      checked={expiry.kind === 'custom'}
+                      onChange={() => setExpiry({ kind: 'custom', local: toLocalInput(new Date(Math.min(now + 3 * 86_400_000, latestFor(label, now).getTime()))) })}
+                    />
+                    <span>Custom</span>
+                  </label>
+                </div>
+                {expiry.kind === 'custom' ? (
+                  <input
+                    className="input"
+                    type="datetime-local"
+                    aria-label="Expiry date and time"
+                    value={expiry.local}
+                    min={toLocalInput(new Date(now + MIN_CUSTOM_MS))}
+                    max={toLocalInput(latestFor(label, now))}
+                    onChange={(e) => setExpiry({ kind: 'custom', local: e.target.value })}
+                    aria-invalid={!expires.ok || undefined}
+                    aria-describedby="expiry-note"
+                  />
+                ) : null}
+                <span id="expiry-note" className={expires.ok ? 'field-hint' : 'field-error'} role={expires.ok ? undefined : 'alert'}>
+                  {expires.ok ? `Expires ${when(expires.at)}. ${LABEL_INFO[label].title} allows up to ${presetName(rule.maxExpiryHours)}.` : expires.error}
+                </span>
+              </fieldset>
               <div className="field">
                 <span className="field-label">Opens per recipient</span>
                 <div className="stepper">
@@ -661,7 +702,6 @@ export function SendPage() {
                 </div>
                 <span className="field-hint">Up to {rule.maxOpensMax} for this label</span>
               </div>
-            </div>
             <label className="check">
               <input
                 type="checkbox"
@@ -738,69 +778,102 @@ export function SendPage() {
         </div>
 
         {/* Summary */}
-        <aside className="card sticky-side">
+        <aside className="card sticky-side summary" aria-labelledby="summary-title" data-shot="summary">
           <div className="card-head">
-            <h3>Summary</h3>
+            <h2 id="summary-title">Summary</h2>
           </div>
           <div className="card-body stack">
-            <dl className="kv">
-              <dt>Label</dt>
-              <dd>
-                <LabelChip label={label} />
-              </dd>
-              <dt>Files</dt>
-              <dd>
-                {files.length === 0 ? (
-                  <span className="muted">not chosen</span>
-                ) : files.length === 1 ? (
-                  sanitizeFileName(files[0]!.name)
-                ) : (
-                  `${files.length} files, ${formatBytes(totalSize)}`
-                )}
-              </dd>
-              <dt>Recipients</dt>
-              <dd>
-                {recipients.length + guests.length ? (
-                  <>
-                    {recipients.length}
-                    {guests.length ? ` + ${guests.length} guest${guests.length > 1 ? 's' : ''}` : ''}
-                  </>
-                ) : (
-                  <span className="muted">none yet</span>
-                )}
-              </dd>
-              <dt>Expires</dt>
-              <dd>after {formatHours(expiry)}</dd>
-              <dt>Opens</dt>
-              <dd>{opens} per recipient</dd>
-              <dt>Watermark</dt>
-              <dd>
-                {!rule.watermark ? (
-                  'No'
-                ) : files.length === 0 ? (
-                  'PDF, DOCX, XLSX'
-                ) : singleKind ? (
-                  `Yes (${DOC_KIND_LABEL[singleKind]} viewer)`
-                ) : unviewable.length === 0 ? (
-                  'Yes'
-                ) : (
-                  <span className="warn-text">{files.length === 1 ? 'No, type not supported' : `Not for ${unviewable.length} of ${files.length} files`}</span>
-                )}
-              </dd>
-              <dt>Content check</dt>
-              <dd>
-                {files.length === 0 ? (
-                  <span className="muted">not yet</span>
-                ) : !scanSettled ? (
-                  'Checking…'
-                ) : scan.s === 'done' && scan.verdict === 'clean' ? (
-                  'No sensitive data found'
-                ) : scan.s === 'done' && scan.verdict === 'flagged' ? (
-                  <span className="warn-text">Sensitive data found</span>
-                ) : (
-                  <span className="warn-text">Not checked</span>
-                )}
-              </dd>
+            <dl className="sum">
+              <div>
+                <dt>Files</dt>
+                <dd>
+                  {files.length === 0 ? (
+                    <span className="muted">None yet</span>
+                  ) : (
+                    <>
+                      <ul className="sum-list">
+                        {files.slice(0, SUMMARY_NAMES).map((f) => (
+                          <li key={f.id} className="ellipsis" title={sanitizeFileName(f.name)}>
+                            {sanitizeFileName(f.name)}
+                          </li>
+                        ))}
+                      </ul>
+                      <span className="muted small">
+                        {files.length > SUMMARY_NAMES ? `+ ${files.length - SUMMARY_NAMES} more · ` : ''}
+                        {files.length} {files.length === 1 ? 'file' : 'files'}, {formatBytes(totalSize)}
+                      </span>
+                    </>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>To</dt>
+                <dd>
+                  {recipients.length + guests.length === 0 ? (
+                    <span className="muted">No one yet</span>
+                  ) : (
+                    <>
+                      <ul className="sum-list">
+                        {[...recipients.map((r) => ({ k: r.userId, t: r.displayName || r.email, g: false })), ...guests.map((g) => ({ k: g, t: g, g: true }))]
+                          .slice(0, SUMMARY_NAMES)
+                          .map((x) => (
+                            <li key={x.k} className="ellipsis" title={x.t}>
+                              {x.t}
+                              {x.g ? <span className="muted"> (guest)</span> : null}
+                            </li>
+                          ))}
+                      </ul>
+                      {recipients.length + guests.length > SUMMARY_NAMES ? <span className="muted small">+ {recipients.length + guests.length - SUMMARY_NAMES} more</span> : null}
+                    </>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Label</dt>
+                <dd>
+                  <LabelChip label={label} />
+                </dd>
+              </div>
+              <div>
+                <dt>Expires</dt>
+                <dd>{expires.ok ? when(expires.at) : <span className="danger-text">Fix the date</span>}</dd>
+              </div>
+              <div>
+                <dt>Opens</dt>
+                <dd>{opens} per recipient</dd>
+              </div>
+              <div>
+                <dt>Watermark</dt>
+                <dd>
+                  {!rule.watermark ? (
+                    'No'
+                  ) : files.length === 0 ? (
+                    'PDF, DOCX, XLSX'
+                  ) : singleKind ? (
+                    `Yes (${DOC_KIND_LABEL[singleKind]} viewer)`
+                  ) : unviewable.length === 0 ? (
+                    'Yes'
+                  ) : (
+                    <span className="warn-text">{files.length === 1 ? 'No, type not supported' : `Not for ${unviewable.length} of ${files.length} files`}</span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>Content check</dt>
+                <dd>
+                  {files.length === 0 ? (
+                    <span className="muted">Not yet</span>
+                  ) : !scanSettled ? (
+                    'Checking…'
+                  ) : scan.s === 'done' && scan.verdict === 'clean' ? (
+                    'No sensitive data found'
+                  ) : scan.s === 'done' && scan.verdict === 'flagged' ? (
+                    <span className="warn-text">Sensitive data found</span>
+                  ) : (
+                    <span className="warn-text">Not checked</span>
+                  )}
+                </dd>
+              </div>
             </dl>
             {firstContacts > 0 ? (
               <Banner tone="warn" title={`${firstContacts} new contact${firstContacts > 1 ? 's' : ''}, not verified`}>
@@ -839,7 +912,7 @@ export function SendPage() {
               disabled={!canSend}
               onClick={() => void send()}
             />
-            {!canSend && stage === null ? <p className="muted tiny">{whyDisabled(files.length > 0, recipients.length + guests.length, blocked, scan, needsOverride && !override, guestsRefused)}</p> : null}
+            {!canSend && stage === null ? <p className="muted tiny">{whyDisabled(files.length > 0, recipients.length + guests.length, blocked, scan, needsOverride && !override, guestsRefused, expires.ok)}</p> : null}
           </div>
           <div className="card-foot small">
             <More label="What the server sees">
@@ -902,13 +975,14 @@ export function SendPage() {
   );
 }
 
-function whyDisabled(hasFile: boolean, n: number, blocked: boolean, scan: Scan, needReason: boolean, guestsRefused: boolean): string {
+function whyDisabled(hasFile: boolean, n: number, blocked: boolean, scan: Scan, needReason: boolean, guestsRefused: boolean, expiryOk: boolean): string {
   if (!hasFile) return 'Choose a file.';
   if (n === 0) return 'Add at least one recipient or guest.';
   if (guestsRefused) return 'This label does not allow guest links.';
   if (blocked) return 'Review the changed key.';
   if (scan.s !== 'done') return 'Checking the file…';
   if (needReason) return 'Choose a reason or raise the label.';
+  if (!expiryOk) return 'Fix the expiry date.';
   return '';
 }
 
