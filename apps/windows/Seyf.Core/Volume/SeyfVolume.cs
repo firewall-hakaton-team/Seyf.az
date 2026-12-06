@@ -106,7 +106,9 @@ public sealed class SeyfVolume : IDisposable
     private volatile bool _disposed;
     private int _disposeOnce;
 
-    public Node Root { get; } = new() { Id = "", ParentId = null, Name = "", IsDir = true };
+    /// <summary>The drive root. Its times are when this volume was opened: the server has no root folder to date it, and a
+    /// default (year 1) time is outside what Windows can represent (FILETIME starts in 1601).</summary>
+    public Node Root { get; } = new() { Id = "", ParentId = null, Name = "", IsDir = true, Created = DateTimeOffset.UtcNow, Modified = DateTimeOffset.UtcNow };
 
     public SeyfVolume(IStorageApi api, IdentityKeys keys, VolumeOptions? options = null)
     {

@@ -26,6 +26,7 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
     private readonly byte[] _fileSd = Sd(inherit: false);
     private readonly byte[] _dirSd = Sd(inherit: true);
     private readonly ConcurrentDictionary<FileHandle, byte> _open = new();
+    private readonly FileIds _ids = new();
 
     /// <summary>Uploads every file still being written (before lock or unmount). False if any upload failed.</summary>
     public bool FlushAll(CancellationToken ct)
@@ -383,20 +384,20 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
     private static uint Attributes(Node n) =>
         n.IsDir ? AttrDirectory : AttrArchive | (n.Readable && n.Finished ? 0 : AttrReadOnly);
 
-    private static FileInfo Info(Node n)
+    private FileInfo Info(Node n)
     {
         var size = (ulong)Math.Max(0, n.Size);
-        var modified = (ulong)n.Modified.ToFileTime();
+        var modified = FsInfo.FileTime(n.Modified);
         return new FileInfo
         {
             FileAttributes = Attributes(n),
             FileSize = size,
             AllocationSize = (size + 4095) / 4096 * 4096,
-            CreationTime = (ulong)(n.Created == default ? n.Modified : n.Created).ToFileTime(),
+            CreationTime = FsInfo.FileTime(n.Created == default ? n.Modified : n.Created),
             LastAccessTime = modified,
             LastWriteTime = modified,
             ChangeTime = modified,
-            IndexNumber = 0,
+            IndexNumber = _ids.Of(n),
             HardLinks = 0,
         };
     }
