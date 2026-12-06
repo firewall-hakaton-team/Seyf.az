@@ -4,14 +4,14 @@ import { api } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { signOut } from '../lib/auth';
 import { useTheme } from '../lib/theme';
-import { IconChevronDown, IconLogout, IconMoon, IconSun } from './Icons';
+import { IconChevronDown, IconLogout } from './Icons';
 import { PersonArt } from './PersonArt';
 import { Link } from './ui';
 
 /*
  * Navbar tools: a bell, the theme button and the profile with its name and a chevron, divided by hairlines.
- * The theme switch slides left (light, sun) and right (dark, moon); both icons stay visible in the track and
- * the knob carries the active one. Pure CSS state, no style attributes: CSP style-src 'self'.
+ * The theme switch is a small sky: day (sun, halo, clouds) on the left, night (moon with craters, stars) on the
+ * right. Only transform and opacity animate. Pure CSS state, no style attributes: CSP style-src 'self'.
  */
 
 function Bell() {
@@ -33,17 +33,30 @@ function ThemeSwitch() {
       aria-checked={dark}
       aria-label="Dark mode"
       title={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-      className={dark ? 'nt-theme on' : 'nt-theme'}
+      className={dark ? 'dn on' : 'dn'}
       onClick={toggle}
     >
-      <span className="nt-theme-ico sun" aria-hidden="true">
-        <IconSun />
+      <span className="dn-sky" aria-hidden="true">
+        <span className="dn-night" />
+        <span className="dn-halo" />
+        <span className="dn-stars">
+          <i />
+          <i />
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className="dn-clouds">
+          <i />
+          <i />
+        </span>
       </span>
-      <span className="nt-theme-ico moon" aria-hidden="true">
-        <IconMoon />
-      </span>
-      <span className="nt-theme-knob" aria-hidden="true">
-        {dark ? <IconMoon /> : <IconSun />}
+      <span className="dn-knob" aria-hidden="true">
+        <span className="dn-moon">
+          <i />
+          <i />
+          <i />
+        </span>
       </span>
     </button>
   );
