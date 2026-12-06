@@ -17,6 +17,7 @@ export type Route =
   | { name: 'guest'; linkId: string }
   | { name: 'requests' }
   | { name: 'guardian-requests' }
+  | { name: 'install' }
   | { name: 'request-upload'; requestId: string }
   | { name: 'not-found' };
 
@@ -51,6 +52,8 @@ export function parseRoute(path: string): Route {
       return { name: 'requests' };
     case '/guardian-requests':
       return { name: 'guardian-requests' };
+    case '/install':
+      return { name: 'install' };
   }
   const m = /^\/t\/([^/]+)$/.exec(p);
   if (m && UUID.test(m[1] ?? '')) return { name: 'transfer', id: m[1] as string };
