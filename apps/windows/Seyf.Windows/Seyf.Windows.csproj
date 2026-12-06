@@ -46,4 +46,11 @@
     <!-- Demo-mode test identity (never a real account): the same vectors the crypto tests use. -->
     <EmbeddedResource Include="..\Seyf.Core.Tests\kats.json" LogicalName="Seyf.Windows.demo-kats.json" />
   </ItemGroup>
+  <!-- winfsp.net finds its own version through Assembly.Location, which is empty for an assembly inside a single-file
+       bundle: keep winfsp-msil.dll next to Seyf.exe, or the published app cannot mount the drive. -->
+  <Target Name="KeepWinFspOutOfBundle" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Update="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'winfsp-msil.dll'" ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
 </Project>

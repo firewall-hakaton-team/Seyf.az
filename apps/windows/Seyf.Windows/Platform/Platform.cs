@@ -12,6 +12,8 @@ internal interface IDriveMount : IDisposable
 {
     /// <summary>Uploads every file still being written. False if any upload failed.</summary>
     bool FlushAll(CancellationToken ct);
+    /// <summary>Files whose last save failed and whose changes are only in memory on this PC.</summary>
+    int FailedSaves { get; }
 }
 
 /// <summary>What differs between Windows (DPAPI, Credential Manager, WinFsp) and the offline demo on other systems.</summary>
@@ -49,18 +51,22 @@ internal sealed class WindowsPlatform : IPlatform
     internal static IDriveMount MountWinFsp(SeyfVolume volume, string driveLetter, Action touch, Action<string> report)
     {
         var fs = new SeyfFileSystem(volume, touch, report);
-        var host = new FileSystemHost(fs);
+        FileSystemHost? host = null;
         DriveIcon.Set(driveLetter); // before the drive appears, so Explorer shows "Seyf (S:)" with the Seyf icon at once
         int status;
         try
         {
+            host = new FileSystemHost(fs);
             status = host.MountEx(driveLetter, 0, null, false, 0);
         }
-        catch (Exception e) when (e is DllNotFoundException or TypeInitializationException or BadImageFormatException)
+        catch (Exception e) when (e is DllNotFoundException or TypeInitializationException or BadImageFormatException or TypeLoadException or ArgumentException)
         {
-            host.Dispose();
+            host?.Dispose();
             DriveIcon.Remove(driveLetter);
-            throw new InvalidOperationException("WinFsp is not installed. Install it from winfsp.dev, then try again.");
+            var inner = e is TypeInitializationException { InnerException: { } i } ? i : e;
+            throw new InvalidOperationException(inner is DllNotFoundException
+                ? "WinFsp is not installed. Install it from winfsp.dev, then try again."
+                : $"WinFsp couldn't be loaded ({inner.GetType().Name}: {inner.Message}). Reinstall WinFsp from winfsp.dev.");
         }
         if (status != NtStatus.Success)
         {
@@ -95,6 +101,7 @@ internal sealed class WindowsPlatform : IPlatform
     private sealed class WinFspMount(FileSystemHost host, SeyfFileSystem fs, string driveLetter, BadgeServer badges) : IDriveMount
     {
         public bool FlushAll(CancellationToken ct) => fs.FlushAll(ct);
+        public int FailedSaves => fs.FailedSaves;
 
         public void Dispose()
         {
