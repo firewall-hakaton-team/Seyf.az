@@ -145,6 +145,18 @@ public sealed partial class DriveViewModel : ViewModelBase
     public string MountDetail => IsMounted
         ? "Open, edit and save from any app. Files are encrypted before they leave this PC."
         : MountUnavailable ?? $"Turn on to use My files as drive {DriveLetter} in every app.";
+    /// <summary>Stays in the sidebar (a toast goes away): why the drive couldn't be shown, or files that failed to save.</summary>
+    public string? DriveProblem => _mountError is not null && !IsMounted ? _mountError
+        : S.FailedSaves switch
+        {
+            0 => null,
+            1 => "1 file couldn't be saved. Its changes are kept on this PC only, until it is saved again.",
+            var n => $"{n} files couldn't be saved. Their changes are kept on this PC only, until they are saved again.",
+        };
+    public bool HasDriveProblem => DriveProblem is not null;
+    private string? _mountError;
+    private int _lastFailed;
+    private DispatcherTimer? _problemTimer;
     public string CurrentPath => _path.Count == 0 ? "\\" : "\\" + string.Join('\\', _path.Select(n => n.Name));
     public string FolderName => _path.Count == 0 ? "My files" : _path[^1].Name;
     public bool CanGoUp => _path.Count > 0;
@@ -179,8 +191,18 @@ public sealed partial class DriveViewModel : ViewModelBase
     internal void Attach()
     {
         RaiseAll();
+        _problemTimer?.Start();
         if (_attached) return;
         _attached = true;
+        // Failed saves clear when a save works again, with no event to say so: look once a second while attached.
+        _problemTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) =>
+        {
+            if (S.FailedSaves == _lastFailed) return;
+            _lastFailed = S.FailedSaves;
+            OnPropertyChanged(nameof(DriveProblem));
+            OnPropertyChanged(nameof(HasDriveProblem));
+        });
+        _problemTimer.Start();
         _ = Load();
         _ = LoadUsage();
         if (S.Config.MountOnUnlock && CanMount && !S.IsMounted) _ = ToggleMount();
@@ -188,6 +210,7 @@ public sealed partial class DriveViewModel : ViewModelBase
 
     internal void Detach()
     {
+        _problemTimer?.Stop();
         _loadGen++;
         foreach (var t in Transfers) t.Cts.Cancel();
         Items.Clear();
@@ -198,7 +221,7 @@ public sealed partial class DriveViewModel : ViewModelBase
 
     private void RaiseAll()
     {
-        foreach (var p in new[] { nameof(IsMounted), nameof(DriveLetter), nameof(MountTitle), nameof(MountDetail), nameof(CanMount), nameof(CanToggleMount), nameof(MountUnavailable), nameof(Email), nameof(DisplayName), nameof(Initials) })
+        foreach (var p in new[] { nameof(IsMounted), nameof(DriveLetter), nameof(MountTitle), nameof(MountDetail), nameof(DriveProblem), nameof(HasDriveProblem), nameof(CanMount), nameof(CanToggleMount), nameof(MountUnavailable), nameof(Email), nameof(DisplayName), nameof(Initials) })
             OnPropertyChanged(p);
     }
 
@@ -694,7 +717,19 @@ public sealed partial class DriveViewModel : ViewModelBase
                     }))
                     _shell.Notify($"{DriveLetter} removed from File Explorer.");
             }
-            else if (await _shell.RunAsync(S.MountAsync))
+            else if (await _shell.RunAsync(async () =>
+                     {
+                         try
+                         {
+                             await S.MountAsync();
+                             _mountError = null;
+                         }
+                         catch (Exception e) when (e is not OperationCanceledException)
+                         {
+                             _mountError = "Couldn't show the drive: " + ShellViewModel.Describe(e);
+                             throw;
+                         }
+                     }))
             {
                 _shell.Notify($"Your files are in File Explorer as {S.MountedAs}");
             }
@@ -798,6 +833,65 @@ public sealed partial class SettingsViewModel : ViewModelBase
 
     public IReadOnlyList<string> DriveLetters { get; }
     public bool IsDemo => _shell.IsDemo;
+
+    /// <summary>Demo only: make uploads slow or fail on purpose (to see the syncing and failed badges). Applies at once.</summary>
+    private DemoOptions? Demo => (_shell.Session.Backend as DemoBackend)?.Options;
+    public bool DemoSlowUploads
+    {
+        get => Demo?.UploadDelay > TimeSpan.Zero;
+        set
+        {
+            if (Demo is not { } d) return;
+            d.UploadDelay = value ? (d.UploadDelay > TimeSpan.Zero ? d.UploadDelay : DemoOptions.SlowDefault) : TimeSpan.Zero;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DemoSlowText));
+        }
+    }
+    public string DemoSlowText => $"Slow uploads ({(Demo?.UploadDelay > TimeSpan.Zero ? Demo.UploadDelay : DemoOptions.SlowDefault).TotalSeconds:0.#} s per 4 MB)";
+    public bool DemoFailUploads
+    {
+        get => Demo?.FailUploads == true;
+        set
+        {
+            if (Demo is not { } d) return;
+            d.FailUploads = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>File Explorer status badges: a one-time setup with admin (Explorer only reads overlay handlers per PC).</summary>
+    public bool BadgesAvailable => OperatingSystem.IsWindows();
+    [ObservableProperty] private bool _badgesInstalled = OperatingSystem.IsWindows() && Platform.BadgeInstall.IsInstalled();
+    [ObservableProperty] private bool _badgesBusy;
+    [ObservableProperty] private string? _badgesNote;
+
+    [RelayCommand]
+    private Task SetUpBadges() => RunBadges("--install-badges");
+
+    [RelayCommand]
+    private Task RemoveBadges() => RunBadges("--uninstall-badges");
+
+    private async Task RunBadges(string arg)
+    {
+        if (!OperatingSystem.IsWindows() || BadgesBusy) return;
+        BadgesBusy = true;
+        try
+        {
+            // A separate Seyf.exe asks Windows for admin permission (UAC) for this one step; this window stays as it is.
+            var install = arg == "--install-badges";
+            var (_, message) = await Task.Run(() => OperatingSystem.IsWindows() ? Platform.BadgeInstall.Elevate(install) : (0, ""));
+            BadgesInstalled = Platform.BadgeInstall.IsInstalled();
+            BadgesNote = message;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            BadgesNote = "Seyf couldn't start the setup: " + e.Message;
+        }
+        finally
+        {
+            BadgesBusy = false;
+        }
+    }
     public string Version => "Seyf for Windows " + (typeof(SettingsViewModel).Assembly.GetName().Version?.ToString(3) ?? "");
 
     internal SettingsViewModel(ShellViewModel shell, Action close)

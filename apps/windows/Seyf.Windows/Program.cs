@@ -17,8 +17,17 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (OperatingSystem.IsWindows() && (args.Contains("--install-badges") || args.Contains("--uninstall-badges")))
+            return BadgeInstall.Run(install: args.Contains("--install-badges"),
+                args.FirstOrDefault(a => a.StartsWith("--result=", StringComparison.Ordinal))?["--result=".Length..]);
         var demo = args.Contains("--demo") || !OperatingSystem.IsWindows();
         if (OperatingSystem.IsWindows() && !demo) return RunWindows(args);
+        if (OperatingSystem.IsWindows())
+        {
+            CrashDumps.Exclude(); // the demo drive can hold real files copied into it
+            DriveIcon.RemoveStale(); // a crash left the drive icon and label behind
+            BadgeServer.RemoveStale(); // and the drive letter published for the Explorer badges
+        }
         return Run(args, demo: true, exitEvent: null, showEvent: null);
     }
 
@@ -36,6 +45,8 @@ internal static class Program
         }
         if (args.Contains("--exit")) return 0;
         CrashDumps.Exclude();
+        DriveIcon.RemoveStale(); // only the first instance gets here, so no running Seyf owns those entries
+        BadgeServer.RemoveStale();
         return Run(args, demo: false, exitEvent, showEvent);
     }
 
@@ -61,7 +72,7 @@ internal static class Program
         if (demo)
         {
             platform = new DemoPlatform();
-            backend = new DemoBackend();
+            backend = new DemoBackend(DemoOptions.FromArgs(args)); // --demo-slow-upload[=s], --demo-fail-uploads, --demo-attention
             // The demo uses the public test identity; its "stored keys" go to a throwaway folder deleted on exit.
             vaultPath = Path.Combine(Path.GetTempPath(), "seyf-demo-" + Guid.NewGuid().ToString("N")[..8], "keys.bin");
         }

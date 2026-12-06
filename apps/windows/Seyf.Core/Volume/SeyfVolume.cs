@@ -95,6 +95,7 @@ public sealed class SeyfVolume : IDisposable
     private readonly byte[] _searchKey;
     private readonly ChunkCache _cache;
     private readonly object _meta = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _orphans = new(); // ids of half uploads to delete
     private readonly Dictionary<string, (List<Node> Children, DateTime At)> _dirs = new(StringComparer.Ordinal);
     /// <summary>Listings being fetched, so concurrent lookups of one folder share one request.</summary>
     private readonly Dictionary<string, Task<Node[]>> _fetches = new(StringComparer.Ordinal);
@@ -106,7 +107,9 @@ public sealed class SeyfVolume : IDisposable
     private volatile bool _disposed;
     private int _disposeOnce;
 
-    public Node Root { get; } = new() { Id = "", ParentId = null, Name = "", IsDir = true };
+    /// <summary>The drive root. Its times are when this volume was opened: the server has no root folder to date it, and a
+    /// default (year 1) time is outside what Windows can represent (FILETIME starts in 1601).</summary>
+    public Node Root { get; } = new() { Id = "", ParentId = null, Name = "", IsDir = true, Created = DateTimeOffset.UtcNow, Modified = DateTimeOffset.UtcNow };
 
     public SeyfVolume(IStorageApi api, IdentityKeys keys, VolumeOptions? options = null)
     {
@@ -136,6 +139,57 @@ public sealed class SeyfVolume : IDisposable
             node = next;
         }
         return node;
+    }
+
+    /// <summary>
+    /// The node at <paramref name="path"/> from the listings already in memory, whatever their age; null if any folder on
+    /// the way was never listed, or after lock. Never touches the network: for quick status questions (Explorer badges).
+    /// </summary>
+    public Node? Peek(string path)
+    {
+        if (_disposed) return null;
+        lock (_meta)
+        {
+            if (_disposed) return null;
+            var node = Root;
+            foreach (var part in Split(path))
+            {
+                if (!node.IsDir || !_dirs.TryGetValue(node.Id, out var d)) return null;
+                var next = d.Children.FirstOrDefault(k => string.Equals(k.Name, part, StringComparison.OrdinalIgnoreCase));
+                if (next is null) return null;
+                node = next;
+            }
+            return node;
+        }
+    }
+
+    /// <summary>
+    /// Paths ("\a\b.txt") of listed files with changes not yet on the server (being written, or created and not uploaded),
+    /// from memory only. Folders containing one are "syncing" in Explorer.
+    /// </summary>
+    public List<(string Path, Node Node)> BusyPaths()
+    {
+        var found = new List<(string, Node)>();
+        if (_disposed) return found;
+        lock (_meta)
+        {
+            if (_disposed) return found;
+            var stack = new Stack<(Node Dir, string Path)>();
+            stack.Push((Root, ""));
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            while (stack.Count > 0)
+            {
+                var (dir, path) = stack.Pop();
+                if (!seen.Add(dir.Id) || !_dirs.TryGetValue(dir.Id, out var d)) continue;
+                foreach (var c in d.Children)
+                {
+                    var p = path + "\\" + c.Name;
+                    if (c.IsDir) stack.Push((c, p));
+                    else if (c.Dirty || c.Pending) found.Add((p, c));
+                }
+            }
+        }
+        return found;
     }
 
     public async Task<Node> RequireAsync(string path, CancellationToken ct = default) =>
@@ -681,6 +735,7 @@ public sealed class SeyfVolume : IDisposable
     private async Task UploadAsync(Node n, PlainBuffer local, string id, string name, byte[] key, long length, string? parentId, DateTimeOffset modified, CancellationToken ct)
     {
         var total = DriveCrypto.ChunkCount(length);
+        await SweepOrphans(ct);
         try
         {
             var f = await _api.CreateAsync(NewItem(id, name, key, MimeOf(name), length, total, parentId, modified), ct);
@@ -720,10 +775,34 @@ public sealed class SeyfVolume : IDisposable
         }
     }
 
+    /// <summary>
+    /// Deletes a half-uploaded copy. If the server can't be reached the id is remembered and deleted before the next
+    /// upload: a new file keeps its id across retries, so a leftover entry would refuse every later save (409) and stay
+    /// listed as an unreadable, incomplete file.
+    /// </summary>
     private async Task TryDelete(string id)
     {
-        try { await _api.DeleteAsync(id, CancellationToken.None); }
-        catch (SeyfApiException) { }
+        try
+        {
+            await _api.DeleteAsync(id, CancellationToken.None);
+            _orphans.TryRemove(id, out _);
+        }
+        catch (SeyfApiException e)
+        {
+            if (e.Status is 404 or 410) _orphans.TryRemove(id, out _);
+            else _orphans[id] = 0;
+        }
+    }
+
+    /// <summary>Deletes copies an earlier failed save left on the server. Stops at the first one the server won't take.</summary>
+    private async Task SweepOrphans(CancellationToken ct)
+    {
+        foreach (var id in _orphans.Keys)
+        {
+            try { await _api.DeleteAsync(id, ct); }
+            catch (SeyfApiException e) when (e.Status is not (404 or 410)) { return; }
+            _orphans.TryRemove(id, out _);
+        }
     }
 
     /* ---------------- rename, delete ---------------- */

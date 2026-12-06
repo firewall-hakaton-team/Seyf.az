@@ -19,22 +19,61 @@ public partial class DriveView : UserControl
             if (e.Source is Control { DataContext: FileItem item } && DataContext is DriveViewModel vm && !DialogOpen) Run(vm.OpenCommand, item);
         };
         files.KeyDown += OnFilesKey;
-        KeyDown += OnViewKey;
 
         var zone = this.FindControl<Border>("DropZone")!;
         var hint = this.FindControl<Border>("DropHint")!;
+        var chip = this.FindControl<Border>("DropChip")!;
+        void Show(bool on)
+        {
+            if (on == hint.IsVisible) return;
+            if (on)
+            {
+                hint.IsVisible = true;
+                // next frame, so the opacity and lift transitions start from the resting state
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (!hint.IsVisible) return;
+                    hint.Opacity = 1;
+                    chip.Classes.Set("over", true);
+                }, Avalonia.Threading.DispatcherPriority.Render);
+            }
+            else
+            {
+                hint.Opacity = 0;
+                chip.Classes.Set("over", false);
+                hint.IsVisible = false;
+            }
+        }
         zone.AddHandler(DragDrop.DragOverEvent, (_, e) =>
         {
             e.DragEffects = e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None;
-            hint.IsVisible = e.DragEffects != DragDropEffects.None;
+            Show(e.DragEffects != DragDropEffects.None);
         });
-        zone.AddHandler(DragDrop.DragLeaveEvent, (_, _) => hint.IsVisible = false);
+        zone.AddHandler(DragDrop.DragLeaveEvent, (_, _) => Show(false));
         zone.AddHandler(DragDrop.DropEvent, async (_, e) =>
         {
-            hint.IsVisible = false;
+            Show(false);
             var paths = e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).OfType<string>().ToList() ?? [];
             if (paths.Count > 0 && DataContext is DriveViewModel vm) await vm.UploadPaths(paths);
         });
+    }
+
+    // Shortcuts (F5, Ctrl+U, ...) listen on the window, not this view: with focus in the sidebar, on a button or nowhere,
+    // key presses never reach the view, and F5 did nothing.
+    private TopLevel? _top;
+
+    protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _top = TopLevel.GetTopLevel(this);
+        _top?.AddHandler(KeyDownEvent, OnViewKey);
+    }
+
+    protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        _top?.RemoveHandler(KeyDownEvent, OnViewKey);
+        _top = null;
+        base.OnDetachedFromVisualTree(e);
     }
 
     /// <summary>A command run from a key, only when it isn't already running and no dialog is open.</summary>

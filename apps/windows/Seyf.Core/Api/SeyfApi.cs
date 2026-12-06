@@ -40,7 +40,22 @@ public sealed record CreateStorageRequest(
     long? Size,
     int? Chunks,
     string? FileId,
-    DateTimeOffset? FileModifiedAt);
+    [property: JsonConverter(typeof(IsoUtcConverter))] DateTimeOffset? FileModifiedAt);
+
+/// <summary>
+/// The API's ISO_UTC form ("2026-12-06T10:00:00.123Z": UTC, at most milliseconds, "Z"). .NET's default
+/// ("2026-12-06T10:00:00.1234567+00:00") is refused with 400 VALIDATION.
+/// </summary>
+public sealed class IsoUtcConverter : JsonConverter<DateTimeOffset>
+{
+    public const string Format = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'";
+
+    public override DateTimeOffset Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        DateTimeOffset.Parse(reader.GetString()!, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal);
+
+    public override void Write(Utf8JsonWriter writer, DateTimeOffset value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value.UtcDateTime.ToString(Format, System.Globalization.CultureInfo.InvariantCulture));
+}
 
 public sealed record RenameStorageRequest(string NameHash, string EncryptedName, string[]? SearchTokens);
 public sealed record MoveManyRequest(string[] Ids, string? FileId);

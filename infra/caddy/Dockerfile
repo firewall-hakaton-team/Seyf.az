@@ -20,6 +20,8 @@ COPY packages/contracts packages/contracts
 COPY packages/crypto packages/crypto
 COPY apps/web apps/web
 COPY apps/viewer apps/viewer
+# Shared crypto test vectors: apps/web/src/lib/keyexport.test.ts imports them and the build type-checks every file in src.
+COPY apps/windows/Seyf.Core.Tests/kats.json apps/windows/Seyf.Core.Tests/kats.json
 ARG SEYF_DOMAIN=seyf.localhost
 ENV NODE_ENV=production \
     VITE_OIDC_AUTHORITY=https://auth.${SEYF_DOMAIN}/realms/seyf \

@@ -55,9 +55,44 @@ public sealed class InMemoryStorageApi : IStorageApi
         lock (_lock) return Task.FromResult(Rows.TryGetValue(id, out var r) ? View(id, r) : throw E(404, "NOT_FOUND"));
     }
 
+    /// <summary>
+    /// The request as the real client sends it (SeyfApi.Json), checked against CreateStorageDto in
+    /// apps/api/src/storage/storage.dto.ts (forbidNonWhitelisted: an unknown field is refused too). Keep in step.
+    /// </summary>
+    internal static bool WireValid(CreateStorageRequest req)
+    {
+        static bool M(JsonElement e, string pattern) =>
+            e.ValueKind == JsonValueKind.String && System.Text.RegularExpressions.Regex.IsMatch(e.GetString()!, pattern);
+        const string uuid = "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$";
+        const string hex = "^[0-9a-f]{16,128}$";
+        using var doc = JsonDocument.Parse(JsonSerializer.Serialize(req, SeyfApi.Json));
+        foreach (var p in doc.RootElement.EnumerateObject())
+        {
+            var ok = p.Name switch
+            {
+                "id" => M(p.Value, uuid),
+                "encryptedKey" => p.Value.ValueKind == JsonValueKind.String && p.Value.GetString()!.Length <= 4 * ((1024 + 2) / 3),
+                "nameHash" => M(p.Value, hex),
+                "encryptedName" => p.Value.ValueKind == JsonValueKind.String && p.Value.GetString()!.Length <= 4 * ((4096 + 2) / 3),
+                "searchTokens" => p.Value.ValueKind == JsonValueKind.Array && p.Value.GetArrayLength() <= 256
+                                  && p.Value.EnumerateArray().All(t => M(t, "^[0-9a-f]{16,128}:[1-9][0-9]{0,3}$")),
+                "mime" => M(p.Value, @"^(?:dir|[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126})$"),
+                "size" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt64(out var s) && s >= 0,
+                "chunks" => p.Value.ValueKind == JsonValueKind.Number && p.Value.TryGetInt32(out var c) && c >= 1,
+                "fileId" => p.Value.ValueKind == JsonValueKind.Null || M(p.Value, uuid),
+                "fileModifiedAt" => M(p.Value, @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$"),
+                "sha256" => M(p.Value, "^[0-9a-f]{32,128}$"),
+                _ => false,
+            };
+            if (!ok) return false;
+        }
+        return true;
+    }
+
     public Task<AppFile> CreateAsync(CreateStorageRequest req, CancellationToken ct = default)
     {
         Log("POST /storage", req);
+        if (!WireValid(req)) throw E(400, "VALIDATION");
         lock (_lock)
         {
             if (!Crypto.Enc.IsUuid(req.Id)) throw E(400, "VALIDATION");

@@ -322,6 +322,53 @@ public class VolumeTests
         public async Task<StorageStatsResponse> StatsAsync(CancellationToken ct = default) { await D(); return await inner.StatsAsync(ct); }
     }
 
+    /// <summary>The server goes away after the first chunk of a new file (so the clean-up delete fails too), then comes back.</summary>
+    private sealed class OutageApi(InMemoryStorageApi inner) : IStorageApi
+    {
+        public bool Down;
+        private bool _tripped;
+        private void Check() { if (Down) throw new SeyfApiException(502, "BAD_GATEWAY", "down"); }
+        public Task<StorageListResponse> ListAsync(string? dirId, CancellationToken ct = default) { Check(); return inner.ListAsync(dirId, ct); }
+        public Task<AppFile> MetadataAsync(string id, CancellationToken ct = default) { Check(); return inner.MetadataAsync(id, ct); }
+        public Task<AppFile> CreateAsync(CreateStorageRequest req, CancellationToken ct = default) { Check(); return inner.CreateAsync(req, ct); }
+        public Task<AppFile> UploadChunkAsync(string id, int chunk, byte[] cipher, CancellationToken ct = default)
+        {
+            if (chunk == 1 && !_tripped) Down = _tripped = true; // dies mid-upload, once
+            Check();
+            return inner.UploadChunkAsync(id, chunk, cipher, ct);
+        }
+        public Task<byte[]> DownloadChunkAsync(string id, int chunk, CancellationToken ct = default) { Check(); return inner.DownloadChunkAsync(id, chunk, ct); }
+        public Task<AppFile> RenameAsync(string id, RenameStorageRequest req, CancellationToken ct = default) { Check(); return inner.RenameAsync(id, req, ct); }
+        public Task<int> MoveAsync(string[] ids, string? targetDirId, CancellationToken ct = default) { Check(); return inner.MoveAsync(ids, targetDirId, ct); }
+        public Task<int> DeleteAsync(string id, CancellationToken ct = default) { Check(); return inner.DeleteAsync(id, ct); }
+        public Task<StorageStatsResponse> StatsAsync(CancellationToken ct = default) { Check(); return inner.StatsAsync(ct); }
+    }
+
+    [Fact]
+    public async Task A_new_file_saves_after_the_server_died_mid_upload_and_came_back()
+    {
+        var inner = new InMemoryStorageApi();
+        var api = new OutageApi(inner);
+        using var k = Keys();
+        using var v = new SeyfVolume(api, k);
+        var data = Data(6 * MiB, 7); // two chunks
+        var h = await v.CreateAsync("\\Big.bin", isDir: false);
+        await v.WriteAsync(h, 0, data);
+        await Assert.ThrowsAsync<FsException>(() => v.CloseAsync(h));
+        Assert.Single(inner.Rows); // the half upload is still on the server: deleting it failed too
+        Assert.True(v.Peek("\\Big.bin")!.Dirty);
+
+        api.Down = false; // the API is back; the next save (here: open and close again) must work
+        var again = v.Open(v.Peek("\\Big.bin")!);
+        await v.CloseAsync(again);
+        var n = v.Peek("\\Big.bin")!;
+        Assert.False(n.Dirty || n.Pending);
+        var row = Assert.Single(inner.Rows).Value;
+        Assert.NotNull(row.Finished);
+        v.Invalidate(v.Root);
+        Assert.Equal(data, await ReadAll(v, "\\Big.bin"));
+    }
+
     [Fact]
     public async Task Dispose_during_concurrent_listings_does_not_throw_and_wipes_every_key()
     {

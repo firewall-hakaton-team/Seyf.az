@@ -152,7 +152,8 @@ public partial class App : Application
         tray.Clicked += (_, _) => ShowWindow();
         s.Changed += () => Dispatcher.UIThread.Post(() =>
         {
-            tray.ToolTipText = s.IsMounted ? $"Seyf: on {s.MountedAs}" : s.State == SessionState.Unlocked ? "Seyf: unlocked" : "Seyf: locked";
+            // Windows puts the app name in front of the tooltip in the icon's accessible name, so it isn't repeated here.
+            tray.ToolTipText = s.IsMounted ? $"Drive {s.MountedAs} is on" : s.State == SessionState.Unlocked ? "Unlocked" : "Locked";
             drive.IsEnabled = s.IsMounted;
             lockItem.IsEnabled = s.State == SessionState.Unlocked;
         });

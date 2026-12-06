@@ -23,9 +23,26 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
     private const uint AttrReadOnly = 0x1, AttrDirectory = 0x10, AttrArchive = 0x20;
     private const uint CleanupDeleteFlag = 0x01;
     private const int StatusEndOfFile = unchecked((int)0xC0000011);
-    private readonly byte[] _fileSd = Sd(inherit: false);
-    private readonly byte[] _dirSd = Sd(inherit: true);
+    // Built on first use (WinFsp asks for them), so the save logic can be tested off Windows.
+    private readonly Lazy<byte[]> _fileSdLazy = new(() => Sd(inherit: false));
+    private readonly Lazy<byte[]> _dirSdLazy = new(() => Sd(inherit: true));
+    private byte[] _fileSd => _fileSdLazy.Value;
+    private byte[] _dirSd => _dirSdLazy.Value;
     private readonly ConcurrentDictionary<FileHandle, byte> _open = new();
+    private readonly FileIds _ids = new();
+    /// <summary>Files whose last save failed (for the red badge in Explorer); cleared by the next successful save.</summary>
+    private readonly ConcurrentDictionary<Node, byte> _failed = new();
+
+    public bool SaveFailed(Node n) => _failed.ContainsKey(n);
+    public int FailedSaves => _failed.Count;
+
+    private void Saved(Node n) => _failed.TryRemove(n, out _);
+
+    private void SaveError(Node n, string reason)
+    {
+        _failed[n] = 0;
+        report(reason);
+    }
 
     /// <summary>Uploads every file still being written (before lock or unmount). False if any upload failed.</summary>
     public bool FlushAll(CancellationToken ct)
@@ -37,20 +54,48 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
             try
             {
                 Run(volume.FlushAsync(h, ct));
+                Saved(h.Node);
             }
             catch (FsException e)
             {
-                report($"saving a file failed: {e.Reason}");
+                SaveError(h.Node, $"saving a file failed: {e.Reason}");
                 ok = false;
             }
             catch (OperationCanceledException)
             {
-                report("saving a file took too long");
+                SaveError(h.Node, "saving a file took too long");
                 ok = false;
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
-                report($"saving a file failed: {e.GetType().Name}"); // content-free: never a message that could hold a name
+                SaveError(h.Node, $"saving a file failed: {e.GetType().Name}"); // content-free: never a message that could hold a name
+                ok = false;
+            }
+        }
+        // Files already closed whose save failed: their changes are only in memory, so they must be saved (or the
+        // caller told) before a lock or unmount wipes them.
+        foreach (var n in _failed.Keys.ToList())
+        {
+            if (!n.Dirty || _open.Keys.Any(h => h.Node == n)) continue;
+            try
+            {
+                Run(volume.CloseAsync(volume.Open(n), ct)); // a close saves a dirty file and keeps it if that fails
+                if (!n.Dirty) Saved(n);
+                else ok = false;
+            }
+            catch (FsException e)
+            {
+                SaveError(n, $"saving a file failed: {e.Reason}");
+                ok = false;
+            }
+            catch (OperationCanceledException)
+            {
+                SaveError(n, "saving a file took too long");
+                ok = false;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                SaveError(n, $"saving a file failed: {e.GetType().Name}");
                 ok = false;
             }
         }
@@ -182,11 +227,12 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
                 // Save on the application's close. Cleanup cannot return an error, so a failed upload is reported in the tray
                 // and the plaintext stays only in memory until the next flush or close retries it.
                 Run(volume.FlushAsync(h));
+                Saved(h.Node);
             }
         }
         catch (FsException e)
         {
-            report($"saving a file failed: {e.Reason}");
+            SaveError(h.Node, $"saving a file failed: {e.Reason}");
         }
     }
 
@@ -197,10 +243,11 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
         try
         {
             Run(volume.CloseAsync(h));
+            if (!h.Node.Dirty) Saved(h.Node);
         }
         catch (FsException e)
         {
-            report($"saving a file failed: {e.Reason}");
+            SaveError(h.Node, $"saving a file failed: {e.Reason}");
         }
     }
 
@@ -268,7 +315,16 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
             fileInfo = default;
             return NtStatus.Success; // volume flush: nothing is buffered outside open handles
         }
-        Run(volume.FlushAsync(h));
+        try
+        {
+            Run(volume.FlushAsync(h));
+            Saved(h.Node);
+        }
+        catch (FsException)
+        {
+            _failed[h.Node] = 0; // the caller gets the error status; reported there
+            throw;
+        }
         fileInfo = Info(h.Node);
         return NtStatus.Success;
     }
@@ -383,20 +439,20 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
     private static uint Attributes(Node n) =>
         n.IsDir ? AttrDirectory : AttrArchive | (n.Readable && n.Finished ? 0 : AttrReadOnly);
 
-    private static FileInfo Info(Node n)
+    private FileInfo Info(Node n)
     {
         var size = (ulong)Math.Max(0, n.Size);
-        var modified = (ulong)n.Modified.ToFileTime();
+        var modified = FsInfo.FileTime(n.Modified);
         return new FileInfo
         {
             FileAttributes = Attributes(n),
             FileSize = size,
             AllocationSize = (size + 4095) / 4096 * 4096,
-            CreationTime = (ulong)(n.Created == default ? n.Modified : n.Created).ToFileTime(),
+            CreationTime = FsInfo.FileTime(n.Created == default ? n.Modified : n.Created),
             LastAccessTime = modified,
             LastWriteTime = modified,
             ChangeTime = modified,
-            IndexNumber = 0,
+            IndexNumber = _ids.Of(n),
             HardLinks = 0,
         };
     }

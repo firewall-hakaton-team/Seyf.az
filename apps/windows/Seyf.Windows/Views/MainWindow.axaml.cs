@@ -12,6 +12,8 @@ public partial class MainWindow : Window
         // Any use of the window counts as activity for the idle auto-lock.
         AddHandler(PointerMovedEvent, (_, _) => (DataContext as ShellViewModel)?.Session.Touch(), handledEventsToo: true);
         AddHandler(KeyDownEvent, (_, _) => (DataContext as ShellViewModel)?.Session.Touch(), handledEventsToo: true);
+        // prefers-reduced-motion: Windows "Show animations" off means no transitions anywhere in the app.
+        Classes.Set("reduced", Platform.Motion.Reduced);
     }
 
     protected override void OnDataContextChanged(EventArgs e)
