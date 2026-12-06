@@ -8,7 +8,7 @@ import qrcode from 'qrcode-generator';
 const APP = 'http://127.0.0.1:5173', NOWASM = 'http://127.0.0.1:5176', HOOK = 'http://127.0.0.1:5178';
 const SHOTS = process.env.SEYF_SHOTS ?? fileURLToPath(new URL('./shots/', import.meta.url)); fs.mkdirSync(SHOTS, { recursive: true });
 const LEYLA = { sub: '6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60', email: 'leyla@seyf.local', name: 'Leyla Məmmədova', roles: ['seyf-auditor'], accessToken: 'harness:6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60' };
-const RAUF = { sub: '7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071', email: 'rauf@seyf.local', name: 'Rauf Əliyev', roles: [], accessToken: 'harness:7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071' };
+const RAUF = { sub: '7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071', email: 'rauf@seyf.local', name: 'Rauf Hüseynov', roles: [], accessToken: 'harness:7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071' };
 
 const results = []; const consoleLog = [];
 const ok = (name, cond, extra = '') => { results.push({ name, pass: !!cond, extra }); console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? '  — ' + extra : ''}`); };
@@ -319,10 +319,10 @@ try {
 
   /* 6b. DOCX and XLSX: scanned in the frame, rendered view-only with the watermark */
   const IBAN = 'AZ21 NABZ 0000 0000 1370 1000 1944';
-  const docxFlagged = makeDocx(['Ödəniş tapşırığı', 'Alan: Rauf Əliyev', `Hesab: ${IBAN}`, 'Məbləğ: 12 500 AZN']);
+  const docxFlagged = makeDocx(['Ödəniş tapşırığı', 'Alan: Rauf Hüseynov', `Hesab: ${IBAN}`, 'Məbləğ: 12 500 AZN']);
   const s5 = await sendFile(L.page, { name: 'ödəniş.docx', mime: DOCX_MIME, buffer: docxFlagged, label: 'confidential', shotName: 'leyla-05b-send-docx-flagged' });
   ok('viewer scan: DOCX with IBAN → flagged with AZ_IBAN', s5.vtext === 'Sensitive data found' && s5.rules.includes('AZ_IBAN'), `${s5.vtext} [${s5.rules}]`);
-  const xlsxFlagged = makeXlsx([['Ad', 'Hesab', 'Məbləğ'], ['Rauf Əliyev', IBAN.replace(/ /g, ''), 12500], ['Leyla Məmmədova', 'nağd', 300]]);
+  const xlsxFlagged = makeXlsx([['Ad', 'Hesab', 'Məbləğ'], ['Rauf Hüseynov', IBAN.replace(/ /g, ''), 12500], ['Leyla Məmmədova', 'nağd', 300]]);
   const s6 = await sendFile(L.page, { name: 'hesablar.xlsx', mime: XLSX_MIME, buffer: xlsxFlagged, label: 'confidential' });
   ok('viewer scan: XLSX with IBAN in a cell → flagged with AZ_IBAN', s6.vtext === 'Sensitive data found' && s6.rules.includes('AZ_IBAN'), `${s6.vtext} [${s6.rules}]`);
   const s7 = await sendFile(L.page, { name: 'qeydlər.docx', mime: DOCX_MIME, buffer: makeDocx(['Görüş qeydləri', 'Sabah saat 10:00, ikinci mərtəbə.']) });
