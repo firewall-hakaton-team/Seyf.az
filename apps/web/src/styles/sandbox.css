@@ -1,0 +1,359 @@
+/* Sandbox analysis card and report (#67). Calm surface, colour only where it carries meaning:
+   the verdict rail, severity tags and the detection bar. */
+
+.sbx {
+  gap: 18px;
+}
+.sbx-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.sbx-head-icon,
+.sbx-col-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--v-tile);
+  color: var(--text);
+  flex: none;
+}
+.sbx-head-icon svg,
+.sbx-col-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.sbx-head-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.sbx-head-sub,
+.sbx-col-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+.sbx-idle {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+/* progress */
+.sbx-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.sbx-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--faint);
+}
+.sbx-step.active {
+  color: var(--text);
+}
+.sbx-step.done {
+  color: var(--muted);
+}
+.sbx-step-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  flex: none;
+}
+.sbx-step.done .sbx-step-dot {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.sbx-step-dot svg {
+  width: 12px;
+  height: 12px;
+}
+.sbx-step-dot .spinner {
+  width: 12px;
+  height: 12px;
+}
+.sbx-step-note {
+  font-size: 12px;
+  color: var(--faint);
+  padding-left: 32px;
+}
+
+/* report */
+.sbx-report {
+  --sbx-tone: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--bg-elev);
+}
+.sbx-report.v-malicious {
+  --sbx-tone: var(--danger);
+}
+.sbx-report.v-suspicious {
+  --sbx-tone: var(--warn);
+}
+.sbx-verdict {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 22px;
+  border-left: 4px solid var(--sbx-tone);
+  border-bottom: 1px solid var(--border);
+}
+.sbx-verdict-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  color: var(--sbx-tone);
+  background: color-mix(in srgb, var(--sbx-tone) 14%, transparent);
+}
+.sbx-verdict-icon svg {
+  width: 22px;
+  height: 22px;
+}
+.sbx-verdict-kicker {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sbx-verdict-word {
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--sbx-tone);
+}
+.sbx-verdict-advice {
+  margin: 2px 0 0;
+  font-size: 14px;
+  color: var(--text);
+}
+.sbx-file {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+  max-width: 260px;
+}
+.sbx-file-name {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.sbx-file-meta {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.sbx-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.sbx-col {
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.sbx-col + .sbx-col {
+  border-left: 1px solid var(--border);
+}
+.sbx-col-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sbx-col-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+.sbx-col-icon svg {
+  width: 15px;
+  height: 15px;
+}
+.sbx-col-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+.sbx-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.sbx-finding {
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.sbx-sev {
+  justify-self: start;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 5px;
+  color: var(--muted);
+  background: var(--info-soft);
+}
+.sev-high .sbx-sev {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.sev-medium .sbx-sev {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+.sbx-empty {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.sbx-score {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.sbx-score-n {
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+}
+.sbx-score.high .sbx-score-n {
+  color: var(--danger);
+}
+.sbx-score.medium .sbx-score-n {
+  color: var(--warn);
+}
+.sbx-score.none .sbx-score-n {
+  color: var(--accent);
+}
+.sbx-score-of {
+  font-size: 13px;
+  color: var(--muted);
+}
+.sbx-bar {
+  display: block;
+  width: 100%;
+  height: 6px;
+}
+.sbx-bar-track {
+  fill: var(--v-tile);
+}
+.sbx-bar-bad {
+  fill: var(--danger);
+}
+.sbx-bar-odd {
+  fill: var(--warn);
+}
+.sbx-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+.sbx-facts dt {
+  color: var(--muted);
+}
+.sbx-facts dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sbx-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--accent);
+  text-decoration: none;
+}
+.sbx-link:hover {
+  text-decoration: underline;
+}
+.sbx-link svg {
+  width: 14px;
+  height: 14px;
+}
+
+.sbx-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 22px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+.sbx-hash-label {
+  color: var(--muted);
+  font-weight: 600;
+}
+.sbx-hash {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.sbx-foot-note {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.sbx-foot-note svg {
+  width: 13px;
+  height: 13px;
+  color: var(--accent);
+}
+
+@media (max-width: 900px) {
+  .sbx-grid {
+    grid-template-columns: 1fr;
+  }
+  .sbx-col + .sbx-col {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+  .sbx-verdict {
+    grid-template-columns: auto 1fr;
+  }
+  .sbx-file {
+    grid-column: 1 / -1;
+    align-items: flex-start;
+    max-width: none;
+  }
+  .sbx-foot-note {
+    margin-left: 0;
+  }
+}

@@ -501,11 +501,11 @@ try {
   await R.page.getByRole('checkbox', { name: /I understand/ }).check();
   await shot(R.page, 'rauf-sandbox-consent');
   await R.page.getByRole('button', { name: 'Send to sandbox' }).click();
-  const sbx = R.page.getByText(/^(Malicious|Suspicious|Nothing harmful)/);
+  const sbx = R.page.locator('.sbx-verdict-word');
   await sbx.waitFor({ timeout: 120000 });
   const sbxText = await R.page.locator('section[aria-label="Sandbox detonation"]').innerText();
   await shot(R.page, 'rauf-sandbox-verdict');
-  ok('rauf: consented sandbox flags the armed DOCX (external relationship)', /Suspicious/.test(sbxText) && /loads something from outside/.test(sbxText), sbxText.split('\n').slice(0, 3).join(' | '));
+  ok('rauf: consented sandbox flags the armed DOCX (external relationship)', (await sbx.innerText()) === 'Suspicious' && /loads something from outside/i.test(sbxText), sbxText.split('\n').slice(0, 3).join(' | '));
 
   /* 6. Auditor verifies the chain */
   const A = await loginAndEnrol(browser, 'audit');

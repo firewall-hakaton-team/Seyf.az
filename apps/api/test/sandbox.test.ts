@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { auditCount, auth, createTestApp, dbDigest, newEnrolledUser, sendTransfer, type TestCtx, type TestUser } from './helpers';
+import { cleanReputation } from '../src/sandbox/sandbox.service';
 
 /** Stand-in for the organisation's sandbox (the API in issue #67): records what it receives, answers as told. */
 class FakeSandbox {
@@ -162,6 +163,47 @@ describe('recipient-consented sandbox detonation (#67)', () => {
     expect(ev.rows[0].detail).toEqual({ transferId: t.transferId, verdict: 'malicious', findings: 'eicar, pe-executable' });
   });
 
+  it('keeps a reputation answer to known fields: counts, a clean label and a link rebuilt from the hash', async () => {
+    // its own user: the submit route allows 10 a minute per user
+    const nigar = await newEnrolledUser(ctx, 'nigar');
+    const t = await opened(nigar);
+    const file = randomBytes(500);
+    const sha = createHash('sha256').update(file).digest('hex');
+    const sub = (await submit(nigar, t.transferId, file)).body.submissionId as string;
+    sb.results.set([...sb.results.keys()].at(-1)!, {
+      status: 'done',
+      verdict: 'malicious',
+      findings: ['REPUTATION_MALICIOUS'],
+      reputation: {
+        source: 'virustotal',
+        status: 'found',
+        malicious: 61,
+        suspicious: -3,
+        engines: 72.5,
+        label: 'trojan.x\u0000<script>',
+        scannedAt: '2025-12-06T00:00:00Z',
+        link: 'https://evil.example/phish',
+        extra: 'dropped',
+      },
+    });
+    const p = await poll(nigar, t.transferId, sub);
+    expect(p.body.reputation).toEqual({
+      source: 'virustotal',
+      status: 'found',
+      malicious: 61,
+      suspicious: 0,
+      engines: 0,
+      label: 'trojan.x <script>',
+      scannedAt: '2025-12-06T00:00:00.000Z',
+      link: `https://www.virustotal.com/gui/file/${sha}`,
+    });
+    expect(typeof p.body.submittedAt).toBe('string');
+    expect(typeof p.body.doneAt).toBe('string');
+    // stored: a later poll answers the same from the database
+    expect((await poll(nigar, t.transferId, sub)).body).toEqual(p.body);
+
+  });
+
   it('another user cannot poll a submission (404)', async () => {
     const t = await opened();
     const sub = (await submit(rauf, t.transferId, randomBytes(10))).body.submissionId as string;
@@ -188,5 +230,23 @@ describe('recipient-consented sandbox detonation (#67)', () => {
     sb.results.set([...sb.results.keys()].at(-1)!, { status: 'done', verdict: 'harmless' });
     expect((await poll(vusal, t.transferId, sub)).status).toBe(422);
     expect(await auditCount(ctx, 'SANDBOX_RESULT', t.transferId)).toBe(0);
+  });
+});
+
+describe('cleanReputation', () => {
+  const sha = 'b'.repeat(64);
+  it('drops anything that is not a known reputation answer', () => {
+    expect(cleanReputation(null, sha)).toBeNull();
+    expect(cleanReputation('found', sha)).toBeNull();
+    expect(cleanReputation({ source: 'other', status: 'found' }, sha)).toBeNull();
+    expect(cleanReputation({ source: 'virustotal', status: 'weird' }, sha)).toBeNull();
+  });
+  it('not seen keeps a link, unavailable none', () => {
+    expect(cleanReputation({ source: 'virustotal', status: 'not-found', link: 'https://evil.example' }, sha)).toEqual({
+      source: 'virustotal',
+      status: 'not-found',
+      link: `https://www.virustotal.com/gui/file/${sha}`,
+    });
+    expect(cleanReputation({ source: 'virustotal', status: 'unavailable' }, sha)).toEqual({ source: 'virustotal', status: 'unavailable' });
   });
 });

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { SANDBOX_MAX_BYTES, type SandboxResultResponse } from '@seyf/contracts';
-import { IconAlert, IconShieldCheck } from './Icons';
-import { Badge, Banner, Button, Dialog } from './ui';
+import { IconAlert, IconCheck, IconScan } from './Icons';
+import { SandboxReport } from './SandboxReport';
+import { Banner, Button, Dialog } from './ui';
 import { api, ApiError } from '../lib/api';
 import { formatBytes } from '../lib/format';
 
@@ -11,28 +12,6 @@ import { formatBytes } from '../lib/format';
  * organisation's sandbox (Windows Sandbox on the analysis host, no network), both steps are written
  * to the audit chain, and the verdict comes back here.
  */
-
-const FINDING_TEXT: Record<string, string> = {
-  EICAR: 'Antivirus test signature (EICAR)',
-  EXECUTABLE_PE: 'Windows program',
-  EXECUTABLE_ELF: 'Linux program',
-  EXECUTABLE_MACHO: 'macOS program',
-  OOXML_MACROS: 'Office macros',
-  OOXML_EXTERNAL_RELATIONSHIP: 'Office file that loads something from outside (could be a leak canary)',
-  PDF_JAVASCRIPT: 'PDF with JavaScript',
-  PDF_OPEN_ACTION: 'PDF that runs an action when opened',
-  PDF_LAUNCH: 'PDF that tries to launch a program',
-  PDF_EMBEDDED_FILE: 'PDF with an embedded file',
-  SCRIPT_EXTENSION: 'Script file',
-  DOUBLE_EXTENSION: 'Double extension (e.g. invoice.pdf.exe)',
-  DYN_EXECUTED: 'Ran in Windows Sandbox',
-  DYN_CHILD_PROCESS: 'Started other programs',
-  DYN_PERSISTENCE_RUN_KEY: 'Added itself to Windows start-up (Run key)',
-  DYN_PERSISTENCE_TASK: 'Created a scheduled task',
-  DYN_PERSISTENCE_STARTUP: 'Dropped a file into the Startup folder',
-  DYN_DROPPED_EXECUTABLE: 'Wrote a new program or script to disk',
-  DYN_NOT_RUN: 'Could not be run in Windows Sandbox; static checks only',
-};
 
 const POLL_MS = 3000;
 const POLL_LIMIT_MS = 5 * 60_000;
@@ -87,32 +66,30 @@ export function SandboxCard({ transferId, name, getBytes }: { transferId: string
   };
 
   return (
-    <section className="card card-pad stack" aria-label="Sandbox detonation">
-      <div className="row wrap">
-        <div className="strong">Not sure about this file?</div>
-        <Badge tone="neutral">Optional</Badge>
+    <section className="card card-pad stack sbx" aria-label="Sandbox detonation">
+      <div className="sbx-head">
+        <span className="sbx-head-icon" aria-hidden="true">
+          <IconScan />
+        </span>
+        <div>
+          <div className="sbx-head-title">Sandbox analysis</div>
+          <div className="sbx-head-sub">Optional · Windows Sandbox, no network · deleted after the run</div>
+        </div>
       </div>
       {st.s === 'idle' ? (
-        <>
+        <div className="sbx-idle">
           <p className="small muted">
-            Run it in your organisation’s sandbox: a throw-away Windows Sandbox with no network. This is the only way it leaves end-to-end
-            encryption, and only if you agree.
+            Not sure about this file? Run it in your organisation’s sandbox first. This is the only way it leaves end-to-end encryption, and
+            only if you agree.
           </p>
-          <div>
-            <Button onClick={() => setAsking(true)} disabled={!bytes || tooBig}>
-              Detonate in sandbox
-            </Button>
-          </div>
+          <Button onClick={() => setAsking(true)} disabled={!bytes || tooBig}>
+            Detonate in sandbox
+          </Button>
           {tooBig ? <p className="tiny muted">Over {formatBytes(SANDBOX_MAX_BYTES)}: too large for the sandbox.</p> : null}
-        </>
-      ) : null}
-      {st.s === 'sending' || st.s === 'waiting' ? (
-        <div className="row small muted" role="status">
-          <span className="spinner" aria-hidden="true" />
-          {st.s === 'sending' ? 'Sending to the sandbox…' : 'Running in Windows Sandbox. Programs and scripts take about a minute…'}
         </div>
       ) : null}
-      {st.s === 'done' ? <Verdict r={st.r} /> : null}
+      {st.s === 'sending' || st.s === 'waiting' ? <Progress sent={st.s === 'waiting'} since={st.s === 'waiting' ? st.since : null} /> : null}
+      {st.s === 'done' ? <SandboxReport r={st.r} name={name} /> : null}
       {st.s === 'error' ? <Banner tone="danger" title="Sandbox check failed">{st.msg}</Banner> : null}
 
       <Dialog
@@ -137,6 +114,7 @@ export function SandboxCard({ transferId, name, getBytes }: { transferId: string
           </li>
           <li>The server keeps only the file’s SHA-256, its size and the verdict, never the bytes.</li>
           <li>Programs and scripts run in a disposable Windows Sandbox with no network; it is deleted afterwards.</li>
+          <li>If your organisation turned it on, the file’s SHA-256 (a fingerprint, not the file) is looked up on VirusTotal.</li>
           <li>Both steps are written to the tamper-evident audit log.</li>
         </ul>
         <label className="check mt-8">
@@ -148,22 +126,31 @@ export function SandboxCard({ transferId, name, getBytes }: { transferId: string
   );
 }
 
-function Verdict({ r }: { r: SandboxResultResponse }) {
-  const tone = r.verdict === 'malicious' ? 'danger' : r.verdict === 'suspicious' ? 'warn' : 'ok';
-  const title = r.verdict === 'malicious' ? 'Malicious: do not open this file' : r.verdict === 'suspicious' ? 'Suspicious: open only if you expected it' : 'Nothing harmful found';
-  const findings = r.findings ?? [];
+/** Where the check is: the steps tick off as the run goes; the sandbox step shows the time so far. */
+function Progress({ sent, since }: { sent: boolean; since: number | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  const secs = since ? Math.max(0, Math.round((now - since) / 1000)) : 0;
+  const steps: { label: string; state: 'done' | 'active' | 'todo' }[] = [
+    { label: 'Sent to the analysis host', state: sent ? 'done' : 'active' },
+    { label: 'File checks and reputation lookup', state: sent ? (secs > 3 ? 'done' : 'active') : 'todo' },
+    { label: sent && secs > 3 ? `Running in Windows Sandbox · ${secs} s` : 'Running in Windows Sandbox', state: sent && secs > 3 ? 'active' : 'todo' },
+    { label: 'Report', state: 'todo' },
+  ];
   return (
-    <Banner tone={tone} title={title} icon={r.verdict === 'clean' ? <IconShieldCheck /> : <IconAlert />}>
-      {findings.length ? (
-        <ul className="small mt-4">
-          {findings.map((f) => (
-            <li key={f}>{FINDING_TEXT[f] ?? f}</li>
-          ))}
-        </ul>
-      ) : (
-        <span className="small">No rule matched.</span>
-      )}
-      <div className="tiny muted mt-4 break">SHA-256 {r.sha256}</div>
-    </Banner>
+    <ol className="sbx-steps" role="status" aria-live="polite">
+      {steps.map((x) => (
+        <li key={x.label.split(' ·')[0]} className={`sbx-step ${x.state}`}>
+          <span className="sbx-step-dot" aria-hidden="true">
+            {x.state === 'done' ? <IconCheck /> : x.state === 'active' ? <span className="spinner" /> : null}
+          </span>
+          {x.label}
+        </li>
+      ))}
+      <li className="sbx-step-note">Programs and scripts take about a minute; documents only a few seconds.</li>
+    </ol>
   );
 }
