@@ -106,7 +106,8 @@ export function SandboxReport({ r, name }: { r: SandboxResultResponse; name: str
   const seconds = r.submittedAt && r.doneAt ? Math.max(1, Math.round((Date.parse(r.doneAt) - Date.parse(r.submittedAt)) / 1000)) : null;
 
   const method = ran ? 'Static checks and a run in Windows Sandbox' : 'Static checks';
-  const flagged = rows.filter((x) => x.sev === 'high' || x.sev === 'medium').length;
+  const found = rows.filter((x) => x.sev !== null);
+  const top = (['high', 'medium', 'low'] as const).find((sv) => found.some((x) => x.sev === sv));
 
   return (
     <div className="sbx-report">
@@ -125,7 +126,7 @@ export function SandboxReport({ r, name }: { r: SandboxResultResponse; name: str
           </div>
           <div>
             <dt>Findings</dt>
-            <dd>{flagged ? `${flagged} to review` : 'None serious'}</dd>
+            <dd>{top ? `${found.length}, highest ${SEV[top].word.toLowerCase()}` : 'None'}</dd>
           </div>
           {seconds ? (
             <div>
