@@ -6,7 +6,7 @@ import { BrandMark, IconAlert, IconLock, IconRefresh } from './components/Icons'
 import { Shell } from './components/Shell';
 import { Banner, Button, More } from './components/ui';
 import { api, ApiError, setAuditHeadObserver } from './lib/api';
-import { completeSignIn, session, signIn, signOut, type Session } from './lib/auth';
+import { completeSignIn, session, signIn, signOut, wasSignedIn, type Session } from './lib/auth';
 import { Ctx, type AnchorState, type AppCtx } from './lib/context';
 import { UserDb, type AuditHeadMemo } from './lib/db';
 import { isLoggedKey, TransparencyError } from './lib/transparency';
@@ -94,7 +94,12 @@ function MemberApp() {
         const returnTo = await completeSignIn();
         history.replaceState(null, '', returnTo);
       } else if (!session()) {
-        setPhase({ k: 'signin' });
+        if (!wasSignedIn()) {
+          setPhase({ k: 'signin' });
+          return;
+        }
+        setPhase({ k: 'boot', msg: 'Redirecting to sign-in…' });
+        await signIn(location.pathname);
         return;
       }
       const s = session();

@@ -21,8 +21,7 @@ try {
   ok('callback handled, URL restored to the original path', new URL(page.url()).pathname === '/send', page.url());
   const storage = await page.evaluate(() => JSON.stringify({ ls: { ...localStorage }, ss: { ...sessionStorage } }));
   ok('no tokens in localStorage/sessionStorage after sign-in', !/access_token|id_token|refresh_token|eyJ/.test(storage), storage.slice(0, 160));
-  await page.reload();
-  await page.getByRole('button', { name: 'Continue with company SSO' }).click({ timeout: 20000 });
+  await page.reload(); // this tab signed in before: straight back through SSO, no sign-in screen
   await page.getByText('Create your keys').waitFor({ timeout: 20000 });
   const hits2 = JSON.parse(await (await fetch(`${HOOK}/auth-hits`)).text());
   ok('reload without a token goes back through the IdP (tokens are memory-only)', hits2.length === 2);
