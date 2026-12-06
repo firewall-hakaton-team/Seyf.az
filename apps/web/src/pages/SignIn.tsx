@@ -10,22 +10,18 @@ import { signIn } from '../lib/auth';
  */
 const SQUARES = Array.from({ length: 9 }, (_, i) => i);
 
-/** One layer of nested diamonds (every other ring); each layer turns as a whole, so nothing is redrawn. */
-function Layer({ odd }: { odd: boolean }) {
+/** One ring per element: each turns as a whole (transform only), so nothing is ever redrawn. */
+function Ring({ i }: { i: number }) {
+  const size = 400 - i * 40;
   return (
-    <svg className={`si-squares ${odd ? 'si-cw' : 'si-ccw'}`} viewBox="0 0 600 600" aria-hidden="true" focusable="false">
-      <g transform="rotate(45 300 300)">
-        {SQUARES.filter((i) => i % 2 === (odd ? 0 : 1)).map((i) => {
-          const size = 400 - i * 40;
-          return <rect key={i} className="si-sq" x={300 - size / 2} y={300 - size / 2} width={size} height={size} rx={36 - i * 3} />;
-        })}
-      </g>
+    <svg className="si-ring" viewBox="0 0 600 600" aria-hidden="true" focusable="false">
+      <rect className="si-sq" x={300 - size / 2} y={300 - size / 2} width={size} height={size} rx={36 - i * 3} transform="rotate(45 300 300)" />
     </svg>
   );
 }
 
-/** Hovering the art makes both layers turn faster, eased in and out (WAAPI playbackRate, no styles). */
-const FAST = 4;
+/** Hovering the art speeds the vortex up, eased in and out (WAAPI playbackRate, no styles). */
+const FAST = 3;
 const RAMP_MS = 900;
 function useSpeedUpOnHover(ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
@@ -61,8 +57,12 @@ function useSpeedUpOnHover(ref: RefObject<HTMLElement | null>) {
 function Art() {
   return (
     <>
-      <Layer odd />
-      <Layer odd={false} />
+      <div className="si-sweep" aria-hidden="true" />
+      <div className="si-rings" aria-hidden="true">
+        {SQUARES.map((i) => (
+          <Ring key={i} i={i} />
+        ))}
+      </div>
     </>
   );
 }

@@ -147,26 +147,13 @@
 <body id="keycloak-bg" class="${properties.kcBodyClass!} seyf" data-page-id="login-${pageId}">
 <div class="si">
   <div class="si-art" aria-hidden="true">
-    <svg class="si-squares si-cw" viewBox="0 0 600 600" focusable="false">
-      <g transform="rotate(45 300 300)">
-        <#list 0..8 as i>
-          <#if i % 2 == 0>
-            <#assign size = 400 - i * 40>
-            <rect class="si-sq" x="${300 - size / 2}" y="${300 - size / 2}" width="${size}" height="${size}" rx="${36 - i * 3}" />
-          </#if>
-        </#list>
-      </g>
-    </svg>
-    <svg class="si-squares si-ccw" viewBox="0 0 600 600" focusable="false">
-      <g transform="rotate(45 300 300)">
-        <#list 0..8 as i>
-          <#if i % 2 == 1>
-            <#assign size = 400 - i * 40>
-            <rect class="si-sq" x="${300 - size / 2}" y="${300 - size / 2}" width="${size}" height="${size}" rx="${36 - i * 3}" />
-          </#if>
-        </#list>
-      </g>
-    </svg>
+    <div class="si-sweep"></div>
+    <div class="si-rings">
+      <#list 0..8 as i>
+        <#assign size = 400 - i * 40>
+        <svg class="si-ring" viewBox="0 0 600 600" focusable="false"><rect class="si-sq" x="${300 - size / 2}" y="${300 - size / 2}" width="${size}" height="${size}" rx="${36 - i * 3}" transform="rotate(45 300 300)" /></svg>
+      </#list>
+    </div>
     <p class="si-art-kicker">${msg("seyfArtKicker")}</p>
     <p class="si-art-title">${msg("seyfArtTitle")}</p>
   </div>
