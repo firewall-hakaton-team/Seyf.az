@@ -30,6 +30,12 @@ describe('configuration', () => {
     expect(c.s3.publicEndpoint).toBe('https://s3.seyf.localhost');
     expect(c.watermarkKey.length).toBe(32);
   });
+  it('reads OIDC_AZP as an allow-list of client ids', () => {
+    expect(loadConfig(env()).oidc.azp).toEqual(['seyf-web']);
+    expect(loadConfig({ ...env(), OIDC_AZP: 'seyf-web, seyf-windows' }).oidc.azp).toEqual(['seyf-web', 'seyf-windows']);
+    expect(() => loadConfig({ ...env(), OIDC_AZP: 'seyf-web,' })).toThrow(ConfigError);
+    expect(() => loadConfig({ ...env(), OIDC_AZP: 'seyf web' })).toThrow(ConfigError);
+  });
   it('refuses to boot with the RustFS default credentials', () => {
     expect(() => loadConfig({ ...env(), S3_ACCESS_KEY: 'rustfsadmin' })).toThrow(ConfigError);
     expect(() => loadConfig({ ...env(), S3_SECRET_KEY: 'rustfsadmin' })).toThrow(ConfigError);

@@ -7,9 +7,11 @@
 !packages/crypto/
 !apps/web/
 !apps/viewer/
+!apps/windows/Seyf.Core.Tests/kats.json
 !apps/api/package.json
 !tools/package.json
 !infra/caddy/Caddyfile
+!landing/index.html
 **/node_modules
 **/dist
 **/.env

@@ -1,0 +1,4 @@
+LIBRARY SeyfBadges
+EXPORTS
+    DllGetClassObject = SeyfDllGetClassObject PRIVATE
+    DllCanUnloadNow = SeyfDllCanUnloadNow PRIVATE

@@ -24,13 +24,14 @@ x-api-env: &api-env
   OIDC_ISSUER: https://auth.${SEYF_DOMAIN:-seyf.localhost}/realms/seyf
   OIDC_JWKS_URL: http://keycloak:8080/realms/seyf/protocol/openid-connect/certs
   OIDC_AUDIENCE: seyf-api
-  OIDC_AZP: seyf-web
+  OIDC_AZP: seyf-web,seyf-windows # web app and Windows client (docs/windows-client.md)
   S3_INTERNAL_ENDPOINT: http://store:9000
   S3_PUBLIC_ENDPOINT: https://s3.${SEYF_DOMAIN:-seyf.localhost}
   S3_BUCKET: seyf-objects
   S3_ACCESS_KEY: ${S3_ACCESS_KEY:?run infra/scripts/gen-env.sh}
   S3_SECRET_KEY: ${S3_SECRET_KEY:?run infra/scripts/gen-env.sh}
-  APP_ORIGIN: https://${SEYF_DOMAIN:-seyf.localhost}
+  # The app's own host (default: the domain itself); sign-in, store, viewer and mail stay on subdomains of SEYF_DOMAIN.
+  APP_ORIGIN: https://${SEYF_APP_HOST:-${SEYF_DOMAIN:-seyf.localhost}}
   WATERMARK_KEY: ${WATERMARK_KEY:?run infra/scripts/gen-env.sh}
   TRANSPARENCY_SIGNING_KEY: ${TRANSPARENCY_SIGNING_KEY:?run infra/scripts/gen-env.sh --add-missing}
   # Content-free "you have a new file" mail (apps/api/src/transfers/notifications.ts).
@@ -240,9 +241,13 @@ services:
       dockerfile: infra/caddy/Dockerfile
       args:
         SEYF_DOMAIN: ${SEYF_DOMAIN:-seyf.localhost}
+        SEYF_APP_HOST: ${SEYF_APP_HOST:-${SEYF_DOMAIN:-seyf.localhost}}
     image: seyf/caddy:local
     environment:
       SEYF_DOMAIN: ${SEYF_DOMAIN:-seyf.localhost}
+      SEYF_APP_HOST: ${SEYF_APP_HOST:-${SEYF_DOMAIN:-seyf.localhost}}
+      # The landing page; every other path on it redirects to the app host.
+      SEYF_LANDING_HOST: ${SEYF_LANDING_HOST:-landing.${SEYF_DOMAIN:-seyf.localhost}}
       # Behind another TLS proxy (infra/deploy/): SEYF_SCHEME=http:// and SEYF_TLS=proxy
       SEYF_SCHEME: ${SEYF_SCHEME:-}
       SEYF_TLS: ${SEYF_TLS:-internal}
@@ -251,7 +256,8 @@ services:
       net.ipv4.ip_unprivileged_port_start: "0"
     ports:
       - "127.0.0.1:443:443"
-      - "127.0.0.1:80:80"
+      # Port 80 only redirects to HTTPS. SEYF_HTTP_PORT moves it when another server (IIS) holds 80; 443 stays.
+      - "127.0.0.1:${SEYF_HTTP_PORT:-80}:80"
     volumes:
       - caddy-data:/data
       - caddy-config:/config
@@ -260,7 +266,7 @@ services:
     networks:
       internal:
         # the public name resolves to Caddy inside the stack too (Mailpit's Link Check)
-        aliases: ["${SEYF_DOMAIN:-seyf.localhost}"]
+        aliases: ["${SEYF_DOMAIN:-seyf.localhost}", "${SEYF_APP_HOST:-${SEYF_DOMAIN:-seyf.localhost}}"]
       edge: {}
     depends_on:
       api: { condition: service_healthy }

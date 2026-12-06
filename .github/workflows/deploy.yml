@@ -9,7 +9,7 @@ name: deploy
 on:
   push:
     branches: [main]
-    paths-ignore: ['docs/**', 'README.md', 'landing/**', '**/*.md']
+    paths-ignore: ['docs/**', 'README.md', '**/*.md']
   workflow_dispatch:
 
 concurrency:
@@ -74,7 +74,9 @@ jobs:
         with:
           context: .
           file: infra/caddy/Dockerfile
-          build-args: SEYF_DOMAIN=${{ vars.SEYF_DOMAIN }}
+          build-args: |
+            SEYF_DOMAIN=${{ vars.SEYF_DOMAIN }}
+            SEYF_APP_HOST=${{ vars.SEYF_APP_HOST }}
           outputs: type=registry,rewrite-timestamp=true
           provenance: false
           sbom: false

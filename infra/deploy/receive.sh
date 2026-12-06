@@ -47,8 +47,9 @@ tar -xf "$DIR/files.tar" -C "$DIR" && rm -f "$DIR/files.tar"
 ln -sf "$BASE/shared/.env" "$DIR/.env"
 
 DOMAIN="$(grep -E '^SEYF_DOMAIN=' "$BASE/shared/.env" | cut -d= -f2-)"
-# The realm file is imported on first start only; render its app URL for this domain.
-sed -i "s#https://seyf.localhost#https://${DOMAIN}#g" "$DIR/infra/keycloak/realm-seyf.json"
+APP_HOST="$(grep -E '^SEYF_APP_HOST=' "$BASE/shared/.env" | cut -d= -f2- || true)"
+# The realm file is imported on first start only; render its app URL (the app host, else the domain).
+sed -i "s#https://seyf.localhost#https://${APP_HOST:-$DOMAIN}#g" "$DIR/infra/keycloak/realm-seyf.json"
 
 PREV="$(readlink -f "$BASE/current" 2>/dev/null || true)"
 # Compose always runs through the fixed link $BASE/live, never a release path: bind-mount sources then

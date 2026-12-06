@@ -6,9 +6,9 @@ Scope: Seyf as deployed by `compose.yaml` on one organisation's own host, with t
 
 | Asset | Where it exists |
 |---|---|
-| File plaintext and file name | Sender's and recipient's browser only |
-| File key `K` | Browser only; on the server only inside 113-byte sealed boxes |
-| Private keys (`x_sk`, `ed_sk`) | Browser memory; server holds a backup encrypted under a 128-bit recovery code |
+| File plaintext and file name | Trusted clients only: the sender's and recipient's browser, or the signed Windows app's memory (drive `S:`) |
+| File key `K` | Trusted clients only (browser, Windows app memory); on the server only inside sealed boxes |
+| Private keys (`x_sk`, `ed_sk`) | Browser memory, or the Windows app (memory; at rest under DPAPI CurrentUser); server holds a backup encrypted under a 128-bit recovery code |
 | Recovery code | The user (paper or password manager); never stored by Seyf |
 | Ciphertext, sealed keys, signed manifests | Object store (RustFS) and PostgreSQL |
 | Metadata: who sent to whom, when, size, label, opens | PostgreSQL (the server must know this to enforce access) |
@@ -30,12 +30,12 @@ Scope: Seyf as deployed by `compose.yaml` on one organisation's own host, with t
 ## 3. Trust boundaries
 
 ```
-Browser (trusted for plaintext) ──TLS──► Caddy ──► API ──► PostgreSQL
-        │                                  │            └─► RustFS (presigned URLs only)
-        └──TLS (presigned PUT/GET)────────►┘ Keycloak (OIDC + PKCE)
+Browser (trusted client) ──────TLS──► Caddy ──► API ──► PostgreSQL
+Windows app, drive S: (trusted) ─TLS──►  │            └─► RustFS (presigned URLs only)
+        └──TLS (presigned PUT/GET)───────►┘ Keycloak (OIDC + PKCE; clients seyf-web, seyf-windows)
 ```
 
-- Plaintext and keys never cross into the server side. The server is trusted for **availability and access enforcement**, not for **confidentiality**.
+- Plaintext and private keys exist only in trusted clients (the web app and the signed desktop app), never on the server. They never cross into the server side. The server is trusted for **availability and access enforcement**, not for **confidentiality**.
 - Only Caddy is published (127.0.0.1:443/80). PostgreSQL, Keycloak internals, RustFS and the API are on an internal Docker network.
 - Four separate origins (app, auth, store, viewer); the document viewer is sandboxed and framed only by the app.
 
@@ -74,6 +74,19 @@ Browser (trusted for plaintext) ──TLS──► Caddy ──► API ──►
 | F3 | Server swaps the member's key on the landing page | Fragment carries the member's fingerprint; the uploader's browser refuses a key that does not match (`KEY_MISMATCH`) | `request.test.ts` (key swap) |
 | F4 | Anonymous caller spams uploads or mail | E-mail code before any upload; per-link upload limit; 3 codes per address per window; per-IP throttling on every public route; codes and tokens stored as SHA-256 only | `requests.test.ts` in `apps/api` |
 | E4 | Runtime role abuses the database | API runs as `seyf_api` with least privilege; migrations as a separate owner role | `001_init.sql` grants |
+
+### Windows client (drive `S:`)
+
+The desktop app is a second trusted client with the same crypto (`seyf-drive-v1`). Full analysis: [`windows-client-plan.md`](windows-client-plan.md) §5.
+
+| # | Threat | Mitigation |
+|---|---|---|
+| W1 | Keys at rest on the PC are copied | DPAPI (CurrentUser) with app entropy; idle auto-lock and lock/unmount wipe keys and cached plaintext from memory |
+| W2 | Plaintext left on disk | WinFsp serves reads from memory; no disk cache and no temp files written by Seyf; WER crash dumps excluded |
+| W3 | Tokens stolen from the PC | Refresh token in Windows Credential Manager, access token in memory only; sign-out deletes both |
+| W4 | Loopback redirect hijacked | PKCE S256 and `state`; fixed port bound to 127.0.0.1; one callback then the listener closes |
+| W5 | Key bootstrap leaks keys | Recovery code or a passphrase-wrapped `.seyfkey` (Argon2id 256 MiB); public keys checked against the signed key record and the local pin; never generates keys or resets the account |
+| W6 | Corrupted or swapped ciphertext | Every chunk authenticates against file id, index and count; a failure returns an I/O error and no bytes |
 
 ## 5. Residual risks (stated, not hidden)
 
