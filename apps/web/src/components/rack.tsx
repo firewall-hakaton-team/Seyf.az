@@ -210,7 +210,7 @@ function Card({ item, n, now, stateOf }: { item: InboxItem; n: number; now: numb
   const left = Math.max(0, item.maxOpens - item.opensUsed);
   const who = item.external ? item.external.email : item.senderDisplayName || item.senderEmail;
   const ms = new Date(item.expiresAt).getTime() - now;
-  const no = String(n + 1).padStart(2, '0');
+  const no = String(n + 1);
   const href = `/t/${item.transferId}`;
   const label = `${who}. ${st.text}. ${ms > 0 ? `Expires in ${formatRemaining(ms)}` : 'Expired'}. ${left} of ${item.maxOpens} opens left. ${flipped ? 'Showing details.' : 'Press to see details. Drag to move it, or Shift and arrow keys.'}`;
 
