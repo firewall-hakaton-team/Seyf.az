@@ -27,7 +27,7 @@ kc config credentials --server http://localhost:8080 --realm master \
   --user "$ADMIN_USER" --password "$ADMIN_PW" >/dev/null
 
 # username|first name|last name|realm role (or -)
-USERS='leyla|Leyla|Aliyeva|-
+USERS='leyla|Leyla|Mammadova|-
 rauf|Rauf|Huseynov|-
 kamran|Kamran|Mammadov|-
 nigar|Nigar|Hasanova|seyf-approver

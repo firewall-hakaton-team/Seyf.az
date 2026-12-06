@@ -24,7 +24,7 @@ function serveStatic(dir, req, res, headers, spa) {
 /* ---------------- mock API ---------------- */
 const USERS = {
   '6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60': { email: 'leyla@seyf.local', displayName: 'Leyla Məmmədova', roles: ['seyf-auditor'] },
-  '7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071': { email: 'rauf@seyf.local', displayName: 'Rauf Əliyev', roles: [] },
+  '7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071': { email: 'rauf@seyf.local', displayName: 'Rauf Hüseynov', roles: [] },
   '8b3e4d5c-6f70-4b81-8c92-bd4e5f607182': { email: 'kamran@seyf.local', displayName: 'Kamran Hüseynov', roles: [] },
   // guardians (#38)
   '9c4f5e6d-7081-4c92-9da3-ce5f60718293': { email: 'aysel@seyf.local', displayName: 'Aysel Quliyeva', roles: [] },
