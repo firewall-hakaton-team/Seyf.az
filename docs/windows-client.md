@@ -55,11 +55,22 @@ Test the drive in demo mode:
 4. Lock Seyf: `S:` disappears. Quit (tray, Quit Seyf) or end the process: `S:` disappears (WinFsp removes a drive when
    the process that serves it ends).
 
+**Demo switches** (demo mode only; a signed-in session never has them, and the server is not involved). They make the
+in-memory server behave like a slow or broken one, so every Explorer badge can be shown on purpose:
+
+| Flag | Settings, "Demo server" | Effect | Badge it shows |
+|---|---|---|---|
+| `--demo-slow-upload` or `--demo-slow-upload=<seconds>` (0 to 120, default 3) | Slow uploads | every 4 MiB chunk upload waits that long | arrows (syncing) while a file is saved |
+| `--demo-fail-uploads` | Make uploads fail | every file upload fails as if the server were unreachable; the changes stay in memory | red X (failed) |
+| `--demo-attention` | (start-up only) | adds `S:\Needs attention` with an upload that never completed (`Interrupted upload.mov`) and a file whose key doesn't open (`Unreadable file xxxxxxxx`) | amber `!` (attention) |
+
+The Settings switches apply at once. Example: `Seyf.exe --demo --demo-attention --demo-slow-upload=5`.
+
 ### How the drive looks in Explorer
 
 - It appears as **Seyf (S:)** with the Seyf icon. The volume label is "Seyf" (`vol S:`). The icon and label are set per
   user, without admin, under `HKCU\Software\Classes\Applications\Explorer.exe\Drives\<letter>` (`DefaultIcon` points
-  at `seyf.ico` next to `Seyf.exe`; `DefaultLabel`). Seyf marks the key it creates and only ever changes or removes a
+  at a copy of `seyf.ico` in `%LOCALAPPDATA%\Seyf\`, never at the build or download folder; `DefaultLabel`). Seyf marks the key it creates and only ever changes or removes a
   marked key, so a user's own icon for that letter is left alone. The key is removed on unmount, lock and quit, and on
   the next start after a crash (a letter that is mounted at that moment is skipped).
 - Items get their normal per-type icons, thumbnails, Open with and Properties: each item has its own stable file id,
@@ -153,7 +164,7 @@ Badge icons: `python3 apps/windows/tools/make_icon.py`.
 
 ### Non-goals in this version
 
-Shell extension and overlay icons, thumbnails (beyond what Explorer makes from file content), offline mode or sync,
+Shell extensions other than the status badges, thumbnails (beyond what Explorer makes from file content), offline mode or sync,
 the inbox and shared items, more than one Windows user per process, a signed MSI installer, ACLs (every item is
 owned by the signed-in user), and alternate data streams.
 
@@ -215,11 +226,21 @@ Also:
 Build from source on Windows with the .NET 8 SDK:
 
 ```powershell
-pwsh apps/windows/publish.ps1      # runs the C# tests, then writes apps/windows/publish/Seyf.exe
+pwsh apps/windows/publish.ps1      # runs every test in Seyf.sln, then publishes
 ```
 
-`Seyf.exe` is self-contained and includes libsodium, so it does not need the .NET runtime. To install it, copy it
-anywhere, such as `%LOCALAPPDATA%\Programs\Seyf\`. To start it at sign-in, put a shortcut in `shell:startup`.
+The output is `apps/windows/publish/`:
+
+| File | What |
+|---|---|
+| `Seyf.exe` | the whole app in one self-contained file (libsodium inside; no .NET runtime needed) |
+| `seyf.ico` | the drive icon; copied to `%LOCALAPPDATA%\Seyf\` when the drive mounts |
+| `Badges\` | `SeyfBadges.dll` and the four badge icons; copied to `%ProgramFiles%\Seyf\Badges\` by `--install-badges` |
+
+The script stops if any of them is missing. To install, copy the whole `publish` folder anywhere, such as
+`%LOCALAPPDATA%\Programs\Seyf\`; `Seyf.exe` alone runs too, but without the drive icon file and without badge setup.
+Nothing registered points into this folder, so it can be moved or deleted later (remove the badges first, below).
+To start Seyf at sign-in, put a shortcut in `shell:startup`.
 
 First run:
 
@@ -255,11 +276,57 @@ secrets. Settings in the app edit it.
 If you change `redirectPort`, also change the redirect URI of the `seyf-windows` client in Keycloak. If the file
 can't be read, or its `caFile` can't be loaded, Seyf starts with the defaults (and no extra CA) and says so.
 
+### Run against the local stack (not demo)
+
+On the Windows PC, with Docker Desktop running and Git Bash (comes with Git for Windows):
+
+1. In Git Bash at the repo root: `infra/scripts/up.sh`. On first run it creates `.env` with fresh random secrets
+   (`infra/scripts/gen-env.sh`), builds and starts the stack (API, Keycloak, Postgres, storage, Caddy), adds the demo
+   users and writes `infra/data/caddy-local-root.crt`. Never copy values out of `.env`.
+2. Windows does not resolve `*.localhost` subdomains for apps other than browsers. In an admin PowerShell:
+   `Add-Content $env:windir\System32\drivers\etc\hosts "127.0.0.1 seyf.localhost auth.seyf.localhost s3.seyf.localhost view.seyf.localhost"`.
+3. Trust the local CA for your user (PowerShell, no admin):
+   `Import-Certificate -FilePath infra\data\caddy-local-root.crt -CertStoreLocation Cert:\CurrentUser\Root`.
+   Or instead set Settings, Server, CA file to that path.
+4. Open `https://seyf.localhost` in the browser, sign in as `leyla@seyf.local` (password: `DEMO_USER_PASSWORD` in
+   `.env`; read it there yourself), set up keys and keep the recovery code.
+5. Run Seyf **without** `--demo`: `apps\windows\publish\Seyf.exe` (or
+   `dotnet run --project apps/windows/Seyf.Windows`). Settings shows `https://seyf.localhost/api` and
+   `https://auth.seyf.localhost/realms/seyf` (the defaults). Sign in in the browser tab, paste the recovery code,
+   compare the fingerprint, confirm.
+6. `S:` mounts with Leyla's files. Copy a file in: arrows, then the tick (a small file may go straight to the tick).
+   Upload a file in the web app, press F5 in Explorer: it appears in `S:` with a tick.
+7. Failed badge against the real API: copy a large file (a few hundred MB) into `S:`, and while it shows arrows stop the
+   API (`docker compose stop api` in Git Bash): the file turns red. `docker compose start api`, open the file in `S:`
+   and save it again (or copy it in again, replacing it): arrows, then the tick.
+8. Lock (sidebar or tray): `S:` disappears and `HKCU\Software\Seyf\Badges` has no `Drive` value. Unlock: `S:` is back.
+
+`docker compose down` stops the stack and keeps its data.
+
 ### Remove
 
-To remove Seyf from this PC, choose **Sign out** in the account menu (or "Not you? Sign out" when locked). This unmounts the drive, revokes the
-refresh token, deletes it from Credential Manager and overwrites and deletes `keys.bin`. Then delete `Seyf.exe` and
-`%LOCALAPPDATA%\Seyf`.
+1. If the badges were set up: `Seyf.exe --uninstall-badges` (asks for admin), or Settings, **Remove**. This removes the
+   four `SeyfBadge*` keys under `HKLM\...\Explorer\ShellIconOverlayIdentifiers`, the four CLSIDs, the Shell Extensions
+   Approved entries and `%ProgramFiles%\Seyf\Badges` (and `%ProgramFiles%\Seyf` when empty). A DLL Explorer still has
+   loaded is deleted at the next restart. Restart Explorer (below) or Windows.
+2. Choose **Sign out** in the account menu (or "Not you? Sign out" when locked). This unmounts the drive, revokes the
+   refresh token, deletes it from Credential Manager and overwrites and deletes `keys.bin`.
+3. Delete the folder holding `Seyf.exe` and `%LOCALAPPDATA%\Seyf`.
+
+### Troubleshooting
+
+- **Restart Explorer** (after setting up or removing badges): Task Manager, Windows Explorer, Restart. Or in
+  PowerShell: `Stop-Process -Name explorer -Force; Start-Process explorer`.
+- **No badges at all.** Check, in order: badges are set up (Settings offers **Remove**, not **Set up badges**; `reg query
+  "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers"` lists the four
+  `SeyfBadge*` keys first); Explorer was restarted after that; `S:` is mounted (`reg query HKCU\Software\Seyf\Badges`
+  shows `Drive` and `Pipe`); the folder has been listed (badges come from memory only, so open the folder once).
+- **The overlay limit.** Windows uses only the first ~11 overlay handlers by name. Seyf's names sort first, so a
+  handler from another app (often one of OneDrive's) loses its badge while Seyf's are installed. If an app updates and
+  takes the first slots back, run **Set up badges** again: it re-reads the list and puts Seyf first again.
+- **OneDrive badges disappeared** after setting up Seyf's: that is the overlay limit above. **Remove** gives them back.
+- **Old drive letter or icon left after a crash.** Start Seyf once: it removes the stale drive icon and badge entries.
+- **`S:` not available.** Install WinFsp (Prerequisites). If the letter is taken, choose another in Settings.
 
 ## Tests
 
