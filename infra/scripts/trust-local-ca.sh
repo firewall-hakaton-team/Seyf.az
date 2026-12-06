@@ -27,6 +27,8 @@ if ! [ -s "$OUT.tmp" ]; then
 fi
 mv "$OUT.tmp" "$OUT"
 chmod 644 "$OUT"
+# Back on for the host tools below (openssl needs /c/... converted to C:/...).
+unset MSYS_NO_PATHCONV
 
 echo "Caddy local root CA written to: $OUT"
 openssl x509 -in "$OUT" -noout -subject -enddate -fingerprint -sha256 | sed 's/^/  /'
