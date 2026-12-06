@@ -404,9 +404,6 @@ html.menu-open{overflow:hidden}
 .slashes{position:absolute;right:0;top:50%;transform:translateY(-50%);padding-left:14px;background:var(--bg);display:flex;gap:5px}
 .slashes i{display:block;width:clamp(16px,1.5vw,22px);height:clamp(15px,1.55vw,23px);border:2px solid var(--text);transform:skewX(-28deg)}
 .slashes i.on{background:var(--text)}
-.p-down{align-self:flex-end;margin-top:calc(7.5 * var(--vh));min-height:44px;font-family:var(--sans);text-transform:none;letter-spacing:0;font-size:15px;display:flex;align-items:center;gap:.5em}
-.p-down:hover{color:var(--accent)}
-.p-rule2{height:1px;background:var(--line);margin:10px 0 0}
 .p-word{font-weight:700;font-size:clamp(72px,13.4vw,220px);line-height:.86;letter-spacing:-.07em;margin-top:calc(3.6 * var(--vh));white-space:nowrap}
 .p-copy{font-family:var(--sans);text-transform:none;letter-spacing:0;font-size:clamp(16px,1.45vw,22px);line-height:1.5;margin-top:calc(4.6 * var(--vh));max-width:30em;overflow-wrap:break-word;hyphens:auto}
 
@@ -464,7 +461,6 @@ html.menu-open{overflow:hidden}
   .mtrack{display:block;position:absolute;left:0;right:0;top:48%;bottom:0;background:var(--bg);border-top:1px solid var(--line);overflow:hidden;z-index:4}
   .mtrack-inner{display:flex;height:100%;will-change:transform}
   .mtrack .panel{position:relative;flex:0 0 100%;width:100%;height:100%;margin:0;padding:18px var(--pad) 0;border:0}
-  .mtrack .p-down{margin-top:calc(3 * var(--vh))}
   .p-word{font-size:clamp(64px,20vw,160px);margin-top:calc(2 * var(--vh))}
   .p-copy{margin-top:calc(2.6 * var(--vh))}
   .cell{width:66vw}
@@ -571,8 +567,6 @@ html.menu-open{overflow:hidden}
         <div class="step"><div class="panel" data-i="1">
           <div class="p-head">İmkanlar</div>
           <div class="p-rule"><span class="slashes"><i class="on"></i><i></i><i></i><i></i></span></div>
-          <button class="p-down">Aşağı sürüşdür<svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></button>
-          <div class="p-rule2"></div>
           <div class="p-grid"><div>
             <div class="p-word">E2E</div>
             <p class="p-copy">Fayl sizin brauzerinizdə şifrələnir. Server nə faylı, nə də açarı görür.</p>
@@ -581,8 +575,6 @@ html.menu-open{overflow:hidden}
         <div class="step"><div class="panel" data-i="2">
           <div class="p-head">İmkanlar</div>
           <div class="p-rule"><span class="slashes"><i class="on"></i><i class="on"></i><i></i><i></i></span></div>
-          <button class="p-down">Aşağı sürüşdür<svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></button>
-          <div class="p-rule2"></div>
           <div class="p-grid"><div>
             <div class="p-word">SSO</div>
             <p class="p-copy">Şirkətinizin Keycloak-ı ilə giriş. Hər şey öz serverlərinizdə işləyir.</p>
@@ -591,8 +583,6 @@ html.menu-open{overflow:hidden}
         <div class="step"><div class="panel" data-i="3">
           <div class="p-head">İmkanlar</div>
           <div class="p-rule"><span class="slashes"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span></div>
-          <button class="p-down">Aşağı sürüşdür<svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></button>
-          <div class="p-rule2"></div>
           <div class="p-grid"><div>
             <div class="p-word">1×</div>
             <p class="p-copy">Bir jeton, bir açılış. İkinci cəhd və vaxtı bitmiş link rədd edilir.</p>
@@ -601,8 +591,6 @@ html.menu-open{overflow:hidden}
         <div class="step"><div class="panel" data-i="4">
           <div class="p-head">İmkanlar</div>
           <div class="p-rule"><span class="slashes"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span></div>
-          <button class="p-down">Aşağı sürüşdür<svg class="ico" aria-hidden="true"><use href="#i-down"/></svg></button>
-          <div class="p-rule2"></div>
           <div class="p-grid"><div>
             <div class="p-word">LOG</div>
             <p class="p-copy">Hər addım zəncirli jurnala yazılır. Bir sətri dəyişsən, zəncir qırılır.</p>
@@ -898,10 +886,6 @@ $$('[data-go]').forEach(a => a.addEventListener('click', e => { e.preventDefault
 /* ================= panels: scroll-down buttons ================= */
 const steps = $$('.step', offer);
 const panels = $$('.panel');
-panels.forEach((p, i) => $('.p-down', p).addEventListener('click', () => {
-  const t = i < 3 ? absTop(steps[i + 1]) : absTop($('#credits'));
-  lenis.scrollTo(t, { duration: 1, easing: easeQuart, force: true });
-}));
 const decodedPanels = new Set();
 function decodePanel(p) {
   if (decodedPanels.has(p)) return;
