@@ -96,18 +96,54 @@ export function accessToken(): string | null {
   return current?.accessToken ?? null;
 }
 
-export async function signIn(returnTo: string): Promise<void> {
-  await mgr().signinRedirect({ state: { returnTo: safeReturnPath(returnTo) } });
+// A flag (never a token) that this tab has signed in before. With it, a reload or a link opened in the
+// tab goes straight back through the identity provider's single sign-on, as before the sign-in screen;
+// without it (a new tab, or after signing out) the sign-in screen comes first.
+const SIGNED_IN_FLAG = 'seyf-signed-in';
+
+export function wasSignedIn(): boolean {
+  try {
+    return sessionStorage.getItem(SIGNED_IN_FLAG) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function setSignedIn(on: boolean): void {
+  try {
+    if (on) sessionStorage.setItem(SIGNED_IN_FLAG, '1');
+    else sessionStorage.removeItem(SIGNED_IN_FLAG);
+  } catch {
+    /* private mode: the sign-in screen shows on every load */
+  }
+}
+
+/** `loginHint` only pre-fills the email on the identity provider's own page; no password ever reaches this app. */
+export async function signIn(returnTo: string, loginHint?: string): Promise<void> {
+  if (__SEYF_HARNESS__) {
+    // Test harness: no identity provider. Mark the tab as signed in and reload; harnessBoot adopts the session.
+    try {
+      sessionStorage.setItem('seyf-harness-user', '{}');
+    } catch {
+      /* private mode */
+    }
+    location.assign(safeReturnPath(returnTo));
+    return;
+  }
+  const hint = loginHint?.trim();
+  await mgr().signinRedirect({ state: { returnTo: safeReturnPath(returnTo) }, ...(hint ? { login_hint: hint.slice(0, 254) } : {}) });
 }
 
 export async function completeSignIn(): Promise<string> {
   const user = await mgr().signinRedirectCallback();
   current = toSession(user);
+  setSignedIn(true);
   return safeReturnPath((user.state as { returnTo?: unknown } | undefined)?.returnTo);
 }
 
 export async function signOut(): Promise<void> {
   current = null;
+  setSignedIn(false);
   endSession('signed-out');
   await mgr().signoutRedirect();
 }

@@ -10,13 +10,18 @@ try {
   page.on('console', (m) => con.push(m.text()));
   page.on('pageerror', (e) => con.push('pageerror ' + e));
   await page.goto(`${APP}/send`);
+  // No token: the sign-in screen comes first; nothing has gone to the IdP yet.
+  await page.getByRole('heading', { name: 'Welcome back!' }).waitFor({ timeout: 20000 });
+  const hits0 = JSON.parse(await (await fetch(`${HOOK}/auth-hits`)).text());
+  ok('production build: sign-in screen first, no IdP request before a click', hits0.length === 0, JSON.stringify(hits0));
+  await page.getByRole('button', { name: 'Continue with company SSO' }).click();
   await page.getByText('Create your keys').waitFor({ timeout: 20000 });
   const hits = JSON.parse(await (await fetch(`${HOOK}/auth-hits`)).text());
   ok('production build: redirect to IdP with code + PKCE S256, scope, client, redirect', hits.length === 1 && hits[0].pkce === 'S256' && hits[0].response_type === 'code' && hits[0].scope === 'openid profile email' && hits[0].client_id === 'seyf-web' && hits[0].redirect_uri === `${APP}/callback`, JSON.stringify(hits[0]));
   ok('callback handled, URL restored to the original path', new URL(page.url()).pathname === '/send', page.url());
   const storage = await page.evaluate(() => JSON.stringify({ ls: { ...localStorage }, ss: { ...sessionStorage } }));
   ok('no tokens in localStorage/sessionStorage after sign-in', !/access_token|id_token|refresh_token|eyJ/.test(storage), storage.slice(0, 160));
-  await page.reload();
+  await page.reload(); // this tab signed in before: straight back through SSO, no sign-in screen
   await page.getByText('Create your keys').waitFor({ timeout: 20000 });
   const hits2 = JSON.parse(await (await fetch(`${HOOK}/auth-hits`)).text());
   ok('reload without a token goes back through the IdP (tokens are memory-only)', hits2.length === 2);

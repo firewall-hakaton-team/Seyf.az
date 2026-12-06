@@ -6,7 +6,7 @@ import { BrandMark, IconAlert, IconLock, IconRefresh } from './components/Icons'
 import { Shell } from './components/Shell';
 import { Banner, Button, More } from './components/ui';
 import { api, ApiError, setAuditHeadObserver } from './lib/api';
-import { completeSignIn, session, signIn, signOut, type Session } from './lib/auth';
+import { completeSignIn, session, signIn, signOut, wasSignedIn, type Session } from './lib/auth';
 import { Ctx, type AnchorState, type AppCtx } from './lib/context';
 import { UserDb, type AuditHeadMemo } from './lib/db';
 import { isLoggedKey, TransparencyError } from './lib/transparency';
@@ -28,6 +28,7 @@ import { OpenPage } from './pages/Open';
 import { RecoverPage } from './pages/Recover';
 import { GuardianRequestsPage } from './pages/GuardianRequests';
 import { SendPage } from './pages/Send';
+import { SignInPage } from './pages/SignIn';
 import { SentPage } from './pages/Sent';
 
 export interface Base {
@@ -43,6 +44,7 @@ type Phase =
   | { k: 'recover'; base: Base; why: 'no-local-keys' | 'mismatch' }
   | { k: 'mismatch'; base: Base; detail: string }
   | { k: 'ready'; base: Base; keys: IdentityKeys }
+  | { k: 'signin' }
   | { k: 'ended'; reason: EndReason };
 
 async function checkAnchor(remembered: AuditHeadMemo | undefined): Promise<AnchorState> {
@@ -92,6 +94,10 @@ function MemberApp() {
         const returnTo = await completeSignIn();
         history.replaceState(null, '', returnTo);
       } else if (!session()) {
+        if (!wasSignedIn()) {
+          setPhase({ k: 'signin' });
+          return;
+        }
         setPhase({ k: 'boot', msg: 'Redirecting to sign-in…' });
         await signIn(location.pathname);
         return;
@@ -179,6 +185,8 @@ function MemberApp() {
   switch (phase.k) {
     case 'boot':
       return <Splash title="Seyf" msg={phase.msg} busy />;
+    case 'signin':
+      return <SignInPage />;
     case 'ended':
       return (
         <Splash title={phase.reason === 'signed-out' ? 'Signed out' : 'Your session ended'} msg="Keys and open files were cleared from memory." icon={<IconLock />}>
