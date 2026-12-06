@@ -11,7 +11,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { detonate, DYNAMIC_MALICIOUS, isRunnable, wsbEnabled, type DynamicFinding } from './detonate.ts';
+import { detonate, DYNAMIC_MALICIOUS, isRunnable, showEnabled, wsbEnabled, type DynamicFinding } from './detonate.ts';
 import { triage, type Finding, type Verdict } from './triage.ts';
 
 export const MAX_BYTES = 50 * 1024 * 1024;
@@ -99,7 +99,7 @@ async function submit(req: IncomingMessage, res: ServerResponse, jobs: Map<strin
     try {
       const st = triage(bytes, filename);
       r = wsbEnabled() && isRunnable(bytes, filename) && !st.findings.includes('EICAR')
-        ? combine(st, await detonate(bytes, filename, { runSeconds: RUN_SECONDS, bootSeconds: BOOT_SECONDS }))
+        ? combine(st, await detonate(bytes, filename, { runSeconds: RUN_SECONDS, bootSeconds: BOOT_SECONDS, show: showEnabled() }))
         : st;
     } catch {
       r = { verdict: 'suspicious', findings: [] };
@@ -130,7 +130,7 @@ if (import.meta.main) {
   const server = createSandbox();
   server.requestTimeout = 120_000;
   const host = process.env.HOST ?? '0.0.0.0';
-  server.listen(port, host, () => process.stdout.write(`sandbox listening on ${host}:${port}${wsbEnabled() ? ' (Windows Sandbox detonation on)' : ''}\n`));
+  server.listen(port, host, () => process.stdout.write(`sandbox listening on ${host}:${port}${wsbEnabled() ? ` (Windows Sandbox detonation on${showEnabled() ? ', window shown' : ''})` : ''}\n`));
   const stop = () => server.close(() => process.exit(0));
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);

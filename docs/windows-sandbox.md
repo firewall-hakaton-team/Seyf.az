@@ -20,6 +20,9 @@ service, keeps only their SHA-256, size and the verdict, and writes `SANDBOX_SUB
 1. Writes the sample, `job.json` and `monitor.ps1` to a new host folder, mapped **read-only** at `C:\seyf\in`; a second empty folder is the only writable mapping (`C:\seyf\out`).
 2. `wsb start` with networking, vGPU, clipboard, audio, video and printer redirection disabled.
 3. `wsb exec --run-as System` runs the monitor (a CLI-started sandbox has no logged-on user). It copies the sample, starts it, and for `DETONATE_RUN_SECONDS` (default 30) watches its process tree, new Run/RunOnce values, new scheduled tasks, files dropped in the Startup folders and new executables/scripts in AppData, Temp and Public.
+   With `-Show` (`DETONATE_SHOW=1`), `wsb connect` first opens the VM window on the host's desktop, and the monitor
+   runs with `--run-as ExistingLogin` in the session that window logged on: the sample, its windows and the monitor's
+   progress are visible, and the monitor shows what the sample did for 15 s before the VM goes away. Same VM settings.
 4. `wsb stop`; the VM is discarded and the host folder deleted. Jobs queue: Windows Sandbox runs one VM at a time.
 
 Findings `DYN_*` join the static ones. Persistence (Run key, scheduled task, Startup folder) is
@@ -33,6 +36,12 @@ Needs Windows 11 24H2 or later with Windows Sandbox enabled (`wsb.exe` on PATH) 
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File infra\sandbox-host\start.ps1
+```
+
+To watch every detonation in the Windows Sandbox window (demo):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File infra\sandbox-host\start.ps1 -Show
 ```
 
 ```powershell

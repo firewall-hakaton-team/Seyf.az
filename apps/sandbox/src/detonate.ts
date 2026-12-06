@@ -5,13 +5,16 @@
  *   - networking, vGPU, clipboard, audio, video, printer redirection off;
  *   - C:\seyf\in  = sample + job.json + monitor.ps1, mapped READ-ONLY;
  *   - C:\seyf\out = report.json, the only writable mapping;
- *   - `wsb exec` runs the monitor as SYSTEM inside the VM; it starts the sample, watches its process tree, Run keys, scheduled
+ *   - `wsb exec` runs the monitor inside the VM (as SYSTEM; with DETONATE_SHOW=1 in the visible desktop session); it starts the sample, watches its process tree, Run keys, scheduled
  *     tasks and dropped executables, then writes the report; the VM is stopped and discarded.
+ *
+ * DETONATE_SHOW=1 (demo): the VM window opens on the host's desktop (`wsb connect`) and the monitor and the sample
+ * run in the sandbox's logged-on session, so the run can be watched. Same isolation; the window closes with the VM.
  *
  * The host never runs or opens the sample. Windows Sandbox allows one VM at a time, so jobs queue.
  * Host files are deleted after every job, whatever happened.
  */
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -49,6 +52,18 @@ export interface DetonateOptions {
   runSeconds: number;
   /** boot + shutdown allowance on top of runSeconds */
   bootSeconds: number;
+  /** open the VM window (DETONATE_SHOW=1) */
+  show?: boolean;
+}
+
+/** Demo: open the VM window and run the sample in its visible session. */
+export function showEnabled(): boolean {
+  return process.env.DETONATE_SHOW === '1';
+}
+
+/** Who runs the monitor: SYSTEM in a headless VM, the logged-on sandbox user when the window is shown. */
+export function runAs(show: boolean): 'System' | 'ExistingLogin' {
+  return show ? 'ExistingLogin' : 'System';
 }
 
 export function wsbEnabled(): boolean {
@@ -124,18 +139,22 @@ async function runOne(bytes: Buffer, filename: string, opts: DetonateOptions): P
     await mkdir(outDir, { recursive: true });
     const name = sandboxName(bytes, filename);
     await writeFile(join(inDir, name), bytes);
-    await writeFile(join(inDir, 'job.json'), JSON.stringify({ name, runSeconds: opts.runSeconds }));
+    const show = opts.show === true;
+    await writeFile(join(inDir, 'job.json'), JSON.stringify({ name, runSeconds: opts.runSeconds, show }));
     await copyFile(MONITOR, join(inDir, 'monitor.ps1'));
 
     const started = await wsb(['start', '--raw', '--config', wsbConfig(inDir, outDir)]);
     id = parseId(started);
+    // The window is a remote session to the VM; it logs the sandbox user on, which ExistingLogin needs.
+    if (show) spawn('wsb', ['connect', '--id', id], { detached: true, stdio: 'ignore' }).unref();
     const report = join(outDir, 'report.json');
-    // A CLI-started sandbox has no logged-on user, so the monitor runs through `wsb exec` as SYSTEM.
+    // A CLI-started sandbox has no logged-on user, so the monitor runs through `wsb exec` as SYSTEM;
+    // shown, it runs in the session the window logged on.
     // exec fails until the VM has booted; after that it blocks until the monitor is done.
     const bootDeadline = Date.now() + opts.bootSeconds * 1000;
     for (;;) {
       try {
-        await wsb(['exec', '--id', id, '--run-as', 'System', '--command', MONITOR_CMD], (opts.runSeconds + 90) * 1000);
+        await wsb(['exec', '--id', id, '--run-as', runAs(show), '--command', MONITOR_CMD], (opts.runSeconds + 90) * 1000);
         break;
       } catch {
         if (Date.now() > bootDeadline) return null;
