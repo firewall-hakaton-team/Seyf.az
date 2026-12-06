@@ -77,8 +77,26 @@
 	}
 }
 
+# ---------------------------------------------------------------- landing
+# The public page. Only "/" is the landing; any other path (old app links, canary URLs) goes to the app host.
+{$SEYF_SCHEME}{$SEYF_LANDING_HOST:landing.seyf.localhost} {
+	import tls_{$SEYF_TLS:internal}
+	import errors
+	import sec_headers
+	import safe_log
+	@page path / /index.html
+	handle @page {
+		root * /srv/landing
+		header Cache-Control "no-cache"
+		file_server
+	}
+	handle {
+		redir https://{$SEYF_APP_HOST:seyf.localhost}{uri} 308
+	}
+}
+
 # ---------------------------------------------------------------- app origin
-{$SEYF_SCHEME}{$SEYF_DOMAIN:seyf.localhost} {
+{$SEYF_SCHEME}{$SEYF_APP_HOST:seyf.localhost} {
 	import tls_{$SEYF_TLS:internal}
 	import errors
 	import sec_headers
@@ -199,7 +217,7 @@
 		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
 		Cross-Origin-Resource-Policy "cross-origin"
 		Access-Control-Allow-Origin "*"
-		Content-Security-Policy "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors https://{$SEYF_DOMAIN:seyf.localhost}"
+		Content-Security-Policy "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src blob: data:; font-src 'self' data:; worker-src 'self' blob:; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'; frame-ancestors https://{$SEYF_APP_HOST:seyf.localhost}"
 		-Server
 		-Via
 	}
