@@ -71,7 +71,7 @@ internal static class Program
         if (demo)
         {
             platform = new DemoPlatform();
-            backend = new DemoBackend();
+            backend = new DemoBackend(DemoOptions.FromArgs(args)); // --demo-slow-upload[=s], --demo-fail-uploads, --demo-attention
             // The demo uses the public test identity; its "stored keys" go to a throwaway folder deleted on exit.
             vaultPath = Path.Combine(Path.GetTempPath(), "seyf-demo-" + Guid.NewGuid().ToString("N")[..8], "keys.bin");
         }

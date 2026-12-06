@@ -799,6 +799,31 @@ public sealed partial class SettingsViewModel : ViewModelBase
     public IReadOnlyList<string> DriveLetters { get; }
     public bool IsDemo => _shell.IsDemo;
 
+    /// <summary>Demo only: make uploads slow or fail on purpose (to see the syncing and failed badges). Applies at once.</summary>
+    private DemoOptions? Demo => (_shell.Session.Backend as DemoBackend)?.Options;
+    public bool DemoSlowUploads
+    {
+        get => Demo?.UploadDelay > TimeSpan.Zero;
+        set
+        {
+            if (Demo is not { } d) return;
+            d.UploadDelay = value ? (d.UploadDelay > TimeSpan.Zero ? d.UploadDelay : DemoOptions.SlowDefault) : TimeSpan.Zero;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DemoSlowText));
+        }
+    }
+    public string DemoSlowText => $"Slow uploads ({(Demo?.UploadDelay > TimeSpan.Zero ? Demo.UploadDelay : DemoOptions.SlowDefault).TotalSeconds:0.#} s per 4 MB)";
+    public bool DemoFailUploads
+    {
+        get => Demo?.FailUploads == true;
+        set
+        {
+            if (Demo is not { } d) return;
+            d.FailUploads = value;
+            OnPropertyChanged();
+        }
+    }
+
     /// <summary>File Explorer status badges: a one-time setup with admin (Explorer only reads overlay handlers per PC).</summary>
     public bool BadgesAvailable => OperatingSystem.IsWindows();
     [ObservableProperty] private bool _badgesInstalled = OperatingSystem.IsWindows() && Platform.BadgeInstall.IsInstalled();

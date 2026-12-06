@@ -57,11 +57,14 @@ internal sealed class LiveBackend : IBackend
 internal sealed class DemoBackend : IBackend
 {
     private readonly InMemoryStorageApi _api = new() { Quota = 5L * 1024 * 1024 * 1024 };
+    private readonly DemoStorage _storage;
     private readonly JsonElement _id;
     private bool _signedIn;
 
-    public DemoBackend()
+    public DemoBackend(DemoOptions? options = null)
     {
+        Options = options ?? new DemoOptions();
+        _storage = new DemoStorage(_api, Options);
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("Seyf.Windows.demo-kats.json")!;
         var kats = JsonDocument.Parse(s).RootElement.Clone();
         _id = kats.GetProperty("identity");
@@ -71,8 +74,10 @@ internal sealed class DemoBackend : IBackend
 
     private string S(string k) => _id.GetProperty(k).GetString()!;
 
-    public IStorageApi Storage => _api;
+    public IStorageApi Storage => _storage;
     public bool IsDemo => true;
+    /// <summary>Demo switches (slow or failing uploads); Settings can change them while the app runs.</summary>
+    public DemoOptions Options { get; }
     public string ServerName => "demo (offline)";
     public bool HasStoredSignIn => _signedIn;
     public DemoHints? Hints { get; }
@@ -121,6 +126,21 @@ internal sealed class DemoBackend : IBackend
         await File(@"\Design\Brand board.png", new byte[5_300_000]);
         await File(@"\Broken\Broken ciphertext.bin", u.GetBytes(new string('x', 4096)));
         await File(@"\Empty file.txt", []);
+        if (Options.Attention)
+        {
+            // --demo-attention: two files that need attention, as a real server can have them.
+            await v.CloseAsync(await v.CreateAsync(@"\Needs attention", isDir: true));
+            await File(@"\Needs attention\Interrupted upload.mov", new byte[64_000]);
+            await File(@"\Needs attention\Shared with old keys.docx", new byte[12_000]);
+            var kids = await v.ChildrenAsync(await v.RequireAsync(@"\Needs attention"));
+            // An upload that never completed: the server never got its last step.
+            _api.Rows[kids.Single(k => k.Name == "Interrupted upload.mov").Id].Finished = null;
+            // A key sealed to someone else's keys: these keys can't open it, or its name.
+            var row = _api.Rows[kids.Single(k => k.Name == "Shared with old keys.docx").Id];
+            var sealedKey = Enc.FromB64(row.Req.EncryptedKey);
+            sealedKey[^1] ^= 1;
+            row.Req = row.Req with { EncryptedKey = Enc.ToB64(sealedKey) };
+        }
         // One file whose ciphertext was damaged on the server: every read must fail closed.
         var broken = (await v.ChildrenAsync(await v.RequireAsync(@"\Broken"))).Single();
         _api.TamperDownload = (id, _, ct) =>

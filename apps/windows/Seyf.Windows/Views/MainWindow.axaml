@@ -49,6 +49,12 @@
                 <ComboBox ItemsSource="{Binding DriveLetters}" SelectedItem="{Binding Drive}" Width="130" />
                 <CheckBox IsChecked="{Binding MountOnUnlock}" Content="Show My files in File Explorer as soon as Seyf unlocks" />
               </StackPanel>
+              <StackPanel Spacing="8" IsVisible="{Binding IsDemo}">
+                <TextBlock Classes="label" Text="Demo server" />
+                <TextBlock Classes="small muted" TextWrapping="Wrap" Text="Only in demo mode, to show every badge on purpose. Changes apply at once." />
+                <CheckBox IsChecked="{Binding DemoSlowUploads}" Content="{Binding DemoSlowText}" />
+                <CheckBox IsChecked="{Binding DemoFailUploads}" Content="Make uploads fail (as if the server were unreachable)" />
+              </StackPanel>
               <StackPanel Spacing="8" IsVisible="{Binding BadgesAvailable}">
                 <TextBlock Classes="label" Text="Status badges in File Explorer" />
                 <TextBlock Classes="small muted" TextWrapping="Wrap" Text="A tick, sync arrows, amber or red badge on each item on the Seyf drive, like OneDrive's. Setting them up needs administrator permission once, because Windows only loads such badges for the whole PC." />
