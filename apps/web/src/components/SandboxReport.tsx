@@ -122,7 +122,7 @@ export function SandboxReport({ r, name }: { r: SandboxResultResponse; name: str
           </div>
           <div>
             <dt>Findings</dt>
-            <dd>{top ? `${found.length}, highest ${SEV[top].word.toLowerCase()}` : 'None'}</dd>
+            <dd>{top ? `${found.length} · top severity ${SEV[top].word}` : 'None'}</dd>
           </div>
           {seconds ? (
             <div>
