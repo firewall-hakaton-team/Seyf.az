@@ -6,12 +6,13 @@
  * together derive the proof (sent to the server) and the unwrap key (never leaves this page).
  */
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { LABEL_RULES, SIZES, type GuestLanding, type GuestOpenResponse } from '@seyf/contracts';
+import { LABEL_RULES, type GuestLanding, type GuestOpenResponse } from '@seyf/contracts';
 import { fromB64, guestProof, openGuestTransfer, ready, SeyfCryptoError, toB64, type FileMeta } from '@seyf/crypto';
 import { BrandMark, IconAlert, IconDownload, IconLock, IconShieldCheck } from '../components/Icons';
 import { ViewerFrame } from '../components/ViewerFrame';
 import { Banner, Button, Countdown, LabelChip, Loading, More, useNow } from '../components/ui';
 import { ApiError, downloadObject, guestApi } from '../lib/api';
+import { downloadLimit } from '../lib/download';
 import { toArrayBuffer, zero } from '../lib/bytes';
 import { DOC_KIND_LABEL, declaredKind, previewKind, type DocKind } from '../lib/doctype';
 import { sanitizeFileName } from '../lib/filename';
@@ -101,7 +102,7 @@ export function GuestPage({ linkId }: { linkId: string }) {
 
     try {
       setStage('Downloading the encrypted file…');
-      const object = await downloadObject(opened.downloadUrl, SIZES.OBJECT_MAX, () => undefined);
+      const object = await downloadObject(opened.downloadUrl, downloadLimit(fromB64(opened.manifest)), () => undefined);
       setStage('Verifying and decrypting…');
       const out = openGuestTransfer({
         requestedTransferId: opened.transferId,

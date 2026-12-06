@@ -10,7 +10,7 @@ import { COUNT_FORMATS, type CountFormat } from './charts';
  *  - each card comes in as a blurred shell, then its content sharpens into place; cards follow
  *    each other in reading order, about 0.22 s apart;
  *  - inside a card, numbers count up from zero over ~2.6 s with a long ease-out, ring gauges
- *    sweep, the lime bar grows from a pill, list rows slide up one after another.
+ *    sweep, the lime bar grows from a pill, list rows rise out of a 4 px blur one after another.
  * It plays on every page, every tab switch and whenever data arrives, by watching the content
  * area: pages need no wrapper components. Motion runs it: motion/mini drives every property
  * through WAAPI (off the main thread, in step), motion's animate() counts the numbers. Styles are
@@ -25,9 +25,11 @@ const EASE_IN_OUT: Bezier = [0.77, 0, 0.175, 1];
 /** Pieces that enter on their own, in reading order. */
 const BLOCKS = '.page-head, .card, .banner, .tabs, .empty, p.tiny, p.small';
 /** Rows that slide up inside their block. */
-const ROWS = '.list-row, .table tbody tr';
+const ROWS = '.list-row, .dl-row, .table tbody tr';
 const STEP_MS = 220;
 const MAX_LEAD_MS = 2000;
+/** Hidden content comes back by itself this long after its animation should have ended. */
+const FAILSAFE_MS = 600;
 const COUNT_S = 2.6;
 
 let nextAt = 0; // when the next block may start (performance.now() ms)
@@ -45,11 +47,14 @@ function tween(el: Element, from: Record<string, string>, to: Record<string, str
     s.setProperty(k, v); // before the first paint, so nothing flashes
     kf[camel(k)] = [v, to[k] ?? v];
   }
-  const a = animate(el, kf, { delay, duration, ease });
-  void a.finished.then(
-    () => Object.keys(from).forEach((k) => s.removeProperty(k)),
-    () => undefined,
-  );
+  const clear = () => Object.keys(from).forEach((k) => s.removeProperty(k));
+  // if the animation never runs or never ends (throws, tab throttled, element detached), the content still shows
+  window.setTimeout(clear, (delay + duration) * 1000 + FAILSAFE_MS);
+  try {
+    void animate(el, kf, { delay, duration, ease }).finished.then(clear, clear);
+  } catch {
+    clear();
+  }
 }
 
 function countUp(el: HTMLElement | SVGElement, delay: number) {
@@ -83,7 +88,7 @@ function enter(block: HTMLElement, t: number) {
     tween(block, { opacity: '0', filter: 'blur(8px)', transform: 'translateY(8px)' }, { opacity: '1', filter: 'blur(0px)', transform: 'translateY(0px)' }, t, 0.6);
   }
   block.querySelectorAll<HTMLElement>(ROWS).forEach((row, j) => {
-    tween(row, { opacity: '0', transform: 'translateY(18px)' }, { opacity: '1', transform: 'translateY(0px)' }, t + 0.35 + Math.min(j, 8) * 0.1, 0.6);
+    tween(row, { opacity: '0', transform: 'translateY(14px)', filter: 'blur(4px)' }, { opacity: '1', transform: 'translateY(0px)', filter: 'blur(0px)' }, t + 0.35 + Math.min(j, 8) * 0.1, 0.6);
   });
   block.querySelectorAll<HTMLElement | SVGElement>('[data-count]').forEach((el) => countUp(el, t + 0.3));
   block.querySelectorAll('.ring-val').forEach((ring) => {
@@ -116,7 +121,7 @@ function enterRows(rows: HTMLElement[]) {
     const block = row.closest(BLOCKS);
     const base = Math.max(0, ((block && startsAt.get(block)) ?? now) - now) / 1000;
     if (reduced()) tween(row, { opacity: '0' }, { opacity: '1' }, base, 0.25);
-    else tween(row, { opacity: '0', transform: 'translateY(18px)' }, { opacity: '1', transform: 'translateY(0px)' }, base + 0.15 + Math.min(j, 8) * 0.1, 0.6);
+    else tween(row, { opacity: '0', transform: 'translateY(14px)', filter: 'blur(4px)' }, { opacity: '1', transform: 'translateY(0px)', filter: 'blur(0px)' }, base + 0.15 + Math.min(j, 8) * 0.1, 0.6);
   });
 }
 
@@ -182,6 +187,8 @@ export function useReveal(ref: RefObject<HTMLElement | null>, path: string) {
       timer = window.setTimeout(flush, now - since > SETTLE_MAX_MS ? 0 : SETTLE_MS);
     };
 
+    // nothing is hidden for reduced motion: the content is simply there
+    if (reduced()) return;
     add(Array.from(root.children));
     const mo = new MutationObserver((records) => {
       const added: Element[] = [];
@@ -199,16 +206,13 @@ export function useReveal(ref: RefObject<HTMLElement | null>, path: string) {
 /** The shell's entrance on app load: frame opens downward, then the navbar, then the sidebar items top to bottom. */
 export function useShellIntro(app: RefObject<HTMLElement | null>, topbar: RefObject<HTMLElement | null>, rail: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
-    const bar = Array.from(topbar.current?.querySelectorAll('.crumbs, .navbar-right > *') ?? []);
+    const bar = Array.from(topbar.current?.querySelectorAll('.nav-crumbs, .navbar-right > *') ?? []);
     const items = Array.from(rail.current?.querySelectorAll('.sidenav-brand, .sidenav-hr, .nav-item, .nav-section, .help-card') ?? []);
-    if (reduced()) {
-      [...bar, ...items].forEach((el) => tween(el, { opacity: '0' }, { opacity: '1' }, 0, 0.25));
-      return;
-    }
+    if (reduced()) return;
     if (app.current) tween(app.current, { 'clip-path': 'inset(0% 0% 100% 0%)' }, { 'clip-path': 'inset(0% 0% 0% 0%)' }, 0.05, 0.7, EASE_IN_OUT);
     bar.forEach((el, i) => tween(el, { opacity: '0', filter: 'blur(8px)' }, { opacity: '1', filter: 'blur(0px)' }, 0.55 + i * 0.05, 0.5));
     items.forEach((el, i) => tween(el, { opacity: '0', transform: 'translateY(-6px)' }, { opacity: '1', transform: 'translateY(0px)' }, 0.7 + i * 0.06, 0.45));
-    holdUntil = performance.now() + 950;
+    holdUntil = performance.now() + 450;
     // once per mount of the shell, i.e. a full app load
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

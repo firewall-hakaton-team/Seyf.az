@@ -7,6 +7,7 @@
 import { chromium } from 'playwright';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -50,6 +51,42 @@ function makePdf(lines) {
   return Buffer.from(out, 'latin1');
 }
 
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+/** A minimal DOCX with a settings part (Word always writes one), stored entries, for the canary step. */
+function makeDocxWithSettings(paras) {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  const files = {
+    '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>',
+    '_rels/.rels': '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    'word/_rels/document.xml.rels': '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>',
+    'word/document.xml': `<?xml version="1.0" encoding="UTF-8"?><w:document ${W} ${R}><w:body>${paras.map((p) => `<w:p><w:r><w:t xml:space="preserve">${p}</w:t></w:r></w:p>`).join('')}</w:body></w:document>`,
+    'word/settings.xml': `<?xml version="1.0" encoding="UTF-8"?><w:settings ${W}><w:zoom w:percent="100"/><w:defaultTabStop w:val="720"/></w:settings>`,
+  };
+  const locals = [];
+  const centrals = [];
+  let off = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const n = Buffer.from(name);
+    const d = Buffer.from(text);
+    const crc = zlib.crc32(d);
+    const h = Buffer.alloc(30);
+    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x800, 6); h.writeUInt16LE(33, 12);
+    h.writeUInt32LE(crc, 14); h.writeUInt32LE(d.length, 18); h.writeUInt32LE(d.length, 22); h.writeUInt16LE(n.length, 26);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x800, 8); c.writeUInt16LE(33, 14);
+    c.writeUInt32LE(crc, 16); c.writeUInt32LE(d.length, 20); c.writeUInt32LE(d.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(off, 42);
+    locals.push(h, n, d);
+    centrals.push(c, n);
+    off += 30 + n.length + d.length;
+  }
+  const cd = Buffer.concat(centrals);
+  const e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(Object.keys(files).length, 8); e.writeUInt16LE(Object.keys(files).length, 10);
+  e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
+  return Buffer.concat([...locals, cd, e]);
+}
+
 async function userContext(browser, tag) {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 940 }, acceptDownloads: true });
   const page = await ctx.newPage();
@@ -82,7 +119,7 @@ async function onboard(page, name) {
     await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1].toLowerCase());
   }
   await page.getByRole('button', { name: 'Register my keys' }).click();
-  await page.getByRole('heading', { name: 'Inbox' }).waitFor({ timeout: 30000 });
+  await page.getByRole('heading', { name: 'Files sent to you' }).waitFor({ timeout: 30000 });
 }
 
 async function loginAndEnrol(browser, user) {
@@ -90,7 +127,7 @@ async function loginAndEnrol(browser, user) {
   await login(u.page, user);
   // Wait until the app has decided: first-time onboarding, or the inbox of an enrolled device.
   const create = u.page.getByRole('button', { name: 'Create keys' });
-  const inbox = u.page.getByRole('heading', { name: 'Inbox' });
+  const inbox = u.page.getByRole('heading', { name: 'Files sent to you' });
   const restore = u.page.getByText('Your keys are not in this browser');
   await create.or(inbox).or(restore).first().waitFor({ timeout: 30000 });
   if (await create.isVisible()) await onboard(u.page, user);
@@ -102,6 +139,20 @@ async function loginAndEnrol(browser, user) {
     await inbox.waitFor({ timeout: 30000 });
   }
   return u;
+}
+
+async function sendText(page, { name, label, receipt = false }) {
+  await page.goto(APP + '/send');
+  await page.locator('input[type=file]').setInputFiles({ name, mimeType: 'text/plain', buffer: Buffer.from('Board minutes, nothing sensitive.\n') });
+  await page.locator('.verdict .strong').filter({ hasText: /^No sensitive data found$/ }).waitFor({ timeout: 30000 });
+  await page.getByLabel('Search recipients').fill('rauf');
+  await page.locator('.result', { hasText: 'rauf@seyf.local' }).click();
+  await page.locator('.recipient-card').first().waitFor();
+  await page.locator(`.choice:has(input[value="${label}"])`).click();
+  if (receipt) await page.getByRole('checkbox', { name: /Request a signed receipt/ }).check();
+  await page.getByRole('button', { name: 'Encrypt and send' }).click();
+  await page.getByText(/Encrypted for 1 recipient/).waitFor({ timeout: 60000 });
+  return (await page.locator('code').filter({ hasText: /^[0-9a-f-]{36}$/ }).first().innerText()).trim();
 }
 
 // SEYF_BROWSER_CHANNEL=chrome|msedge uses an installed browser instead of Playwright's own Chromium.
@@ -195,7 +246,7 @@ try {
   await L.page.getByRole('button', { name: 'Add guest' }).click();
   await L.page.getByRole('button', { name: 'Encrypt and send' }).click();
   await L.page.getByText(/Encrypted for 1 guest/).waitFor({ timeout: 60000 });
-  guestLink = (await L.page.locator('.guest-secret .link-box span').innerText()).trim();
+  guestLink = (await L.page.locator('.guest-secret .link-box > span:first-child').innerText()).trim();
   const guestCode = (await L.page.locator('.guest-code').innerText()).trim();
   await shot(L.page, 'leyla-guest-link');
   ok('leyla: guest-only transfer sent; link and code shown once', /\/g\/[0-9a-f-]{36}#[A-Za-z0-9_-]{43}$/.test(guestLink));
@@ -302,6 +353,160 @@ try {
     await eye.waitFor({ state: 'detached' });
   }
 
+  /* 5f. Signed read receipt: Rauf's browser signs it, Leyla's browser verifies it, an edited row shows as invalid */
+  const receiptId = await sendText(L.page, { name: 'receipt-minutes.txt', label: 'confidential', receipt: true });
+  ok('leyla: sent with "Request a signed receipt"', /^[0-9a-f-]{36}$/.test(receiptId), receiptId);
+  await R.page.goto(`${APP}/t/${receiptId}`);
+  await R.page.getByText('The sender asked for a signed receipt').waitFor({ timeout: 30000 });
+  await R.page.getByRole('button', { name: 'Open securely' }).click();
+  await R.page.getByText('Signed receipt sent').waitFor({ timeout: 60000 });
+  await shot(R.page, 'rauf-receipt-sent');
+  ok('rauf: nine checks pass, the browser signs and sends the receipt', true);
+  await L.page.goto(APP + '/sent');
+  // This transfer's card only (the Server's eye inside it holds the full id); earlier runs leave other receipts on the page.
+  const receiptCard = () => L.page.locator('section.card', { hasText: receiptId });
+  await receiptCard().getByText('Receipt verified').first().waitFor({ timeout: 30000 });
+  await shot(L.page, 'leyla-receipt-verified');
+  ok('leyla: Sent shows the receipt as verified (checked in her browser)', (await receiptCard().getByText('Receipt invalid').count()) === 0);
+  execFileSync('bash', [path.join(ROOT, 'tools/attack/edit-receipt-row.sh'), receiptId], { stdio: 'inherit' });
+  await L.page.reload();
+  await receiptCard().getByText('Receipt invalid').first().waitFor({ timeout: 30000 });
+  await shot(L.page, 'leyla-receipt-invalid');
+  ok('after edit-receipt-row.sh the same receipt shows as invalid', (await receiptCard().getByText('Receipt verified').count()) === 0);
+
+  /* 5g. Dual control: a strictly-confidential transfer waits for a second person with the approver role */
+  const N = await loginAndEnrol(browser, 'nigar');
+  ok('nigar (seyf-approver): Keycloak login + key enrolment', true);
+  const approvedId = await sendText(L.page, { name: 'approve-me.txt', label: 'strictly-confidential' });
+  ok('leyla: strictly-confidential transfer sent, waiting for approval', /^[0-9a-f-]{36}$/.test(approvedId), approvedId);
+  await R.page.goto(`${APP}/t/${approvedId}`);
+  await R.page.getByText('Waiting for approval').first().waitFor({ timeout: 30000 });
+  await shot(R.page, 'rauf-waiting-for-approval');
+  ok('rauf: refused while pending (no open button)', !(await R.page.getByRole('button', { name: 'Open securely' }).isVisible()));
+  await L.page.goto(APP + '/approvals');
+  await L.page.getByText('Approvers only').waitFor({ timeout: 30000 });
+  ok('leyla cannot approve her own transfer (no approver role, no approvals page)', !(await L.page.getByRole('button', { name: 'Approve' }).count()));
+  await N.page.goto(APP + '/approvals');
+  const pending = N.page.locator('section.card', { hasText: approvedId.slice(0, 8) });
+  await pending.waitFor({ timeout: 30000 });
+  ok('nigar sees label, sender and recipient, not the file name', !(await pending.innerText()).includes('approve-me'));
+  await shot(N.page, 'nigar-approvals');
+  await pending.getByRole('button', { name: 'Approve' }).click();
+  await N.page.getByText(/is approved/).waitFor({ timeout: 30000 });
+  await R.page.reload();
+  await R.page.getByRole('button', { name: 'Open securely' }).click({ timeout: 30000 });
+  await R.page.getByText('Verified and decrypted in this browser').waitFor({ timeout: 60000 });
+  ok('nigar approves, then rauf opens it (nine checks pass)', true);
+
+  const rejectedId = await sendText(L.page, { name: 'reject-me.txt', label: 'strictly-confidential' });
+  await N.page.goto(APP + '/approvals');
+  const toReject = N.page.locator('section.card', { hasText: rejectedId.slice(0, 8) });
+  await toReject.getByRole('button', { name: 'Reject' }).click({ timeout: 30000 });
+  await N.page.locator('.choice', { hasText: 'Wrong recipient' }).click();
+  await N.page.locator('.modal').getByRole('button', { name: 'Reject' }).click();
+  await N.page.getByText(/is rejected/).waitFor({ timeout: 30000 });
+  await R.page.goto(`${APP}/t/${rejectedId}`);
+  await R.page.getByText('This transfer can no longer be opened').waitFor({ timeout: 30000 });
+  await shot(R.page, 'rauf-rejected');
+  ok('nigar rejects a second transfer; rauf has no way to open it', !(await R.page.getByRole('button', { name: 'Open securely' }).isVisible()));
+  await L.page.goto(APP + '/sent');
+  await L.page.getByText('Rejected: Wrong recipient').first().waitFor({ timeout: 30000 });
+  ok('leyla: Sent shows the rejection and its reason', true);
+
+  /* 5h. Guardian recovery (#38, crypto-spec section 15): Leyla on a new device, three guardians compare the code and approve */
+  {
+    const guardians = ['rauf', 'kamran', 'nigar', 'audit', 'admin'];
+    const N = await loginAndEnrol(browser, 'nigar');
+    await loginAndEnrol(browser, 'audit').then((u) => u.ctx.close());
+    await loginAndEnrol(browser, 'admin').then((u) => u.ctx.close());
+    for (const g of guardians) {
+      await L.page.goto(APP + '/send');
+      await L.page.getByLabel('Search recipients').fill(g);
+      await L.page.locator('.result', { hasText: `${g}@seyf.local` }).click();
+      await L.page.locator('.recipient-card').first().waitFor();
+    }
+    await L.page.goto(APP + '/contacts');
+    await L.page.getByRole('button', { name: /^(Choose|Change) guardians$/ }).click();
+    for (const g of guardians) await L.page.locator('.guardian-pick .check', { hasText: `${g}@seyf.local` }).locator('input').check();
+    await L.page.getByRole('button', { name: 'Save guardians (5/5)' }).click();
+    await L.page.getByRole('button', { name: 'Change guardians' }).waitFor({ timeout: 30000 });
+    ok('guardians: Leyla stores a 3-of-5 setup with five pinned colleagues', (await L.page.locator('.guardian-list li').count()) === 5);
+
+    const L2 = await userContext(browser, 'leyla-new-device');
+    await login(L2.page, 'leyla');
+    await L2.page.getByText('Your keys are not in this browser').waitFor({ timeout: 30000 });
+    await L2.page.getByRole('button', { name: 'Ask my guardians' }).click();
+    const code = (await L2.page.locator('.recovery-request-code').innerText()).trim();
+    await shot(L2.page, 'leyla-guardian-request');
+    ok('guardians: the new device shows an XXXX-XXXX code', /^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(code), code);
+
+    const approveAs = async (u, name) => {
+      await u.page.goto(APP + '/guardian-requests');
+      const card = u.page.locator('.guardian-request', { hasText: 'leyla@seyf.local' });
+      await card.getByLabel('Code they read out to you').fill(code);
+      await card.getByRole('button', { name: 'Approve' }).click();
+      await u.page.getByText(/You approved leyla@seyf.local/).waitFor({ timeout: 30000 });
+      ok(`guardians: ${name} compares the code and approves`, true);
+    };
+    await approveAs(R, 'rauf');
+    await approveAs(K, 'kamran');
+    await L2.page.getByText('2 of 3 guardians approved').waitFor({ timeout: 30000 });
+    ok('guardians: two approvals restore nothing', await L2.page.getByText('Your keys are not in this browser').isVisible());
+    await approveAs(N, 'nigar');
+    await L2.page.getByRole('heading', { name: 'Files sent to you' }).waitFor({ timeout: 30000 });
+    await shot(L2.page, 'leyla-restored-by-guardians');
+    ok('guardians: third approval → the new device rebuilds Leyla\'s keys (checked against her key record)', true);
+    await L2.ctx.close();
+    await N.ctx.close();
+  }
+
+  /* 5i. Leak canary (#68) and consented sandbox (#67): Leyla arms a DOCX, Rauf opens and downloads it,
+         the copy calls home, then Rauf sends it to the sandbox, which flags the external relationship. */
+  await L.page.goto(APP + '/send');
+  await L.page.locator('input[type=file]').setInputFiles({ name: 'plan.docx', mimeType: DOCX_MIME, buffer: makeDocxWithSettings(['Quarterly plan', 'Nothing sensitive here.']) });
+  await L.page.locator('.verdict .strong').filter({ hasText: /^(No sensitive data found|Sensitive data found|Not scanned)$/ }).waitFor({ timeout: 30000 });
+  await L.page.getByLabel('Search recipients').fill('rauf');
+  await L.page.locator('.result', { hasText: 'rauf@seyf.local' }).click();
+  await L.page.locator('.recipient-card').first().waitFor();
+  await L.page.locator('.choice:has(input[value="internal"])').click();
+  await L.page.getByRole('checkbox', { name: /Arm a leak canary/ }).check();
+  await shot(L.page, 'leyla-canary-armed');
+  await L.page.getByRole('button', { name: 'Encrypt and send' }).click();
+  await L.page.getByText(/Encrypted for 1 recipient/).waitFor({ timeout: 60000 });
+  const canaryId = (await L.page.locator('code').filter({ hasText: /^[0-9a-f-]{36}$/ }).first().innerText()).trim();
+  ok('leyla: DOCX sent with a leak canary armed', /^[0-9a-f-]{36}$/.test(canaryId), canaryId);
+
+  await R.page.goto(`${APP}/t/${canaryId}`);
+  await R.page.getByRole('button', { name: 'Open securely' }).click({ timeout: 30000 });
+  await R.page.getByText('Verified and decrypted in this browser').waitFor({ timeout: 60000 });
+  const [dl] = await Promise.all([R.page.waitForEvent('download'), R.page.getByRole('button', { name: /^Download/ }).first().click()]);
+  const docx = fs.readFileSync(await dl.path());
+  const canaryUrl = /https:\/\/[^"<\s]+\/api\/canary\/[A-Za-z0-9_-]{43}/.exec(docx.toString('latin1'))?.[0];
+  ok('downloaded DOCX carries the canary as an external attachedTemplate', !!canaryUrl && docx.includes('rIdSeyfCanary'));
+  const unknown = await request(`${ORIGINS.app}/api/canary/${'A'.repeat(43)}`);
+  const hit = canaryUrl ? await request(canaryUrl.replace(APP, ORIGINS.app)) : { status: 0, body: Buffer.alloc(0) };
+  ok('canary URL answers like an unknown token (no oracle)', hit.status === 200 && unknown.status === 200 && hit.body.length === 0 && unknown.body.length === 0, `${hit.status}/${unknown.status}`);
+  if (env.MAIL_UI_PASSWORD) {
+    const mailAuth = { authorization: 'Basic ' + Buffer.from(`demo:${env.MAIL_UI_PASSWORD}`).toString('base64') };
+    let subject = '';
+    for (let i = 0; i < 20 && !subject; i++) {
+      const list = JSON.parse((await request(`${ORIGINS.mail}/api/v1/search?query=${encodeURIComponent('to:leyla@seyf.local subject:"opened outside Seyf"')}`, { headers: mailAuth })).body.toString());
+      subject = list.messages?.[0]?.Subject ?? '';
+      if (!subject) await L.page.waitForTimeout(500);
+    }
+    ok('leyla: content-free mail that her file was opened outside Seyf', /opened outside Seyf/.test(subject), subject || 'no mail');
+  }
+
+  await R.page.getByRole('button', { name: 'Detonate in sandbox' }).click();
+  await R.page.getByRole('checkbox', { name: /I understand/ }).check();
+  await shot(R.page, 'rauf-sandbox-consent');
+  await R.page.getByRole('button', { name: 'Send to sandbox' }).click();
+  const sbx = R.page.getByText(/^(Malicious|Suspicious|Nothing harmful)/);
+  await sbx.waitFor({ timeout: 120000 });
+  const sbxText = await R.page.locator('section[aria-label="Sandbox detonation"]').innerText();
+  await shot(R.page, 'rauf-sandbox-verdict');
+  ok('rauf: consented sandbox flags the armed DOCX (external relationship)', /Suspicious/.test(sbxText) && /loads something from outside/.test(sbxText), sbxText.split('\n').slice(0, 3).join(' | '));
+
   /* 6. Auditor verifies the chain */
   const A = await loginAndEnrol(browser, 'audit');
   await A.page.goto(APP + '/audit');
@@ -309,6 +514,16 @@ try {
   await A.page.getByText(/Chain verified/).waitFor({ timeout: 30000 });
   await shot(A.page, 'audit-chain-verified');
   ok('auditor: hash chain verifies', true);
+  await A.page.getByRole('button', { name: 'Show raw entries' }).click();
+  const events = async (id) => (await A.page.locator('tbody tr', { hasText: id.slice(0, 8) }).allInnerTexts()).join('\n');
+  const has = (text, action) => new RegExp(`#\\d+ ${action}\\b`).test(text);
+  const [rEv, aEv, xEv] = [await events(receiptId), await events(approvedId), await events(rejectedId)];
+  await shot(A.page, 'audit-receipt-approval-events');
+  ok('audit page shows RECEIPT_SIGNED', has(rEv, 'RECEIPT_SIGNED'));
+  ok('audit page shows APPROVAL_REQUESTED and APPROVED, then OPEN_GRANTED', has(aEv, 'APPROVAL_REQUESTED') && has(aEv, 'APPROVED') && has(aEv, 'OPEN_GRANTED'));
+  ok('audit page shows REJECTED, and no key was released for that transfer', has(xEv, 'APPROVAL_REQUESTED') && has(xEv, 'REJECTED') && !has(xEv, 'OPEN_GRANTED') && !has(xEv, 'DOWNLOAD_URL_ISSUED'));
+  const cEv = await events(canaryId);
+  ok('audit page shows CANARY_ARMED, CANARY_TRIGGERED, SANDBOX_SUBMITTED and SANDBOX_RESULT', ['CANARY_ARMED', 'CANARY_TRIGGERED', 'SANDBOX_SUBMITTED', 'SANDBOX_RESULT'].every((x) => has(cEv, x)));
 
   if (recovered.length) ok('recovery code restores keys on a new device (backup unwrapped, keys checked against the record)', true, recovered.join(', '));
   ok('no CSP / Trusted Types violations or page errors in any browser context', violations.length === 0, violations.slice(0, 5).join(' || '));

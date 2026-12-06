@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { InboxItem } from '@seyf/contracts';
-import { Bars, CountUp, Meter, Ring, StatCard } from '../components/charts';
-import { BrandMark, IconChevronRight, IconClock, IconEye, IconFileLock, IconInbox, IconRefresh, IconUsers } from '../components/Icons';
-import { Badge, Banner, Button, Countdown, Empty, LabelChip, Link, Loading, PageHead, useNow, type Tone } from '../components/ui';
+import { Bars, CountUp, Meter, Ring } from '../components/charts';
+import { InboxFigures } from '../components/bento';
+import { atLeast, RefreshButton, SkeletonRows } from '../components/feedback';
+import { BrandMark, IconChevronRight, IconClock, IconEye, IconFileLock, IconInbox, IconUsers } from '../components/Icons';
+import { Badge, Banner, Button, Countdown, Empty, LabelChip, Link, PageHead, useNow, type Tone } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { useApp } from '../lib/context';
 import { formatDateTime } from '../lib/format';
@@ -24,14 +26,18 @@ export function InboxPage() {
   const now = useNow();
   const { me } = useApp();
 
-  const load = useCallback(() => {
+  const [refreshing, setRefreshing] = useState(false);
+  const load = useCallback((manual?: boolean) => {
     setError(null);
-    api.inbox().then(
-      (r) => setItems([...r].sort((a, b) => b.createdAt.localeCompare(a.createdAt))),
-      (e) => setError(e instanceof ApiError ? `The inbox could not be loaded (${e.code}).` : 'The inbox could not be loaded.'),
-    );
+    if (manual) setRefreshing(true);
+    atLeast(api.inbox(), manual ? 650 : 0)
+      .then(
+        (r) => setItems([...r].sort((a, b) => b.createdAt.localeCompare(a.createdAt))),
+        (e) => setError(e instanceof ApiError ? `The inbox could not be loaded (${e.code}).` : 'The inbox could not be loaded.'),
+      )
+      .finally(() => setRefreshing(false));
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => load(), [load]);
 
   const openable = items?.filter((i) => i.openable && !i.revoked && new Date(i.expiresAt).getTime() > now) ?? [];
   const shown = tab === 'open' ? openable : (items ?? []);
@@ -39,9 +45,14 @@ export function InboxPage() {
   // Overview figures, all from the inbox list itself.
   const DAY = 86_400_000;
   const all = items ?? [];
-  const newToday = all.filter((i) => now - new Date(i.createdAt).getTime() < DAY).length;
+  // "today" is the local calendar day, the same one the chart's last bar counts
+  const todayKey = new Date(now).toDateString();
+  const isToday = (iso: string) => new Date(iso).toDateString() === todayKey;
+  const newToday = all.filter((i) => isToday(i.createdAt)).length;
+  const openableToday = openable.filter((i) => isToday(i.createdAt)).length;
   const week = Array.from({ length: 7 }, (_, k) => {
-    const d = new Date(now - (6 - k) * DAY);
+    const t = new Date(now);
+    const d = new Date(t.getFullYear(), t.getMonth(), t.getDate() - (6 - k));
     const key = d.toDateString();
     return {
       label: d.toLocaleDateString('en', { weekday: 'narrow' }),
@@ -63,20 +74,16 @@ export function InboxPage() {
         title="Files sent to you"
         sub="Files encrypted to your key. Only this browser can open them."
         actions={
-          <Button variant="ghost" size="sm" onClick={load}>
-            <IconRefresh /> Refresh
-          </Button>
+          <RefreshButton onClick={() => load(true)} />
         }
       />
       {error ? <Banner tone="danger" title={error} /> : null}
       {items ? (
         <>
-          <section className="vstats" aria-label="Figures">
-            <StatCard label="Ready to open" value={openable.length} delta={newToday ? `+${newToday}` : undefined} icon={<IconFileLock />} />
-            <StatCard label="Received in total" value={all.length} icon={<IconInbox />} />
-            <StatCard label="Opens left" value={opensLeft} icon={<IconEye />} />
-            <StatCard label="Expire in 24 hours" value={expiringSoon} delta={expiringSoon ? 'soon' : undefined} down icon={<IconClock />} />
-          </section>
+          <InboxFigures ready={openable.length} newToday={newToday} total={all.length} week={week} opensLeft={opensLeft} maxOpens={maxOpens} expiring={expiringSoon} usedPct={pct(opensUsed, opensTotal)}
+            now={now}
+            next={[...openable].sort((a, b) => new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime()).slice(0, 3).map((i) => ({ id: i.transferId, who: i.external?.email ?? (i.senderDisplayName || i.senderEmail), until: i.expiresAt }))}
+          />
           <section className="bento bento-3" aria-label="Overview">
             <div className="card welcome">
               <div className="welcome-text">
@@ -181,8 +188,8 @@ export function InboxPage() {
             </button>
           </div>
         </div>
-        {items === null && !error ? (
-          <Loading />
+        {(items === null && !error) || refreshing ? (
+          <SkeletonRows rows={Math.min(Math.max(shown.length, 2), 5)} label="Loading your inbox…" />
         ) : shown.length === 0 ? (
           <Empty icon={<IconInbox />} title={tab === 'open' ? 'Nothing waiting for you' : 'No files yet'}>
             When a colleague sends you a file it appears here. Opening it uses one of the opens the sender allowed.

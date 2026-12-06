@@ -39,6 +39,8 @@ x-api-env: &api-env
   # External audit anchors (#28): every 10 minutes the chain head goes to the write-once bucket
   # seyf-anchors and, in the demo, to this mailbox in the mail catcher.
   AUDIT_ANCHOR_MAIL_TO: compliance@seyf.local
+  # Recipient-consented detonation (#67): the organisation's sandbox, reachable from the API only.
+  SANDBOX_URL: ${SANDBOX_URL:-http://seyf-sandbox:8080}
   MAIL_FROM: Seyf <no-reply@${SEYF_DOMAIN:-seyf.localhost}>
 
 x-api-build: &api-build
@@ -154,6 +156,11 @@ services:
       MP_DISABLE_VERSION_CHECK: "true"
       MP_BLOCK_REMOTE_CSS_AND_FONTS: "true"
       MP_MAX_MESSAGES: "500"
+      # Link Check follows the app links in Seyf mails. They point at Caddy (a private address,
+      # reached through its alias below) whose certificate comes from Caddy's local CA. Mailpit
+      # is not given that CA: the CA's key lives next to it in caddy-data. Demo mail catcher only.
+      MP_ALLOW_INTERNAL_HTTP_REQUESTS: "true"
+      MP_ALLOW_UNTRUSTED_TLS: "true"
     tmpfs:
       - /tmp:mode=1777
     networks:
@@ -193,6 +200,7 @@ services:
       internal:
         # unique name: Caddy also sits on a shared network on the server, where plain names can collide
         aliases: [seyf-api]
+      sandbox: {}
     depends_on:
       api-migrate: { condition: service_completed_successfully }
       postgres: { condition: service_healthy }
@@ -205,6 +213,25 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
+
+  # Bundled static-triage sandbox (#67). Real deployments point SANDBOX_URL at a Windows Sandbox or CAPE
+  # host with the same API. On its own internal network: no internet, no published ports, and the API is
+  # the only other member. Files stay in memory and are dropped after their verdict.
+  sandbox:
+    <<: *hardening
+    build:
+      context: apps/sandbox
+    image: seyf/sandbox:local
+    user: "1000:1000"
+    networks:
+      sandbox:
+        aliases: [seyf-sandbox]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
 
   caddy:
     <<: *hardening
@@ -230,7 +257,11 @@ services:
       - caddy-config:/config
     tmpfs:
       - /tmp:mode=1777
-    networks: [internal, edge]
+    networks:
+      internal:
+        # the public name resolves to Caddy inside the stack too (Mailpit's Link Check)
+        aliases: ["${SEYF_DOMAIN:-seyf.localhost}"]
+      edge: {}
     depends_on:
       api: { condition: service_healthy }
       keycloak: { condition: service_healthy }
@@ -238,6 +269,9 @@ services:
 
 networks:
   internal:
+    internal: true
+  # the API and the sandbox only
+  sandbox:
     internal: true
   edge: {}
 

@@ -22,6 +22,25 @@ export function headerSafe(v: string, max = 200): string {
   return v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max);
 }
 
+const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ESC[c]!);
+
+/**
+ * The HTML alternative of a plain-text notification: the same words, escaped, with https links made
+ * clickable. No images, no remote resources, no scripts: nothing in it can call home.
+ */
+export function htmlBody(text: string): string {
+  const body = text
+    .split(/(https:\/\/[^\s<>"']+)/)
+    .map((part, i) => (i % 2 === 1 ? `<a href="${esc(part)}">${esc(part)}</a>` : esc(part)))
+    .join('')
+    .replace(/\r?\n/g, '<br>\n');
+  return (
+    '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><title>Seyf</title></head>\n' +
+    `<body><p style="font-family: Arial, sans-serif; font-size: 14px; line-height: 1.5;">\n${body}\n</p></body></html>\n`
+  );
+}
+
 export class SmtpMailer extends Mailer {
   readonly enabled = true;
   private readonly transport: Transporter;
@@ -51,6 +70,9 @@ export class SmtpMailer extends Mailer {
       to: headerSafe(msg.to, 320),
       subject: headerSafe(msg.subject),
       text: msg.text,
+      html: htmlBody(msg.text),
+      // RFC 3834: no out-of-office or other automatic replies to a notification
+      headers: { 'Auto-Submitted': 'auto-generated', 'X-Auto-Response-Suppress': 'All' },
     });
   }
 }
