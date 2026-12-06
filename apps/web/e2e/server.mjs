@@ -65,6 +65,7 @@ append(null, 'AUDIT_VERIFIED', { boot: true });
 /* Demo data for looking at the UI (SEYF_DEMO=1). List views only: the transfers have no ciphertext, so they
    cannot be opened. Not part of any product build; this file is the test rig. */
 function seedDemo() {
+  const AYSEL = '9c4f5e6d-7081-4c92-9da3-ce5f60718293', NIGAR = 'b2607f8e-92a3-4eb4-9fc5-e0718293a4b5';
   const LEYLA = '6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60', RAUF = '7a2d3c4b-5e6f-4a70-9b81-ac3d4e5f6071', KAMRAN = '8b3e4d5c-6f70-4b81-8c92-bd4e5f607182';
   const H = 3_600_000, now = Date.now(), iso = (h) => new Date(now + h * H).toISOString();
   const mk = (owner, label, ago, exp, rcpt, o = {}) => {
@@ -79,11 +80,11 @@ function seedDemo() {
   mk(RAUF, 'internal', 2, 20, [[LEYLA, 3, 0]]);
   mk(KAMRAN, 'confidential', 5, 4, [[LEYLA, 2, 0]]);
   mk(RAUF, 'public', 26, 90, [[LEYLA, 10, 3]]);
-  mk(KAMRAN, 'internal', 50, 70, [[LEYLA, 5, 2]]);
+  mk(AYSEL, 'internal', 50, 70, [[LEYLA, 5, 2]]);
   mk(RAUF, 'strictly-confidential', 52, 10, [[LEYLA, 1, 0]]);
-  mk(KAMRAN, 'confidential', 75, 100, [[LEYLA, 5, 5]]);
+  mk(AYSEL, 'confidential', 75, 100, [[LEYLA, 5, 5]]);
   mk(RAUF, 'internal', 100, 48, [[LEYLA, 4, 1]]);
-  mk(KAMRAN, 'public', 130, 300, [[LEYLA, 20, 6]]);
+  mk(NIGAR, 'public', 130, 300, [[LEYLA, 20, 6]]);
   mk(RAUF, 'confidential', 150, -2, [[LEYLA, 5, 1]]);
   mk(KAMRAN, 'internal', 160, 60, [[LEYLA, 3, 0, true]]);
   // from Leyla (sent)
