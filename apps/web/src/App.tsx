@@ -194,7 +194,11 @@ function MemberApp() {
             <Button variant="primary" onClick={() => void signIn(location.pathname)}>
               Sign in again
             </Button>
-          ) : null}
+          ) : (
+            <Button variant="primary" onClick={() => setPhase({ k: 'signin' })}>
+              Sign in
+            </Button>
+          )}
         </Splash>
       );
     case 'error':

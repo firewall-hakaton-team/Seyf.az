@@ -145,6 +145,15 @@ export async function signOut(): Promise<void> {
   current = null;
   setSignedIn(false);
   endSession('signed-out');
+  if (__SEYF_HARNESS__) {
+    // Test harness: no identity provider to end the session at; forget the tab's sign-in instead.
+    try {
+      sessionStorage.removeItem('seyf-harness-user');
+    } catch {
+      /* private mode */
+    }
+    return;
+  }
   await mgr().signoutRedirect();
 }
 
