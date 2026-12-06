@@ -100,9 +100,6 @@ async function userContext(browser, tag) {
 
 async function login(page, username) {
   await page.goto(APP + '/');
-  // the app's sign-in screen first; the email only pre-fills Keycloak's own page (login_hint)
-  await page.getByRole('textbox', { name: 'Email' }).fill(`${username}@seyf.local`, { timeout: 30000 });
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL(/auth\.seyf\.localhost/, { timeout: 30000 });
   await page.locator('#username').fill(username);
   await page.locator('#password').fill(PASSWORD);
