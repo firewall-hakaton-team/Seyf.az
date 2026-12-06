@@ -277,13 +277,46 @@ export const IconDrive = (p: P) => (
   </Svg>
 );
 
-/** The Seyf mark: a vault dial. */
+export const IconMenu = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 7h16M4 12h16M4 17h16" />
+  </Svg>
+);
+export const IconSettings = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+    <circle cx="15" cy="7" r="2" />
+    <circle cx="9" cy="17" r="2" />
+  </Svg>
+);
+export const IconWindows = (p: P) => (
+  <Svg {...p}>
+    <rect x="3" y="4" width="18" height="13" rx="2" />
+    <path d="M8 21h8M12 17v4" />
+  </Svg>
+);
+
+/**
+ * The Seyf mark: a safe door seen head-on, cut by two bolt slots that read as an S. One colour
+ * (currentColor), drawn on a 16-unit grid so it stays sharp at 16 px. Source: docs/design/logo.md.
+ */
+export const MARK_PATH =
+  'M3.5 0h9A3.5 3.5 0 0 1 16 3.5V4H5.25a.75.75 0 0 0-.75.75v2.5c0 .41.34.75.75.75h9.25a1.5 1.5 0 0 1 1.5 1.5v3A3.5 3.5 0 0 1 12.5 16h-9A3.5 3.5 0 0 1 0 12.5V12h10.75a.75.75 0 0 0 .75-.75v-1.5a.75.75 0 0 0-.75-.75H1.5A1.5 1.5 0 0 1 0 7.5v-4A3.5 3.5 0 0 1 3.5 0Z';
+
 export function BrandMark({ className }: { className?: string }) {
-  // The landing page's mark: a block S on an ember square.
   return (
     <svg viewBox="0 0 16 16" className={className} aria-hidden="true" focusable="false">
-      <rect className="bm-bg" width="16" height="16" rx="2" />
-      <path className="bm-s" d="M4 3h8v2H6v2h6v6H4v-2h6V9H4z" />
+      <path fill="currentColor" d={MARK_PATH} />
     </svg>
+  );
+}
+
+/** Mark and wordmark together, for headers. */
+export function Logo({ className }: { className?: string }) {
+  return (
+    <span className={`logo${className ? ` ${className}` : ''}`}>
+      <BrandMark className="logo-mark" />
+      <span className="logo-word">Seyf</span>
+    </span>
   );
 }

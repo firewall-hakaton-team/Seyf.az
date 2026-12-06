@@ -18,6 +18,7 @@ export type Route =
   | { name: 'requests' }
   | { name: 'guardian-requests' }
   | { name: 'request-upload'; requestId: string }
+  | { name: 'settings'; section: 'security' | 'devices' | null }
   | { name: 'not-found' };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -51,6 +52,12 @@ export function parseRoute(path: string): Route {
       return { name: 'requests' };
     case '/guardian-requests':
       return { name: 'guardian-requests' };
+    case '/settings':
+      return { name: 'settings', section: null };
+    case '/settings/security':
+      return { name: 'settings', section: 'security' };
+    case '/settings/devices':
+      return { name: 'settings', section: 'devices' };
   }
   const m = /^\/t\/([^/]+)$/.exec(p);
   if (m && UUID.test(m[1] ?? '')) return { name: 'transfer', id: m[1] as string };

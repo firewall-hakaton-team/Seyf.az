@@ -1,0 +1,111 @@
+/* Generated from design/tokens.json by design/build-tokens.mjs. Do not edit by hand. */
+:root {
+  --font-sans: 'IBM Plex Sans Variable', 'IBM Plex Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Cascadia Mono', ui-monospace, Consolas, monospace;
+  --text-xs: 12px;
+  --leading-xs: 16px;
+  --text-sm: 13px;
+  --leading-sm: 18px;
+  --text-base: 14px;
+  --leading-base: 20px;
+  --text-md: 16px;
+  --leading-md: 24px;
+  --text-lg: 20px;
+  --leading-lg: 28px;
+  --text-xl: 24px;
+  --leading-xl: 32px;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-full: 999px;
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-ease: cubic-bezier(0.2, 0, 0, 1);
+  --layout-sidebar: 232px;
+  --layout-content-max: 1120px;
+  --layout-row: 44px;
+  --layout-control: 36px;
+}
+
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #F6F6F3;
+  --surface: #FFFFFF;
+  --surface-2: #F0F0EC;
+  --surface-3: #E6E6E1;
+  --border: #E0E0DA;
+  --border-strong: #C9C9C2;
+  --text: #17181A;
+  --text-2: #3F4146;
+  --muted: #63666C;
+  --accent: #2F49C7;
+  --accent-hover: #263CA6;
+  --accent-ink: #FFFFFF;
+  --accent-soft: #ECEFFB;
+  --focus: #2F49C7;
+  --ok: #1B7444;
+  --ok-soft: #E6F2EA;
+  --warn: #8A5300;
+  --warn-soft: #FAF0DF;
+  --danger: #B3261E;
+  --danger-soft: #FBEAE8;
+  --label-public: #63666C;
+  --label-internal: #2F49C7;
+  --label-confidential: #9A5B00;
+  --label-strict: #B3261E;
+  --backdrop: rgba(23, 24, 26, 0.36);
+  --shadow-sm: 0 1px 2px rgba(23, 24, 26, 0.06);
+  --shadow-pop: 0 8px 24px rgba(23, 24, 26, 0.12), 0 1px 3px rgba(23, 24, 26, 0.08);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0F1012;
+  --surface: #16171A;
+  --surface-2: #1D1E22;
+  --surface-3: #26282C;
+  --border: #2A2C31;
+  --border-strong: #3B3E44;
+  --text: #ECEDEE;
+  --text-2: #C3C6CB;
+  --muted: #9095A0;
+  --accent: #93A5FF;
+  --accent-hover: #B0BDFF;
+  --accent-ink: #0F1012;
+  --accent-soft: #1E2340;
+  --focus: #93A5FF;
+  --ok: #63C78F;
+  --ok-soft: #15261C;
+  --warn: #E3A857;
+  --warn-soft: #2A2113;
+  --danger: #F28B82;
+  --danger-soft: #2E1816;
+  --label-public: #9095A0;
+  --label-internal: #93A5FF;
+  --label-confidential: #E3A857;
+  --label-strict: #F28B82;
+  --backdrop: rgba(0, 0, 0, 0.6);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+    --motion-base: 0ms;
+  }
+}

@@ -3,6 +3,7 @@ import type { MeResponse } from '@seyf/contracts';
 import type { IdentityKeys } from '@seyf/crypto';
 import type { Session } from './auth';
 import type { UserDb } from './db';
+import type { ThemePref } from './theme';
 
 export type AnchorState =
   | { status: 'checking' }
@@ -21,8 +22,8 @@ export interface AppCtx {
   isAdmin: boolean;
   isApprover: boolean;
   anchor: AnchorState;
-  theme: 'dark' | 'light';
-  toggleTheme: () => void;
+  theme: ThemePref;
+  setTheme: (t: ThemePref) => void;
 }
 
 export const Ctx = createContext<AppCtx | null>(null);

@@ -1,0 +1,254 @@
+/* Seyf base: reset, type, focus, utilities. Every value comes from tokens.css (design/tokens.json).
+   No inline styles anywhere (CSP style-src 'self'). */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+  font-feature-settings: 'tnum' 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
+}
+h1 {
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+}
+h2 {
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+}
+h3 {
+  font-size: var(--text-md);
+  line-height: var(--leading-md);
+}
+h4 {
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+}
+p {
+  margin: 0;
+}
+ul,
+ol {
+  margin: 0;
+  padding-left: 1.25em;
+}
+a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
+}
+a:hover {
+  color: var(--accent-hover);
+}
+strong,
+b {
+  font-weight: var(--weight-semibold);
+}
+code,
+kbd,
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+}
+hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: var(--space-4) 0;
+}
+img,
+svg,
+video {
+  max-width: 100%;
+}
+svg {
+  flex: none;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+legend {
+  padding: 0;
+}
+::selection {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+/* One focus ring everywhere, keyboard only. */
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.skip {
+  position: absolute;
+  left: var(--space-4);
+  top: -48px;
+  z-index: 100;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+}
+.skip:focus {
+  top: var(--space-3);
+}
+
+/* ---------- utilities ---------- */
+.muted {
+  color: var(--muted);
+}
+.small {
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+}
+.tiny {
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+}
+.strong {
+  font-weight: var(--weight-semibold);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+.nowrap {
+  white-space: nowrap;
+}
+.ellipsis {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.break {
+  overflow-wrap: anywhere;
+}
+.warn-text {
+  color: var(--warn);
+}
+.danger-text {
+  color: var(--danger);
+}
+.hidden {
+  display: none !important;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.stack-lg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.row.wrap {
+  flex-wrap: wrap;
+}
+.row > svg {
+  width: 16px;
+  height: 16px;
+}
+.spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.mt-4 {
+  margin-top: var(--space-1);
+}
+.mt-8 {
+  margin-top: var(--space-2);
+}
+.mt-12 {
+  margin-top: var(--space-3);
+}
+.mt-16 {
+  margin-top: var(--space-4);
+}
+.mt-24 {
+  margin-top: var(--space-6);
+}
+
+ul.plain {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+/* Movement is functional only; under reduced motion nothing moves at all. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

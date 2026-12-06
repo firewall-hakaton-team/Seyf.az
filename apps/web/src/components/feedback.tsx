@@ -2,12 +2,9 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { IconRefresh } from './Icons';
 
 /*
- * Feedback patterns (from the "Feedback Patterns" reference board), in Seyf's colours:
- *  - a field that refuses a value shakes (decaying sine, 4 px, 0.45 s) and drops a coral hint in;
- *    one that accepts it draws a lime circle and tick at its right end;
- *  - a busy button shrinks to a circle whose arc fills with the real progress, turns lime with a
- *    drawn tick, then widens to its done label;
- *  - Refresh spins its icon twice while the list shows shimmering skeleton rows.
+ * Feedback: a field that refuses a value shakes briefly and shows why under it; one that accepts it shows
+ * a tick. A long job's button says how far it got. Lists show static placeholder rows while they load.
+ * Every movement here is skipped under prefers-reduced-motion.
  * State lives in classes and SVG attributes; the shake is WAAPI. No style attributes (CSP).
  */
 
@@ -70,8 +67,8 @@ export function CheckField({ state, hint, attempt, children }: { state: FieldSta
 }
 
 /**
- * The primary action of a long job: full width while idle; a circle with a filling arc while busy
- * (`progress` 0–1); lime with a drawn tick, then widening to `doneLabel` when done.
+ * The primary action of a long job: a full-width button that says what is happening and how far it got
+ * (`progress` 0–1), then shows `doneLabel` with a tick. No shape change, no animation beyond the tick.
  */
 export function ProgressButton({
   state,
@@ -88,23 +85,18 @@ export function ProgressButton({
   disabled?: boolean;
   onClick: () => void;
 }) {
-  const p = Math.max(0.04, Math.min(1, progress));
+  const pct = Math.round(Math.max(0, Math.min(1, progress)) * 100);
   return (
     <button
       type="button"
-      className={`pbtn ${state}`}
+      className={`btn btn-primary btn-block btn-lg pbtn ${state}`}
       disabled={disabled || state !== 'idle'}
       aria-busy={state === 'busy' || undefined}
-      aria-label={state === 'busy' ? `${label}: ${Math.round(p * 100)}%` : state === 'done' ? doneLabel : undefined}
+      aria-label={state === 'busy' ? `${label}: ${pct}%` : state === 'done' ? doneLabel : undefined}
       onClick={onClick}
     >
-      <span className="pbtn-label">{label}</span>
-      <span className="pbtn-done">{doneLabel}</span>
-      <svg className="pbtn-spin" viewBox="0 0 28 28" aria-hidden="true" focusable="false">
-        <circle className="pbtn-track" cx="14" cy="14" r="11" />
-        <circle className="pbtn-arc" cx="14" cy="14" r="11" pathLength={1} strokeDasharray="1" strokeDashoffset={1 - p} transform="rotate(-90 14 14)" />
-      </svg>
-      {state === 'done' ? <DrawnTick className="pbtn-tick" /> : null}
+      {state === 'busy' ? <span className="spinner" aria-hidden="true" /> : state === 'done' ? <DrawnTick className="pbtn-tick" /> : null}
+      <span>{state === 'busy' ? `Sending… ${pct}%` : state === 'done' ? doneLabel : label}</span>
     </button>
   );
 }

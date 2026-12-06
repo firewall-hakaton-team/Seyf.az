@@ -1,6 +1,8 @@
-/** Contacts → "Export for Windows": a passphrase-wrapped copy of the keys for the desktop app (docs/windows-client.md). */
+/** Settings → Devices: Seyf for Windows, and a passphrase-wrapped copy of the keys for it (docs/windows-client.md). */
 import { useState } from 'react';
 import { useApp } from '../lib/context';
+import { ENV } from '../lib/env';
+import { IconDownload } from './Icons';
 import { exportKeys, KEY_EXPORT_MIN_PASSPHRASE, keyExportFileName } from '../lib/keyexport';
 import { Banner, Button } from './ui';
 
@@ -42,13 +44,22 @@ export function KeyExportCard() {
   return (
     <section className="card">
       <div className="card-head">
-        <h3>Seyf for Windows</h3>
-        <span className="muted small">Use your files as drive S: in File Explorer</span>
+        <h3 id="windows-app">Seyf for Windows</h3>
       </div>
       <div className="card-body stack">
+        <p>Shows My files as drive S: in File Explorer. Files are encrypted on your PC the same way they are here.</p>
+        <div className="row wrap">
+          {ENV.WINDOWS_APP_URL ? (
+            <a className="btn btn-secondary" href={ENV.WINDOWS_APP_URL} rel="noopener">
+              <IconDownload /> Download for Windows
+            </a>
+          ) : (
+            <p className="muted small">Your IT team provides the installer. Windows 10 or later.</p>
+          )}
+        </div>
         <p className="muted small">
-          The Windows app needs your keys. Use your recovery code there, or export the keys here under a passphrase. The file is useless without the
-          passphrase; import it once, then delete it.
+          The app needs your keys: enter your recovery code there, or export them here under a passphrase. The file is useless without the passphrase.
+          Import it once, then delete it.
         </p>
         {done ? <Banner tone="ok" title="Key file downloaded. Import it in Seyf for Windows, then delete it from Downloads." /> : null}
         {open ? (

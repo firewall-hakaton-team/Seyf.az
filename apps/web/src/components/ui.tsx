@@ -109,10 +109,7 @@ export function CopyButton({ text, label = 'Copy', size = 'sm' }: { text: string
         variant="secondary"
         onClick={() => {
           void navigator.clipboard.writeText(text).then(
-            () => {
-              setDone((n) => n + 1);
-              flashCopied(wrap.current);
-            },
+            () => setDone((n) => n + 1),
             () => setDone(0),
           );
         }}
@@ -129,23 +126,9 @@ export function CopyButton({ text, label = 'Copy', size = 'sm' }: { text: string
   );
 }
 
-/** The copied value's box flashes lime for a moment. */
-function flashCopied(from: Element | null) {
-  const box = from?.closest('.link-box, .code-group, .guest-secret, .guest-code, .kv, .panel');
-  if (!box || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  box.animate(
-    [
-      { boxShadow: 'inset 0 0 0 1px rgba(218, 244, 63, 0)' },
-      { boxShadow: 'inset 0 0 0 1px rgba(218, 244, 63, 0.75), 0 0 24px -6px rgba(218, 244, 63, 0.45)', offset: 0.15 },
-      { boxShadow: 'inset 0 0 0 1px rgba(218, 244, 63, 0)' },
-    ],
-    { duration: 1200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' },
-  );
-}
-
 /* ---------------- dialog (native <dialog>, never window.confirm) ---------------- */
 
-/** Matches --dur-modal-out in styles/app.css. */
+/** How long closing content stays rendered (the dialog itself closes at once). */
 const MODAL_EXIT_MS = 180;
 
 export function Dialog({

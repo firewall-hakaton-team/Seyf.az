@@ -135,7 +135,7 @@ export function GuardianSetupCard({ contacts }: { contacts: ContactPin[] | null 
               </Button>
             ) : null}
             <Button
-              variant={setup ? 'secondary' : 'primary'}
+              variant="secondary"
               onClick={() => {
                 setPicked(setup ? setup.guardians.map((g) => g.userId).filter((id) => pool.some((c) => c.userId === id)) : []);
                 setEditing(true);

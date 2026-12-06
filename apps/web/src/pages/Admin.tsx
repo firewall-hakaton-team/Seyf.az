@@ -2,7 +2,7 @@ import { RefreshButton } from '../components/feedback';
 import { useCallback, useEffect, useState } from 'react';
 import type { AdminLiveTransfer, AdminOverviewResponse } from '@seyf/contracts';
 import { IconAlert, IconBan, IconFileLock, IconLock, IconShield, IconUsers } from '../components/Icons';
-import { StatCard } from '../components/charts';
+import { Stat } from '../components/Stat';
 import { Badge, Banner, Button, Dialog, LabelChip, Loading, PageHead } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { formatBytes, formatDateTime, shortId } from '../lib/format';
@@ -58,11 +58,11 @@ export function AdminPage() {
         <Loading />
       ) : (
         <>
-          <div className="vstats">
-            <StatCard label={`Users, ${data.totals.enrolledUsers} with keys`} value={data.totals.users} icon={<IconUsers />} />
-            <StatCard label="Live transfers" value={data.totals.liveTransfers} icon={<IconFileLock />} />
-            <StatCard label="Ciphertext stored" value={data.totals.usedBytes} format="bytes" icon={<IconLock />} />
-            <StatCard label="Quota per user" value={data.quotaBytes} format="bytes" icon={<IconShield />} />
+          <div className="card stats">
+            <Stat label={`Users, ${data.totals.enrolledUsers} with keys`} value={data.totals.users} />
+            <Stat label="Live transfers" value={data.totals.liveTransfers} />
+            <Stat label="Ciphertext stored" value={data.totals.usedBytes} format="bytes" />
+            <Stat label="Quota per user" value={data.quotaBytes} format="bytes" />
           </div>
 
           <section className="card">

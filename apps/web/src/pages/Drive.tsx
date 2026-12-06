@@ -5,10 +5,10 @@ import { FileTable } from '../components/drive/FileTable';
 import { MoveDialog } from '../components/drive/MoveDialog';
 import { NameDialog } from '../components/drive/NameDialog';
 import { TransfersPanel } from '../components/drive/TransfersPanel';
-import { IconDownload, IconEye, IconFolder, IconFolderMove, IconFolderPlus, IconPencil, IconRefresh, IconSearch, IconTrash, IconUpload, IconX } from '../components/Icons';
+import { IconDevice, IconDownload, IconEye, IconFolder, IconFolderMove, IconFolderPlus, IconPencil, IconRefresh, IconSearch, IconTrash, IconUpload, IconX } from '../components/Icons';
 import { ServerEye, b64Preview } from '../components/ServerEye';
 import { formatDateTime } from '../lib/format';
-import { Banner, Button, Dialog, Empty, Loading, PageHead } from '../components/ui';
+import { Banner, Button, Dialog, Empty, Link, Loading, PageHead } from '../components/ui';
 import { useApp } from '../lib/context';
 import { DEFAULT_SORT, drivePath, isDir, mimeLabel, selectRange, sortItems, toggleSort, type DriveSort, type SortKey } from '../lib/drive';
 import { formatBytes } from '../lib/format';
@@ -361,7 +361,7 @@ export function DrivePage({ dirId }: { dirId: string | null }) {
     <>
       <PageHead
         title="My files"
-        sub="Encrypted in this browser before upload. Only you can open them."
+        sub="Only you can open these files. They are encrypted in this browser before upload."
         actions={
           <>
             <Button variant="ghost" size="sm" onClick={refresh}>
@@ -370,7 +370,7 @@ export function DrivePage({ dirId }: { dirId: string | null }) {
             <Button size="sm" onClick={() => setCreating(true)}>
               <IconFolderPlus /> New folder
             </Button>
-            <Button variant="primary" size="sm" onClick={() => fileInput.current?.click()}>
+            <Button size="sm" onClick={() => fileInput.current?.click()}>
               <IconUpload /> Upload files
             </Button>
           </>
@@ -390,26 +390,17 @@ export function DrivePage({ dirId }: { dirId: string | null }) {
       />
 
       {stats ? (
-        <div className="stats">
-          <div className="card stat">
-            <b>{formatBytes(stats.usedSpace)}</b>
-            <span>Used{stats.quota > 0 ? ` of ${formatBytes(stats.quota)}` : ''}</span>
-            {stats.quota > 0 ? <progress className="bar mt-8" max={1} value={quotaFrac} aria-label={`${Math.round(quotaFrac * 100)}% of quota used`} /> : null}
-          </div>
-          <div className="card stat">
-            <b>{stats.quota > 0 ? formatBytes(Math.max(stats.quota - stats.usedSpace, 0)) : 'No limit'}</b>
-            <span>Available</span>
-          </div>
-          <div className="card stat">
-            <b>{files}</b>
-            <span>Files</span>
-          </div>
-          <div className="card stat">
-            <b>{top ? mimeLabel(top.mime) : 'none'}</b>
-            <span>{top ? `Most space: ${formatBytes(top.size)} in ${plural(top.count, 'file', 'files')}` : 'Most space'}</span>
-          </div>
+        <div className="usage">
+          <span className="small">
+            <span className="strong">{formatBytes(stats.usedSpace)}</span>
+            {stats.quota > 0 ? ` of ${formatBytes(stats.quota)} used` : ' used'} · {plural(files, 'file', 'files')}
+            {top ? <span className="muted"> · most space: {mimeLabel(top.mime)}</span> : null}
+          </span>
+          {stats.quota > 0 ? <progress className="bar" max={1} value={quotaFrac} aria-label={`${Math.round(quotaFrac * 100)}% of quota used`} /> : null}
         </div>
       ) : null}
+
+      <WindowsHint />
 
       {notice ? <Banner tone={notice.tone} title={notice.text} /> : null}
       {unreadable > 0 && !search ? (
@@ -508,12 +499,12 @@ export function DrivePage({ dirId }: { dirId: string | null }) {
               icon={<IconFolder />}
               title="This folder is empty"
               action={
-                <Button variant="primary" onClick={() => fileInput.current?.click()}>
+                <Button onClick={() => fileInput.current?.click()}>
                   <IconUpload /> Upload files
                 </Button>
               }
             >
-              Drop files here, or upload them. They are encrypted in this browser first.
+              Drop files here, or upload them.
             </Empty>
           )
         ) : (
@@ -614,5 +605,38 @@ export function DrivePage({ dirId }: { dirId: string | null }) {
         {deleteError ? <Banner tone="danger" title={deleteError} /> : null}
       </Dialog>
     </>
+  );
+}
+
+const HINT_KEY = 'seyf-hint-windows'; // a dismissed hint, nothing else
+
+/** One-time hint: the Windows app shows these files as a drive. Dismissed for good on this browser. */
+function WindowsHint() {
+  const [shown, setShown] = useState(() => {
+    try {
+      return localStorage.getItem(HINT_KEY) !== 'dismissed';
+    } catch {
+      return false;
+    }
+  });
+  if (!shown) return null;
+  const dismiss = () => {
+    setShown(false);
+    try {
+      localStorage.setItem(HINT_KEY, 'dismissed');
+    } catch {
+      /* preference only */
+    }
+  };
+  return (
+    <div className="hint" role="note">
+      <IconDevice />
+      <p className="small">
+        On Windows, Seyf can show these files as drive S: in File Explorer. <Link to="/settings/devices">Get the Windows app</Link>
+      </p>
+      <button type="button" className="icon-btn sm" aria-label="Dismiss" onClick={dismiss}>
+        <IconX />
+      </button>
+    </div>
   );
 }

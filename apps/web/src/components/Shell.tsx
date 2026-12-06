@@ -1,217 +1,198 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { motion, useReducedMotion } from 'motion/react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { signOut } from '../lib/auth';
 import { useApp } from '../lib/context';
-import { usePath } from '../lib/router';
-import { IconAlert, IconChain, IconCheck, IconChevronRight, IconDevice, IconDrive, IconInbox, IconKey, IconUpload, IconLedger, IconLock, IconLogout, IconOutbox, IconSend, IconShield, IconShieldCheck, IconUsers } from './Icons';
-import { AppDownload } from './AppDownload';
-import { useReveal, useShellIntro } from './reveal';
+import { navigate, usePath } from '../lib/router';
+import { IconAlert, IconCheck, IconChevronDown, IconDevice, IconDrive, IconInbox, IconKey, IconLedger, IconLock, IconLogout, IconMenu, IconOutbox, IconPlus, IconSettings, IconShield, IconUpload, IconUsers, IconX, Logo } from './Icons';
 import { Link, initials } from './ui';
 
-/* Layout from the Vision UI dashboard (Figma): floating sidebar with a spaced word mark, icon-tile
-   nav items, a section label and a help card at the bottom; a breadcrumb navbar over the content. */
+/*
+ * The frame around every signed-in page: a sidebar (one primary action, the sections, the account menu)
+ * and the page. Under 900 px the sidebar becomes a drawer behind a menu button.
+ * Security details (fingerprint, audit check) live on Settings → Security, not here; the only security
+ * message in the frame is the loud banner when the audit history no longer matches.
+ */
 
-/* On the mobile dock the lime pill is one element shared by all items (layoutId): when the page changes
-   it slides from the old item to the new one on a bouncy spring. Wider screens hide it in CSS. */
-const PILL_SPRING = { type: 'spring', duration: 0.6, bounce: 0.25 } as const;
-
-function NavItem({ to, icon, label, path, extra }: { to: string; icon: ReactNode; label: string; path: string; extra?: boolean }) {
+function NavItem({ to, icon, label, path }: { to: string; icon: ReactNode; label: string; path: string }) {
   const current = to === '/' ? path === '/' || path.startsWith('/t/') : path.startsWith(to);
-  const still = useReducedMotion();
   return (
-    <Link to={to} current={current} aria-label={label} className={extra ? 'nav-item nav-extra' : 'nav-item'}>
-      {current ? <motion.span layoutId="dock-pill" className="dock-pill" aria-hidden="true" transition={still ? { duration: 0 } : PILL_SPRING} /> : null}
-      <span className="nav-icon" aria-hidden="true">
-        {icon}
-      </span>
-      <span className="nav-label">{label}</span>
+    <Link to={to} current={current} className="nav-item">
+      {icon}
+      <span>{label}</span>
     </Link>
   );
 }
 
-const TITLES: [string, string][] = [
-  ['/drive', 'My files'],
-  ['/sent', 'Sent'],
-  ['/send', 'New transfer'],
-  ['/requests', 'File requests'],
-  ['/approvals', 'Approvals'],
-  ['/contacts', 'Contacts & keys'],
-  ['/guardian-requests', 'Guardian requests'],
-  ['/audit', 'Audit log'],
-  ['/admin', 'Administration'],
-  ['/t/', 'Transfer'],
-];
-const pageTitle = (path: string) => TITLES.find(([p]) => path.startsWith(p))?.[1] ?? 'Inbox';
+/** Account button and its menu (Settings, the Windows app, Sign out). Arrow keys move, Escape closes. */
+function AccountMenu({ placement }: { placement: 'up' | 'down' }) {
+  const { me } = useApp();
+  const name = me.displayName || me.email;
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const id = useId();
 
-function AnchorStatus() {
-  const { anchor } = useApp();
-  switch (anchor.status) {
-    case 'ok':
-      return (
-        <span className="status-item ok" title="The audit entry this device remembered from an earlier visit still has the same hash.">
-          <IconChain /> Audit anchor #{anchor.seq} matches
+  useEffect(() => {
+    if (!open) return;
+    box.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+
+  const close = (refocus = true) => {
+    setOpen(false);
+    if (refocus) button.current?.focus();
+  };
+  const onKey = (e: ReactKeyboardEvent) => {
+    const items = [...(box.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+    } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const n = items.length;
+      items[(i + (e.key === 'ArrowDown' ? 1 : n - 1)) % n]?.focus();
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      items[e.key === 'Home' ? 0 : items.length - 1]?.focus();
+    } else if (e.key === 'Tab') {
+      setOpen(false);
+    }
+  };
+  const go = (to: string) => {
+    close(false);
+    navigate(to);
+  };
+
+  return (
+    <div className={`account ${placement}`} ref={box} onKeyDown={open ? onKey : undefined}>
+      <button ref={button} type="button" className="account-btn" aria-label="Account" aria-haspopup="menu" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+        <span className="avatar" aria-hidden="true">
+          {initials(name)}
         </span>
-      );
-    case 'first':
-      return (
-        <span className="status-item" title="This device has not remembered an audit head yet; it records one now and checks it next time.">
-          <IconChain /> Audit anchor recorded
-        </span>
-      );
-    case 'changed':
-      return (
-        <span className="status-item bad">
-          <IconAlert /> Audit history changed
-        </span>
-      );
-    case 'error':
-      return (
-        <span className="status-item">
-          <IconChain /> Audit anchor not checked
-        </span>
-      );
-    default:
-      return (
-        <span className="status-item">
-          <span className="spinner" aria-hidden="true" /> Checking audit anchor…
-        </span>
-      );
-  }
+        <span className="account-name ellipsis">{name}</span>
+        <IconChevronDown className="account-chev" />
+      </button>
+      {open ? (
+        <div className="menu" id={id} role="menu" aria-label="Account">
+          <div className="menu-head" role="presentation">
+            <div className="strong ellipsis">{name}</div>
+            {me.displayName ? <div className="muted small ellipsis">{me.email}</div> : null}
+          </div>
+          <button type="button" role="menuitem" className="menu-item" onClick={() => go('/settings')}>
+            <IconSettings /> Settings
+          </button>
+          <button type="button" role="menuitem" className="menu-item" onClick={() => go('/settings/devices')}>
+            <IconDevice /> Get the Windows app
+          </button>
+          <div className="menu-sep" role="separator" />
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-item"
+            onClick={() => {
+              close(false);
+              void signOut();
+            }}
+          >
+            <IconLogout /> Sign out
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  const { me, ownFp, isAuditor, isAdmin, isApprover, anchor } = useApp();
+  const { isAuditor, isAdmin, isApprover, anchor } = useApp();
   const path = usePath();
-  const name = me.displayName || me.email;
-  const title = pageTitle(path);
-  const app = useRef<HTMLDivElement>(null);
-  const topbar = useRef<HTMLElement>(null);
-  const rail = useRef<HTMLElement>(null);
-  const content = useRef<HTMLElement>(null);
-  useShellIntro(app, topbar, rail);
-  // phones: the sidebar is a glass dock at the bottom; "More" opens the rest in a glass card above it
-  const [more, setMore] = useState(false);
-  useEffect(() => setMore(false), [path]);
+  const [drawer, setDrawer] = useState(false);
+  const menuBtn = useRef<HTMLButtonElement>(null);
+  const side = useRef<HTMLElement>(null);
+
+  useEffect(() => setDrawer(false), [path]);
   useEffect(() => {
-    if (!more) return;
-    const away = (e: PointerEvent) => {
-      if (!(e.target as Element).closest('[data-dock]')) setMore(false);
+    if (!drawer) return;
+    side.current?.querySelector<HTMLElement>('a, button')?.focus();
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      setDrawer(false);
+      menuBtn.current?.focus();
     };
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setMore(false);
-    document.addEventListener('pointerdown', away);
     document.addEventListener('keydown', esc);
-    return () => {
-      document.removeEventListener('pointerdown', away);
-      document.removeEventListener('keydown', esc);
-    };
-  }, [more]);
-  useReveal(content, path);
+    return () => document.removeEventListener('keydown', esc);
+  }, [drawer]);
+
+  const onSend = path.startsWith('/send');
+  // Pages with their own main action (send, open, make a request link, verify the chain) keep the one
+  // primary button; there the sidebar's New transfer is a plain button.
+  const pageHasPrimary = onSend || ['/t/', '/requests', '/audit'].some((p) => path.startsWith(p));
 
   return (
-    <div className="app" ref={app}>
-      <aside className="sidenav" ref={rail} data-dock="">
-        <Link to="/" className="sidenav-brand" aria-label="Seyf, inbox">
-          SEYF <span>SECURE</span>
+    <div className="app" data-drawer={drawer ? '' : undefined}>
+      <a className="skip" href="#main">
+        Skip to content
+      </a>
+
+      <header className="topbar">
+        <button ref={menuBtn} type="button" className="icon-btn" aria-label="Menu" aria-expanded={drawer} aria-controls="sidebar" onClick={() => setDrawer((d) => !d)}>
+          {drawer ? <IconX /> : <IconMenu />}
+        </button>
+        <Link to="/" className="brand" aria-label="Seyf, inbox">
+          <Logo />
         </Link>
-        <hr className="sidenav-hr" />
-        <nav className="sidenav-nav" aria-label="Main">
+        <Link to="/send" className="icon-btn" aria-label="New transfer">
+          <IconPlus />
+        </Link>
+      </header>
+
+      <aside className="side" id="sidebar" ref={side} aria-label="Sidebar">
+        <Link to="/" className="brand side-brand" aria-label="Seyf, inbox">
+          <Logo />
+        </Link>
+        <Link to="/send" current={onSend} className={`btn btn-block side-cta ${pageHasPrimary ? 'btn-secondary' : 'btn-primary'}`}>
+          <IconPlus /> New transfer
+        </Link>
+        <nav className="side-nav" aria-label="Main">
           <NavItem to="/" icon={<IconInbox />} label="Inbox" path={path} />
           <NavItem to="/drive" icon={<IconDrive />} label="My files" path={path} />
           <NavItem to="/sent" icon={<IconOutbox />} label="Sent" path={path} />
-          <NavItem to="/send" icon={<IconSend />} label="New transfer" path={path} />
-          <NavItem to="/requests" icon={<IconUpload />} label="File requests" path={path} extra />
-          <div className="nav-section">Trust</div>
-          <NavItem to="/contacts" icon={<IconUsers />} label="Contacts & keys" path={path} extra />
-          <NavItem to="/guardian-requests" icon={<IconKey />} label="Guardian requests" path={path} extra />
-          {isApprover ? <NavItem to="/approvals" icon={<IconCheck />} label="Approvals" path={path} extra /> : null}
-          {isAuditor ? <NavItem to="/audit" icon={<IconLedger />} label="Audit log" path={path} extra /> : null}
-          {isAdmin ? <NavItem to="/admin" icon={<IconShield />} label="Administration" path={path} extra /> : null}
+          <NavItem to="/requests" icon={<IconUpload />} label="File requests" path={path} />
+          <div className="nav-section" aria-hidden="true">
+            People and keys
+          </div>
+          <NavItem to="/contacts" icon={<IconUsers />} label="Contacts" path={path} />
+          <NavItem to="/guardian-requests" icon={<IconKey />} label="Guardian requests" path={path} />
+          {isApprover ? <NavItem to="/approvals" icon={<IconCheck />} label="Approvals" path={path} /> : null}
+          {isAuditor ? <NavItem to="/audit" icon={<IconLedger />} label="Audit log" path={path} /> : null}
+          {isAdmin ? <NavItem to="/admin" icon={<IconShield />} label="Administration" path={path} /> : null}
         </nav>
-        <button type="button" className="dock-more" aria-expanded={more} aria-controls="dock-sheet" aria-label="More" onClick={() => setMore((m) => !m)}>
-          <i />
-          <i />
-          <i />
-        </button>
-        <nav id="dock-sheet" className="dock-sheet" data-open={more ? '' : undefined} aria-label="More">
-          {[
-            { to: '/requests', icon: <IconUpload />, label: 'File requests', show: true },
-            { to: '/contacts', icon: <IconUsers />, label: 'Contacts & keys', show: true },
-            { to: '/guardian-requests', icon: <IconKey />, label: 'Guardian requests', show: true },
-            { to: '/approvals', icon: <IconCheck />, label: 'Approvals', show: isApprover },
-            { to: '/audit', icon: <IconLedger />, label: 'Audit log', show: isAuditor },
-            { to: '/admin', icon: <IconShield />, label: 'Administration', show: isAdmin },
-          ]
-            .filter((r) => r.show)
-            .map((r) => (
-              <Link key={r.to} to={r.to} current={path.startsWith(r.to)} className="sheet-row">
-                <span className="nav-icon" aria-hidden="true">
-                  {r.icon}
-                </span>
-                <span>{r.label}</span>
-                <IconChevronRight />
-              </Link>
-            ))}
-          <button type="button" className="sheet-row sheet-out" onClick={() => void signOut()}>
-            <span className="nav-icon" aria-hidden="true">
-              <IconLogout />
-            </span>
-            <span>Sign out</span>
-          </button>
-        </nav>
-        <div className="help-card">
-          <span className="help-icon" aria-hidden="true">
-            <IconShieldCheck />
-          </span>
-          <b>Encrypted here</b>
-          <span>Keys never leave this device</span>
-          <Link to="/send" className="help-btn">
-            New transfer
+        <div className="side-foot">
+          <Link to="/settings/security" className="side-status">
+            <IconLock /> End-to-end encrypted
           </Link>
+          <AccountMenu placement="up" />
         </div>
       </aside>
+      <div className="scrim" aria-hidden="true" onClick={() => setDrawer(false)} />
 
       <div className="main">
-        <header className="navbar" ref={topbar}>
-          <div className="nav-crumbs">
-            <div className="crumb">Seyf</div>
-            <div className="crumb-title">{title}</div>
-          </div>
-          <div className="navbar-right">
-            <span className="status-item ok" title="Files are encrypted and decrypted in this browser.">
-              <IconLock /> Encrypted in this browser
-            </span>
-            <span className="status-item ok" title="Your private keys are stored on this device.">
-              <IconDevice /> Keys on this device
-            </span>
-            <AnchorStatus />
-            <AppDownload />
-            <div className="user-chip" title={`Your key fingerprint: ${ownFp}`}>
-              <div className="avatar" aria-hidden="true">
-                {initials(name)}
-              </div>
-              <div className="who-text">
-                <div className="who-name">{name}</div>
-                <div className="who-mail mono">{ownFp.split(' ').slice(0, 2).join(' ')} …</div>
-              </div>
-            </div>
-            <button type="button" className="icon-btn" onClick={() => void signOut()} aria-label="Sign out" title="Sign out">
-              <IconLogout />
-            </button>
-          </div>
-        </header>
         {anchor.status === 'changed' ? (
           <div className="banner-loud" role="alert">
             <IconAlert />
             <div>
-              The server’s audit history changed.{' '}
-              <span className="sub">
-                Entry #{anchor.seq}, which this device saw earlier, {anchor.detail}. Someone with database or server access may have
-                rewritten or truncated the log. Tell your security team; do not rely on the audit log until it is explained.
+              <strong>The server’s audit history changed.</strong>{' '}
+              <span>
+                Entry #{anchor.seq}, which this device saw earlier, {anchor.detail}. Someone with database or server access may have rewritten or truncated the log.
+                Tell your security team, and do not rely on the audit log until it is explained.
               </span>
             </div>
           </div>
         ) : null}
-        <main className="content" ref={content}>
+        <main className="content" id="main" tabIndex={-1}>
           {children}
         </main>
       </div>

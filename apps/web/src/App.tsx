@@ -2,16 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import type { MeResponse } from '@seyf/contracts';
 import { ready, type IdentityKeys } from '@seyf/crypto';
 import { ROLES } from '@seyf/contracts';
-import { BrandMark, IconAlert, IconLock, IconRefresh } from './components/Icons';
+import { IconAlert, IconLock, IconRefresh, Logo } from './components/Icons';
 import { Shell } from './components/Shell';
 import { Banner, Button, More } from './components/ui';
 import { api, ApiError, setAuditHeadObserver } from './lib/api';
-import { completeSignIn, session, signIn, signOut, wasSignedIn, type Session } from './lib/auth';
+import { completeSignIn, probeSignIn, session, signIn, signOut, wasProbed, wasSignedIn, type Session } from './lib/auth';
+import { bootAction } from './lib/bootauth';
 import { Ctx, type AnchorState, type AppCtx } from './lib/context';
 import { UserDb, type AuditHeadMemo } from './lib/db';
 import { isLoggedKey, TransparencyError } from './lib/transparency';
 import { navigate, parseRoute, useRoute } from './lib/router';
-import { useTheme } from './lib/theme';
+import { useTheme, type ThemePref } from './lib/theme';
 import { dropKeys, holdKeys, ownFingerprint, unlock } from './lib/vault';
 import { setSessionEndHandler, type EndReason } from './lib/wipe';
 import { AdminPage } from './pages/Admin';
@@ -30,6 +31,7 @@ import { GuardianRequestsPage } from './pages/GuardianRequests';
 import { SendPage } from './pages/Send';
 import { SignInPage } from './pages/SignIn';
 import { SentPage } from './pages/Sent';
+import { SettingsPage } from './pages/Settings';
 
 export interface Base {
   session: Session;
@@ -71,7 +73,7 @@ export function App() {
 function MemberApp() {
   const [phase, setPhase] = useState<Phase>({ k: 'boot', msg: 'Starting…' });
   const [anchor, setAnchor] = useState<AnchorState>({ status: 'checking' });
-  const [theme, toggleTheme] = useTheme();
+  const [theme, setTheme] = useTheme();
   const started = useRef(false);
 
   useEffect(() => {
@@ -89,16 +91,22 @@ function MemberApp() {
         const h = await import('./harness/harness');
         h.harnessBoot();
       }
-      if (parseRoute(location.pathname).name === 'callback') {
-        setPhase({ k: 'boot', msg: 'Completing sign-in…' });
-        const returnTo = await completeSignIn();
-        history.replaceState(null, '', returnTo);
-      } else if (!session()) {
-        if (!wasSignedIn()) {
+      const action = bootAction({ isCallback: parseRoute(location.pathname).name === 'callback', hasSession: !!session(), signedInBefore: wasSignedIn(), probed: wasProbed() });
+      if (action === 'callback') {
+        const r = await completeSignIn();
+        history.replaceState(null, '', r.returnTo);
+        if (!r.ok) {
           setPhase({ k: 'signin' });
           return;
         }
-        setPhase({ k: 'boot', msg: 'Redirecting to sign-in…' });
+      } else if (action === 'signin') {
+        setPhase({ k: 'signin' });
+        return;
+      } else if (action === 'probe') {
+        await probeSignIn(location.pathname);
+        if (__SEYF_HARNESS__) setPhase({ k: 'signin' });
+        return;
+      } else if (action === 'resume') {
         await signIn(location.pathname);
         return;
       }
@@ -184,7 +192,7 @@ function MemberApp() {
 
   switch (phase.k) {
     case 'boot':
-      return <Splash title="Seyf" msg={phase.msg} busy />;
+      return <BootSkeleton msg={phase.msg} />;
     case 'signin':
       return <SignInPage />;
     case 'ended':
@@ -216,11 +224,11 @@ function MemberApp() {
     case 'mismatch':
       return <KeyMismatch detail={phase.detail} onRecover={() => setPhase({ k: 'recover', base: phase.base, why: 'mismatch' })} />;
     case 'ready':
-      return <Ready base={phase.base} keys={phase.keys} anchor={anchor} theme={theme} toggleTheme={toggleTheme} />;
+      return <Ready base={phase.base} keys={phase.keys} anchor={anchor} theme={theme} setTheme={setTheme} />;
   }
 }
 
-function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: IdentityKeys; anchor: AnchorState; theme: 'dark' | 'light'; toggleTheme: () => void }) {
+function Ready({ base, keys, anchor, theme, setTheme }: { base: Base; keys: IdentityKeys; anchor: AnchorState; theme: ThemePref; setTheme: (t: ThemePref) => void }) {
   const route = useRoute();
   const ctx = useMemo<AppCtx>(
     () => ({
@@ -234,9 +242,9 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
       isApprover: base.session.roles.includes(ROLES.APPROVER),
       anchor,
       theme,
-      toggleTheme,
+      setTheme,
     }),
-    [base, keys, anchor, theme, toggleTheme],
+    [base, keys, anchor, theme, setTheme],
   );
 
   let page: ReactNode;
@@ -267,6 +275,9 @@ function Ready({ base, keys, anchor, theme, toggleTheme }: { base: Base; keys: I
       break;
     case 'drive':
       page = <DrivePage dirId={route.dirId} />;
+      break;
+    case 'settings':
+      page = <SettingsPage section={route.section} />;
       break;
     case 'audit':
       page = ctx.isAuditor ? <AuditPage /> : <NotFound title="Auditors only" text="The audit log is available to users with the auditor role." />;
@@ -303,15 +314,38 @@ function NotFound({ title, text }: { title: string; text: string }) {
   );
 }
 
+/** What shows while Seyf starts: the frame of the app, static, with the step for screen readers. No animation. */
+function BootSkeleton({ msg }: { msg: string }) {
+  return (
+    <div className="boot" aria-busy="true">
+      <p className="sr-only" role="status">
+        {msg}
+      </p>
+      <div className="boot-side" aria-hidden="true">
+        <Logo />
+        <i />
+        <i />
+        <i />
+        <i />
+      </div>
+      <div className="boot-main" aria-hidden="true">
+        <i className="boot-title" />
+        <i className="boot-block" />
+      </div>
+    </div>
+  );
+}
+
 export function Splash({ title, msg, busy, icon, tone, children }: { title: string; msg: string; busy?: boolean; icon?: ReactNode; tone?: 'danger'; children?: ReactNode }) {
   return (
     <div className="splash">
       <div className="splash-inner" role={tone === 'danger' ? 'alert' : 'status'}>
-        {icon ? <div className={`empty-icon ${tone ?? ''}`}>{icon}</div> : <BrandMark className="splash-mark" />}
+        <Logo className="splash-logo" />
+        {icon ? <div className={`empty-icon ${tone ?? ''}`}>{icon}</div> : null}
         <h1>{title}</h1>
         <p>{msg}</p>
         {busy ? <span className="spinner lg" aria-hidden="true" /> : null}
-        {children}
+        {children ? <div className="row splash-actions">{children}</div> : null}
       </div>
     </div>
   );
@@ -321,8 +355,7 @@ function KeyMismatch({ detail, onRecover }: { detail: string; onRecover: () => v
   return (
     <div className="gate">
       <div className="gate-head">
-        <BrandMark className="brand-mark" />
-        <div className="brand-name">Seyf</div>
+        <Logo />
       </div>
       <div className="card">
         <div className="card-body stack">

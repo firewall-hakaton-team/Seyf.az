@@ -182,7 +182,7 @@ try {
       await L.page.locator('.result', { hasText: `${n}@seyf.local` }).click();
       await L.page.locator('.recipient-card').first().waitFor();
     }
-    await L.page.goto(APP + '/contacts');
+    await L.page.goto(APP + '/settings/security');
     await L.page.getByRole('button', { name: 'Choose guardians' }).click();
     for (const n of Object.keys(G)) await L.page.locator('.guardian-pick .check', { hasText: `${n}@seyf.local` }).locator('input').check();
     await L.page.getByRole('button', { name: 'Save guardians (5/5)' }).click();
@@ -442,14 +442,17 @@ try {
   await L.page.getByRole('button', { name: 'Revoke access' }).click();
   await L.page.getByText('Revoked').first().waitFor();
   ok('revoke via in-app dialog', true);
+  await L.page.goto(APP + '/settings/security');
+  await L.page.getByText('Your key fingerprint').waitFor();
+  const leylaOwnFp = (await L.page.locator('.fp.lg').first().getAttribute('aria-label')).replace(/^Fingerprint /, '');
+  await shot(L.page, 'leyla-09a-settings-security');
   await L.page.goto(APP + '/contacts');
-  await L.page.getByText('Your fingerprint').waitFor();
+  await L.page.locator('tr', { hasText: 'rauf@seyf.local' }).first().waitFor();
   await shot(L.page, 'leyla-09-contacts');
 
   /* 9b. Fingerprint QR (#30): show one's own as a QR; scan the other's with the (fake) camera */
   {
-    const ownFp = async (page) => (await page.locator('.fp.lg').first().getAttribute('aria-label')).replace(/^Fingerprint /, '');
-    const leylaFp = await ownFp(L.page);
+    const leylaFp = leylaOwnFp;
     // Rauf's own screen would show the same groups that Leyla has pinned for him.
     const raufFp = (await L.page.locator('tr', { hasText: 'rauf@seyf.local' }).locator('.fp').first().getAttribute('aria-label')).replace(/^Fingerprint /, '');
     await L.page.locator('tr', { hasText: 'rauf@seyf.local' }).getByRole('button', { name: 'Verify' }).click();
@@ -608,7 +611,7 @@ try {
   }
 
   /* 10. Audit anchor: reload matches, then the server rewrites history → loud banner */
-  await L.page.goto(APP + '/');
+  await L.page.goto(APP + '/settings/security');
   await L.page.getByText(/Audit anchor #\d+ matches/).waitFor();
   ok('audit anchor remembered and matched on reload', true);
   await fetch(`${HOOK}/rewrite-audit`);

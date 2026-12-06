@@ -96,7 +96,7 @@ export function ApprovalsPage() {
                   </div>
                 </div>
                 <div className="row">
-                  <Button size="sm" variant="primary" busy={busy === t.transferId} disabled={busy !== null} onClick={() => void approve(t)}>
+                  <Button size="sm" busy={busy === t.transferId} disabled={busy !== null} onClick={() => void approve(t)}>
                     <IconCheck /> Approve
                   </Button>
                   <Button size="sm" variant="danger" disabled={busy !== null} onClick={() => setRejecting(t)}>

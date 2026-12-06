@@ -135,9 +135,6 @@ export function SentPage() {
         actions={
           <>
             <RefreshButton onClick={load} />
-            <Button variant="primary" size="sm" onClick={() => navigate('/send')}>
-              New transfer
-            </Button>
           </>
         }
       />
@@ -148,7 +145,7 @@ export function SentPage() {
         </div>
       ) : items && items.length === 0 ? (
         <div className="card">
-          <Empty icon={<IconOutbox />} title="Nothing sent yet" action={<Button variant="primary" onClick={() => navigate('/send')}>Send a file</Button>} />
+          <Empty icon={<IconOutbox />} title="Nothing sent yet" action={<Button onClick={() => navigate('/send')}>Send a file</Button>} />
         </div>
       ) : (
         <div className="stack">
