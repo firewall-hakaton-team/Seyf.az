@@ -20,35 +20,82 @@
   flex-direction: column;
   gap: 12px;
 }
-.sbx-summary {
-  display: flex;
+/* Verdict header: one tinted block, icon, verdict and advice, then the facts of the run. */
+.sbx-head {
+  --sbx-tone: var(--ok);
+  --sbx-soft: color-mix(in srgb, var(--ok) 10%, transparent);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 14px;
   align-items: center;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--sbx-tone) 35%, transparent);
+  border-radius: var(--r-lg);
+  background: var(--sbx-soft);
+}
+.sbx-head.suspicious {
+  --sbx-tone: var(--warn);
+  --sbx-soft: var(--warn-soft);
+}
+.sbx-head.malicious {
+  --sbx-tone: var(--danger);
+  --sbx-soft: var(--danger-soft);
+}
+.sbx-head-ico {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  color: var(--sbx-tone);
+  background: color-mix(in srgb, var(--sbx-tone) 16%, transparent);
+}
+.sbx-head-ico svg {
+  width: 20px;
+  height: 20px;
+}
+.sbx-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sbx-head-word {
+  font-size: 17px;
+  font-weight: 650;
+  color: var(--sbx-tone);
+  letter-spacing: -0.01em;
+}
+.sbx-head-advice {
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.sbx-facts {
+  grid-column: 1 / -1;
+  display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  font-size: 14px;
+  gap: 8px 28px;
+  margin: 10px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--sbx-tone) 22%, transparent);
 }
-.sbx-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-  flex: none;
+.sbx-facts div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
-.sbx-dot.malicious {
-  background: var(--danger);
+.sbx-facts dt {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
 }
-.sbx-dot.suspicious {
-  background: var(--warn);
-}
-.sbx-verdict-word.malicious {
-  color: var(--danger);
-}
-.sbx-verdict-word.suspicious {
-  color: var(--warn);
-}
-.sbx-meta {
-  margin-left: auto;
+.sbx-facts dd {
+  margin: 0;
   font-size: 13px;
+}
+.sbx-file {
+  margin: 0;
   overflow-wrap: anywhere;
 }
 
@@ -60,15 +107,6 @@
 .sbx-table th:last-child {
   width: 80px;
   white-space: nowrap;
-}
-.sbx-sev.high {
-  color: var(--danger);
-}
-.sbx-sev.medium {
-  color: var(--warn);
-}
-.sbx-sev.low {
-  color: var(--muted);
 }
 
 .sbx-hash {
