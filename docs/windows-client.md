@@ -113,10 +113,10 @@ loads overlay handlers when it starts: restart Explorer (or sign out and in) aft
 drive needs no admin.
 
 **The overlay limit.** Windows shows about 11 overlay handlers, picked in name order, and sync clients put spaces in
-front of their names to come first. OneDrive registers 7 or more. Seyf's four names get as many leading spaces as
-OneDrive's, so they sort right after OneDrive's and before Windows' own unprefixed ones (Offline Files, sharing): Seyf
-doesn't push out OneDrive's badges. With further sync clients installed (Dropbox, Tortoise...), some of Seyf's badges
-may not fit; `HKLM\...\ShellIconOverlayIdentifiers` shows the order.
+front of their names to come first (OneDrive registers 7 or more). Seyf's four names get one more leading space than
+any other entry, so Seyf's badges always show. The handlers that then sort last lose theirs: on a PC with OneDrive and
+Windows' own handlers that can be up to four of OneDrive's, typically its least used ones. **Remove** gives them back.
+`HKLM\...\ShellIconOverlayIdentifiers` shows the order.
 
 Rebuild the DLL after changing `seyf_badges.c`: `sh apps/windows/SeyfBadges/build.sh path/to/zig` (zig 0.14.1; the
 build is reproducible, SHA-256 of the checked-in DLL: `22e219d3d6fb5254cd287305ce8fd93e76b046686d6ee42cfcffbbd2843fb0d1`).

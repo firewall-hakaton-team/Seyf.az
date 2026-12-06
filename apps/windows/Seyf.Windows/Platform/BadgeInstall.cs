@@ -18,10 +18,9 @@ namespace Seyf.Windows.Platform;
 /// replace a DLL Explorer has loaded) and registered there. Explorer loads overlay handlers when it starts: restart
 /// Explorer or sign out and in afterwards.
 ///
-/// Windows shows at most about 11 overlay handlers, chosen by name order; OneDrive registers 7 or more, with leading
-/// spaces in their names to come first. Seyf's names get as many leading spaces as OneDrive's, so they sort right after
-/// OneDrive's and before handlers without spaces (they don't push OneDrive out). With other sync clients installed
-/// (Dropbox, Tortoise...), Seyf's badges may not fit; see docs/windows-client.md.
+/// Windows shows at most about 11 overlay handlers, chosen by name order, and sync clients put leading spaces in their
+/// names to come first. Seyf's names get one more leading space than any other, so Seyf's badges always show; the
+/// handlers that then sort last (possibly up to four of OneDrive's) lose theirs. Remove restores them.
 /// </remarks>
 [SupportedOSPlatform("windows")]
 internal static class BadgeInstall
@@ -98,7 +97,7 @@ internal static class BadgeInstall
         foreach (var f in Files) File.Copy(Path.Combine(source, f), Path.Combine(target, f), overwrite: true);
         var dll = Path.Combine(target, Files[0]);
 
-        var spaces = new string(' ', OneDriveSpaces());
+        var spaces = new string(' ', FirstSpaces());
         using var overlays = Registry.LocalMachine.CreateSubKey(Overlays);
         foreach (var old in overlays.GetSubKeyNames().Where(n => n.TrimStart().StartsWith("SeyfBadge", StringComparison.Ordinal)))
             overlays.DeleteSubKeyTree(old, false);
@@ -130,14 +129,18 @@ internal static class BadgeInstall
         DeleteOldVersions(keep: null);
     }
 
-    /// <summary>The most leading spaces any OneDrive overlay name has (OneDrive uses them to sort first); 0 without OneDrive.</summary>
-    private static int OneDriveSpaces()
+    /// <summary>
+    /// One more leading space than any other overlay name has, so Seyf's four sort first and always get a slot (Windows
+    /// loads only the first ~11 by name). The handlers that sort last lose theirs, possibly some of OneDrive's.
+    /// </summary>
+    private static int FirstSpaces()
     {
         using var overlays = Registry.LocalMachine.OpenSubKey(Overlays);
-        return overlays?.GetSubKeyNames()
-            .Where(n => n.Contains("OneDrive", StringComparison.OrdinalIgnoreCase))
+        var most = overlays?.GetSubKeyNames()
+            .Where(n => !n.TrimStart().StartsWith("SeyfBadge", StringComparison.Ordinal))
             .Select(n => n.Length - n.TrimStart(' ').Length)
             .DefaultIfEmpty(0).Max() ?? 0;
+        return Math.Min(most + 1, 32);
     }
 
     /// <summary>Removes older copies; a DLL Explorer still has loaded is deleted at the next restart instead.</summary>
