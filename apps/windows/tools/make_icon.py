@@ -4,7 +4,7 @@
   Mark.S in App.axaml) at 16, 24, 32, 48, 64 and 256 px.
 - Seyf.Windows/Assets/Badges/badge-*.ico: File Explorer status badges at 16, 32, 48 and 256 px, drawn in the lower-left
   corner of a transparent square (Explorer lays the whole image over the item's icon). Colours are the web app's
-  badge tones (apps/web/src/styles/skin.css): ok = lime #daf43f with ink, info = tile #1c1d21 with white,
+  badge tones (apps/web/src/styles/skin.css): ok = lime #daf43f with ink, info = light grey #c9c9c9 (--info) with ink,
   warn = amber #f2b54a with ink, danger = red #ff5f5f with white.
 
     python3 apps/windows/tools/make_icon.py
@@ -94,7 +94,7 @@ GLYPHS = {
 }
 TONES = {  # fill, glyph
     "stored": ((0xDA, 0xF4, 0x3F), (0x0D, 0x10, 0x02)),
-    "syncing": ((0x1C, 0x1D, 0x21), (0xFF, 0xFF, 0xFF)),
+    "syncing": ((0xC9, 0xC9, 0xC9), (0x0D, 0x10, 0x02)),
     "attention": ((0xF2, 0xB5, 0x4A), (0x0D, 0x10, 0x02)),
     "failed": ((0xFF, 0x5F, 0x5F), (0xFF, 0xFF, 0xFF)),
 }

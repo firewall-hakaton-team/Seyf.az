@@ -88,7 +88,7 @@ Items on the Seyf drive carry a OneDrive-style badge, with the same states and c
 | Badge | Web equivalent | Colour | Node state (`Seyf.Core/Volume/SeyfVolume.cs`) |
 |---|---|---|---|
 | Tick: stored | "Uploaded" / no badge on a finished file (tone `ok`) | lime `#daf43f`, ink tick | file: `Readable`, `Finished`, not `Dirty`, not `Pending`. Folder: nothing below it syncing or failed |
-| Arrows: syncing | "Encrypting", "Uploading", "Uploading n%" (tone `info`) | tile `#1c1d21`, white arrows | `Dirty` (written in Explorer, not saved yet) or `Pending` (created here, first upload not done). Folder: a file below it is syncing |
+| Arrows: syncing | "Encrypting", "Uploading", "Uploading n%" (tone `info`) | light grey `#c9c9c9` (web `--info`), ink arrows | `Dirty` (written in Explorer, not saved yet) or `Pending` (created here, first upload not done). Folder: a file below it is syncing |
 | `!`: needs attention | "Incomplete", "Can't be opened" (tone `warn`) | amber `#f2b54a`, ink `!` | `!Finished` (an upload that never completed) or `!Readable` (the key doesn't open it: not shared with these keys). Folders never get it |
 | X: failed | "Failed" (tone `danger`) | red `#ff5f5f`, white X | the drive's last save of the file failed and it still has unsaved changes (`SeyfFileSystem.SaveFailed`; cleared by the next successful save). Folder: a file below it failed. The sidebar also says how many files couldn't be saved, until they are |
 | none | | | not listed in memory yet, the drive root, or Seyf is locked or not running |
