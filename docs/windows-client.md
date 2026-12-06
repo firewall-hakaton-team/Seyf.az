@@ -101,9 +101,9 @@ tampering is only detected chunk by chunk while reading, and reading every file 
 overlay handlers, one per badge. For each item Explorer shows, it asks the running app over a per-user named pipe
 (`Platform/BadgeServer.cs`), which answers from memory only (`SeyfVolume.Peek`, `BusyPaths`), never from the network.
 The app re-checks the items Explorer asked about every second, plus every file being saved or whose save failed, and
-for each one whose badge changed raises a file change on the drive (WinFsp `Notify`, "attributes changed") and sends
-`SHCNE_UPDATEITEM`. Explorer's folder views re-read the item on the file change, so badges follow uploads, saves and
-failures live, also while a copy is still running. While the drive is mounted the app publishes its letter and pipe under
+for each one whose badge changed sends `SHCNE_UPDATEITEM` for the item and `SHCNE_UPDATEDIR` for its folder (what F5
+does), then both once more 2 s later. A folder view re-asks every badge then, the same way as when the folder is
+opened, so badges follow uploads, saves and failures live, also while a copy is still running. While the drive is mounted the app publishes its letter and pipe under
 `HKCU\Software\Seyf\Badges`; the DLL answers "no badge" at once for every other drive, and for everything when the
 key is gone (lock, quit, and the next start after a crash all remove it). Names and paths are never logged.
 

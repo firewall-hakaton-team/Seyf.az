@@ -30,19 +30,18 @@ internal sealed class BadgeServer : IDisposable
     private readonly SeyfVolume _volume;
     private readonly string _letter; // "S"
     private readonly Func<Node, bool> _saveFailed;
-    private readonly Action<IReadOnlyList<string>>? _fileChanged;
     private readonly string _pipe = $"Seyf.Badges.{Environment.ProcessId}";
     private readonly CancellationTokenSource _stop = new();
     private readonly ConcurrentDictionary<string, BadgeState> _watched = new(StringComparer.OrdinalIgnoreCase);
     private readonly Timer _timer;
     private int _ticking;
+    private List<string>? _again; // refreshed once more at _againAt
+    private DateTime _againAt;
     private int _syncingAnswers; // how often Explorer was told "syncing": a count only, for troubleshooting
     private readonly PipeSecurity _security = CurrentUserOnly();
 
-    /// <param name="fileChanged">Raises a file-system change for drive-relative paths ("\a\b.txt") whose badge changed.</param>
-    public BadgeServer(SeyfVolume volume, string driveLetter, Func<Node, bool> saveFailed, Action<IReadOnlyList<string>>? fileChanged = null)
+    public BadgeServer(SeyfVolume volume, string driveLetter, Func<Node, bool> saveFailed)
     {
-        _fileChanged = fileChanged;
         _volume = volume;
         _letter = driveLetter[..1].ToUpperInvariant();
         _saveFailed = saveFailed;
@@ -160,9 +159,19 @@ internal sealed class BadgeServer : IDisposable
                 _watched[path] = now;
                 changed.Add(path);
             }
-            if (changed.Count == 0 || _stop.IsCancellationRequested) return;
-            _fileChanged?.Invoke(changed.Select(p => p[2..]).ToList());
-            foreach (var path in changed) Shell.UpdateItem(path);
+            if (_stop.IsCancellationRequested) return;
+            if (_again is not null && DateTime.UtcNow >= _againAt)
+            {
+                changed.AddRange(_again);
+                _again = null;
+            }
+            else if (changed.Count > 0)
+            {
+                // Explorer may draw a badge it has not shown since it started as blank on the first redraw: ask once more.
+                (_again ??= []).AddRange(changed);
+                _againAt = DateTime.UtcNow.AddSeconds(2);
+            }
+            if (changed.Count > 0) Refresh(changed);
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -174,11 +183,28 @@ internal sealed class BadgeServer : IDisposable
         }
     }
 
+    /// <summary>
+    /// Tells Explorer the items changed (SHCNE_UPDATEITEM), and their folders too (SHCNE_UPDATEDIR, what F5 does): a
+    /// folder view re-asks the badge of every item then, the same way as when the folder is opened, which is the case
+    /// that draws every badge reliably.
+    /// </summary>
+    private static void Refresh(List<string> paths)
+    {
+        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in paths.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            Shell.UpdateItem(path);
+            var cut = path.TrimEnd('\\').LastIndexOf('\\');
+            if (cut >= 2) folders.Add(path[..(cut == 2 ? 3 : cut)]); // "S:\" for an item at the top
+        }
+        foreach (var f in folders) Shell.UpdateDir(f);
+    }
+
     public void Dispose()
     {
         _stop.Cancel();
         _timer.Dispose();
-        // A tick already running may be about to raise file changes on the drive: let it finish before the drive goes.
+        // A tick already running may still be telling Explorer about items: let it finish before the drive goes.
         SpinWait.SpinUntil(() => Volatile.Read(ref _ticking) == 0, TimeSpan.FromSeconds(2));
         Unpublish(_letter);
         _watched.Clear();
@@ -220,11 +246,16 @@ internal sealed class BadgeServer : IDisposable
         private static extern void SHChangeNotify(int eventId, uint flags, string item1, IntPtr item2);
 
         /// <summary>SHCNE_UPDATEITEM with SHCNF_PATHW | SHCNF_FLUSHNOWAIT: Explorer asks the overlay handlers again.</summary>
-        public static void UpdateItem(string path)
+        public static void UpdateItem(string path) => Send(0x00002000, path);
+
+        /// <summary>SHCNE_UPDATEDIR: the folder's views list it again and re-ask every badge.</summary>
+        public static void UpdateDir(string path) => Send(0x00001000, path);
+
+        private static void Send(int eventId, string path)
         {
             try
             {
-                SHChangeNotify(0x00002000, 0x0005 | 0x3000, path, IntPtr.Zero);
+                SHChangeNotify(eventId, 0x0005 | 0x3000, path, IntPtr.Zero);
             }
             catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
             {
