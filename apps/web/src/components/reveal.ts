@@ -206,7 +206,7 @@ export function useReveal(ref: RefObject<HTMLElement | null>, path: string) {
 /** The shell's entrance on app load: frame opens downward, then the navbar, then the sidebar items top to bottom. */
 export function useShellIntro(app: RefObject<HTMLElement | null>, topbar: RefObject<HTMLElement | null>, rail: RefObject<HTMLElement | null>) {
   useLayoutEffect(() => {
-    const bar = Array.from(topbar.current?.querySelectorAll('.nav-crumbs, .navbar-right > *') ?? []);
+    const bar = Array.from(topbar.current?.querySelectorAll('.navbar-right > *') ?? []);
     const items = Array.from(rail.current?.querySelectorAll('.sidenav-brand, .sidenav-hr, .nav-item, .nav-section') ?? []);
     if (reduced()) return;
     if (app.current) tween(app.current, { 'clip-path': 'inset(0% 0% 100% 0%)' }, { 'clip-path': 'inset(0% 0% 0% 0%)' }, 0.05, 0.7, EASE_IN_OUT);

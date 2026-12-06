@@ -1,15 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { signOut } from '../lib/auth';
 import { useTheme } from '../lib/theme';
-import { IconChevronDown, IconLogout, IconMoon } from './Icons';
+import { IconChevronDown, IconLogout, IconMoon, IconSun } from './Icons';
 import { PersonArt } from './PersonArt';
 import { Link } from './ui';
 
 /*
- * Navbar tools after the "theme toggle" board: a bell, a pill switch and the profile with its name and a
- * chevron, divided by hairlines. In the dark theme the switch's knob becomes a glowing crescent and a cold
- * beam falls from it down and to the left across the page; the hairlines light up. Pure CSS state (classes
- * and transitions on transform/opacity), no style attributes: CSP style-src 'self'.
+ * Navbar tools: a bell, the theme switch and the profile with its name and a chevron, divided by hairlines.
+ * The switch is a plain pill; its knob slides and shows a sun (light) or a moon (dark). Pure CSS state, no
+ * style attributes: CSP style-src 'self'.
  */
 
 function Bell() {
@@ -26,18 +25,9 @@ function ThemeSwitch() {
   const dark = theme === 'dark';
   return (
     <button type="button" role="switch" aria-checked={dark} aria-label="Dark mode" className={dark ? 'nt-switch on' : 'nt-switch'} onClick={toggle}>
-      <span className="nt-beam" aria-hidden="true" />
-      <span className="nt-moon-off" aria-hidden="true">
-        <IconMoon />
-      </span>
       <span className="nt-knob" aria-hidden="true">
-        <svg className="nt-crescent" viewBox="0 0 32 32" focusable="false">
-          <path d="M22 18.5A9 9 0 0 1 11.5 8a9 9 0 1 0 10.5 10.5z" />
-          <path className="nt-moon-small" d="M25.5 9.2a4.4 4.4 0 1 1-4.4 4.4 3.4 3.4 0 0 0 4.4-4.4z" />
-        </svg>
+        {dark ? <IconMoon /> : <IconSun />}
       </span>
-      <i className="nt-star a" aria-hidden="true" />
-      <i className="nt-star b" aria-hidden="true" />
     </button>
   );
 }
