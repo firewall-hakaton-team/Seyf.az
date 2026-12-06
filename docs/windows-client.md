@@ -285,7 +285,8 @@ can't be read, or its `caFile` can't be loaded, Seyf starts with the defaults (a
 
 On the Windows PC, with Docker Desktop running and Git Bash (comes with Git for Windows):
 
-1. In Git Bash at the repo root: `infra/scripts/up.sh`. On first run it creates `.env` with fresh random secrets
+1. In Git Bash at the repo root: `infra/scripts/up.sh`. If another web server (such as IIS) holds port 80, first run
+   `echo SEYF_HTTP_PORT=8080 >> .env` (port 80 only redirects to HTTPS; 443 is what Seyf uses, and it must be free). On first run it creates `.env` with fresh random secrets
    (`infra/scripts/gen-env.sh`), builds and starts the stack (API, Keycloak, Postgres, storage, Caddy), adds the demo
    users and writes `infra/data/caddy-local-root.crt`. Never copy values out of `.env`.
 2. Windows does not resolve `*.localhost` subdomains for apps other than browsers. In an admin PowerShell:
