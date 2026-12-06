@@ -3343,69 +3343,22 @@ a.appdl-row:hover {
   transform-origin: 50% 0;
   will-change: transform;
 }
-/* a wooden clothespin, side view (Peg in rack.tsx): the rope runs through its notch, its jaws bite the card */
+/* the clothespin: a plain wooden peg on the rope, its lower end over the card */
 .lc-string {
   position: relative;
   z-index: 4;
   display: block;
-  width: 15px;
-  height: 45px;
+  width: 9px;
+  height: 34px;
   margin: 0 auto;
-  background: none;
-  filter: drop-shadow(0 2.5px 2px rgba(0, 0, 0, 0.45));
-}
-.lc-peg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-.peg-wood {
-  fill: #e2cda2;
-  stroke: #a88c5f;
-  stroke-width: 0.5;
-}
-.peg-wood-r {
-  fill: #d4bc8f;
-}
-.peg-gap {
-  fill: #5b4a33;
-}
-.peg-grain {
-  fill: none;
-  stroke: #b99c6c;
-  stroke-width: 0.35;
-  opacity: 0.55;
-}
-.peg-edge {
-  fill: none;
-  stroke: #f6ead0;
-  stroke-width: 0.6;
-  opacity: 0.8;
-}
-.peg-hole {
-  fill: #3d3022;
-  stroke: #8f7650;
-  stroke-width: 0.5;
-}
-.peg-wire {
-  fill: none;
-  stroke: #c7cad3;
-  stroke-width: 1.1;
-  stroke-linecap: round;
-}
-.peg-coil {
-  fill: none;
-  stroke: #d9dce4;
-  stroke-width: 1.3;
-}
-.peg-coil-in {
-  fill: #7d808b;
+  border-radius: 2px;
+  background: linear-gradient(90deg, #c9ad7d, #e4cfa6 45%, #d2b888);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
 }
 .lc-tilt {
   position: relative;
-  /* the jaws overlap the card by 13px */
-  margin-top: -13px;
+  /* the peg overlaps the card by 12px */
+  margin-top: -12px;
   transform: rotate(var(--tilt, 0deg));
   transform-origin: 50% 0;
 }
