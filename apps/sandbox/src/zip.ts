@@ -18,6 +18,12 @@ const LOC = 0x04034b50;
 const MAX_ENTRIES = 10_000;
 /** No single entry is read past this many bytes, whatever the archive claims (zip bombs). */
 export const MAX_ENTRY_BYTES = 16 * 1024 * 1024;
+/**
+ * Bytes inflated for one whole archive. Without it, many entries pointing at the same compressed data
+ * (an overlapping-entry zip bomb) are each re-inflated up to MAX_ENTRY_BYTES, so a small file keeps the
+ * sandbox busy for minutes.
+ */
+export const MAX_ARCHIVE_INFLATE_BYTES = 32 * 1024 * 1024;
 
 export function isZip(b: Uint8Array): boolean {
   return b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 0x03 && b[3] === 0x04;
@@ -56,19 +62,46 @@ export function listEntries(b: Buffer): ZipEntry[] | null {
   return out;
 }
 
-/** The entry's bytes (stored or deflated), at most MAX_ENTRY_BYTES; null when unreadable. */
-export function readEntry(b: Buffer, e: ZipEntry): Buffer | null {
+/** Where the entry's data lies in the archive (from its local header), or null when out of bounds. */
+export function entryRange(b: Buffer, e: ZipEntry): { start: number; end: number } | null {
   const p = e.localOffset;
   if (p + 30 > b.length || b.readUInt32LE(p) !== LOC) return null;
   const start = p + 30 + b.readUInt16LE(p + 26) + b.readUInt16LE(p + 28);
   const end = start + e.compressedSize;
   if (end > b.length || e.compressedSize > b.length) return null;
-  const raw = b.subarray(start, end);
-  if (e.method === 0) return raw.subarray(0, MAX_ENTRY_BYTES);
+  return { start, end };
+}
+
+/** The entry's bytes (stored or deflated), at most `limit` (MAX_ENTRY_BYTES); null when unreadable. */
+export function readEntry(b: Buffer, e: ZipEntry, limit = MAX_ENTRY_BYTES): Buffer | null {
+  const r = entryRange(b, e);
+  if (!r || limit <= 0) return null;
+  const max = Math.min(limit, MAX_ENTRY_BYTES);
+  const raw = b.subarray(r.start, r.end);
+  if (e.method === 0) return raw.subarray(0, max);
   if (e.method !== 8) return null;
   try {
-    return inflateRawSync(raw, { maxOutputLength: MAX_ENTRY_BYTES });
+    return inflateRawSync(raw, { maxOutputLength: max });
   } catch {
     return null;
   }
+}
+
+/**
+ * Reads entries of one archive under a shared budget: at most MAX_ARCHIVE_INFLATE_BYTES in total, and an
+ * entry whose data overlaps one already read is skipped (a normal archive never shares data between entries).
+ */
+export function archiveReader(b: Buffer): (e: ZipEntry) => Buffer | null {
+  let budget = MAX_ARCHIVE_INFLATE_BYTES;
+  const read: { start: number; end: number }[] = [];
+  return (e) => {
+    if (budget <= 0) return null;
+    const r = entryRange(b, e);
+    if (!r || read.some((x) => r.start < x.end && x.start < r.end)) return null;
+    read.push(r);
+    const out = readEntry(b, e, budget);
+    // A refused entry (over the cap, or corrupt) may have been inflated up to the cap first: charge that.
+    budget -= out ? out.length : Math.min(budget, MAX_ENTRY_BYTES);
+    return out;
+  };
 }

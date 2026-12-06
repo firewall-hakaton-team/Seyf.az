@@ -2,7 +2,7 @@
  * Static triage: small, explainable rules over the bytes and the name. No code from the file runs.
  * Findings are fixed codes (safe for the audit log); the verdict follows from them.
  */
-import { isZip, listEntries, readEntry } from './zip.ts';
+import { archiveReader, isZip, listEntries } from './zip.ts';
 
 export const FINDINGS = [
   'EICAR',
@@ -83,15 +83,16 @@ function inspectPdf(b: Buffer, found: Set<Finding>): void {
 function inspectZip(b: Buffer, found: Set<Finding>, depth: number): void {
   const entries = listEntries(b);
   if (!entries) return;
+  const readEntry = archiveReader(b);
   for (const e of entries) {
     const lower = e.name.toLowerCase();
     if (lower.endsWith('vbaproject.bin')) found.add('OOXML_MACROS');
     if (lower.endsWith('.rels')) {
-      const xml = readEntry(b, e)?.toString('utf8') ?? '';
+      const xml = readEntry(e)?.toString('utf8') ?? '';
       if (hasExternalRelationship(xml)) found.add('OOXML_EXTERNAL_RELATIONSHIP');
     } else if (depth === 0 && e.size > 0 && e.size <= 16 * 1024 * 1024 && !lower.endsWith('/')) {
       // One level into an archive: an executable or the test string inside a zip counts too.
-      const inner = readEntry(b, e);
+      const inner = readEntry(e);
       if (inner) {
         if (inner.includes(EICAR)) found.add('EICAR');
         const exe = executableKind(inner);
