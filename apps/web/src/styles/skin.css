@@ -3343,47 +3343,69 @@ a.appdl-row:hover {
   transform-origin: 50% 0;
   will-change: transform;
 }
-/* a wooden clothespin. Layers: the body (two halves with a dark seam, rounded heads, tapered jaws, faint grain),
-   a steel spring coil across it, and one drop shadow for the whole pin. The rope runs through its upper part and
-   the jaws bite the top edge of the card. */
+/* a wooden clothespin, side view (Peg in rack.tsx): the rope runs through its notch, its jaws bite the card */
 .lc-string {
   position: relative;
   z-index: 4;
   display: block;
-  width: 14px;
-  height: 38px;
+  width: 15px;
+  height: 45px;
   margin: 0 auto;
   background: none;
-  filter: drop-shadow(0 2.5px 2px rgba(0, 0, 0, 0.5));
+  filter: drop-shadow(0 2.5px 2px rgba(0, 0, 0, 0.45));
 }
-.lc-string::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: 5px 5px 2px 2px;
-  clip-path: polygon(0 0, 100% 0, 100% 64%, 86% 100%, 14% 100%, 0 64%);
-  background:
-    repeating-linear-gradient(176deg, rgba(110, 80, 40, 0) 0 4px, rgba(110, 80, 40, 0.13) 4px 5px),
-    linear-gradient(90deg, #b39264 0%, #ead8b3 16%, #d7bf93 38%, #6f5839 46% 54%, #d7bf93 62%, #ead8b3 84%, #a98a5c 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+.lc-peg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
-.lc-string::after {
-  content: '';
-  position: absolute;
-  left: -2px;
-  right: -2px;
-  top: 14px;
-  height: 7px;
-  border-radius: 3.5px;
-  background:
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0) 0 2px, rgba(255, 255, 255, 0.4) 2px 3px),
-    linear-gradient(180deg, #e4e4ea 0%, #a2a2ad 45%, #5c5c66 100%);
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.35);
+.peg-wood {
+  fill: #e2cda2;
+  stroke: #a88c5f;
+  stroke-width: 0.5;
+}
+.peg-wood-r {
+  fill: #d4bc8f;
+}
+.peg-gap {
+  fill: #5b4a33;
+}
+.peg-grain {
+  fill: none;
+  stroke: #b99c6c;
+  stroke-width: 0.35;
+  opacity: 0.55;
+}
+.peg-edge {
+  fill: none;
+  stroke: #f6ead0;
+  stroke-width: 0.6;
+  opacity: 0.8;
+}
+.peg-hole {
+  fill: #3d3022;
+  stroke: #8f7650;
+  stroke-width: 0.5;
+}
+.peg-wire {
+  fill: none;
+  stroke: #c7cad3;
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+.peg-coil {
+  fill: none;
+  stroke: #d9dce4;
+  stroke-width: 1.3;
+}
+.peg-coil-in {
+  fill: #7d808b;
 }
 .lc-tilt {
   position: relative;
-  /* the jaws overlap the card by 14px */
-  margin-top: -14px;
+  /* the jaws overlap the card by 13px */
+  margin-top: -13px;
   transform: rotate(var(--tilt, 0deg));
   transform-origin: 50% 0;
 }

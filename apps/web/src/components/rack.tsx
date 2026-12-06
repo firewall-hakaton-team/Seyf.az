@@ -278,7 +278,9 @@ function Card({ item, n, now, stateOf }: { item: InboxItem; n: number; now: numb
       >
         <div className="lc-hang" ref={sw.hang}>
           <i className="lc-pin2" aria-hidden="true" />
-          <span className="lc-string" aria-hidden="true" />
+          <span className="lc-string" aria-hidden="true">
+            <Peg />
+          </span>
           <div className="lc-tilt">
             <span className="lc-clip" aria-hidden="true" />
             <div className="lc-flip">
@@ -367,6 +369,31 @@ function Card({ item, n, now, stateOf }: { item: InboxItem; n: number; now: numb
         </div>
       </div>
     </li>
+  );
+}
+
+/** A wooden clothespin seen from the side: two prongs, the round notch the rope runs through, a steel spring coil with
+ *  its wire arms along the wood, and angled jaws that hold the card. Static SVG; ids are not needed (no gradients). */
+function Peg() {
+  return (
+    <svg className="lc-peg" viewBox="0 0 16 48" focusable="false">
+      {/* the gap between the prongs */}
+      <path className="peg-gap" d="M7 1h2v44H7z" />
+      {/* left and right prong: flat heads, angled jaw tips that meet at the bottom */}
+      <path className="peg-wood" d="M1.2 1.5Q1.2 .6 2.1 .6H7.3V45.6L5.4 47.4 2.4 40.5 1.2 31Z" />
+      <path className="peg-wood peg-wood-r" d="M14.8 1.5Q14.8 .6 13.9 .6H8.7V45.6L10.6 47.4 13.6 40.5 14.8 31Z" />
+      {/* grain and the lit edge */}
+      <path className="peg-grain" d="M3.2 3v26M5.3 2.5v20M10.6 5v24M12.8 3v22" />
+      <path className="peg-edge" d="M1.7 2v28.5M14.3 2v28.5" />
+      {/* the round notch the rope runs through */}
+      <circle className="peg-hole" cx="8" cy="8.6" r="2.6" />
+      {/* the jaw groove */}
+      <path className="peg-gap" d="M7.2 38.5h1.6l-.8 3z" />
+      {/* the spring: a coil on the side and its two wire arms */}
+      <path className="peg-wire" d="M8 21.2 3.6 14.6M8 25.6l4.6 6.2" />
+      <circle className="peg-coil" cx="8" cy="23.4" r="2.3" />
+      <circle className="peg-coil-in" cx="8" cy="23.4" r="0.9" />
+    </svg>
   );
 }
 
