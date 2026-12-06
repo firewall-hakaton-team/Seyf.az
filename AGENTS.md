@@ -12,6 +12,7 @@ Seyf is an on-prem file exchange where files are encrypted in a trusted client (
 | `apps/web` | React 19 + Vite 8 static SPA, served by Caddy at `https://seyf.localhost` | UI |
 | `apps/windows` | Windows client: C# .NET 8 + WinFsp, mounts My files as drive `S:` (`docs/windows-client.md`) | Desktop |
 | `apps/viewer` | Sandboxed viewer and policy-check frame at `https://view.seyf.localhost` | UI |
+| `apps/mobile` | Mobile app design: static, no-build prototype of the website at phone width, Inbox split in two (`apps/mobile/README.md`). Not a workspace | UI |
 | `infra/` | Compose, Caddy, Keycloak realm, Postgres init, scripts | C — platform |
 | `tools/` | Blindness test, security check, end-to-end and attack scripts | C — platform |
 
