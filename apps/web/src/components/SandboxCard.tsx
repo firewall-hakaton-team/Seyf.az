@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { SANDBOX_MAX_BYTES, type SandboxResultResponse } from '@seyf/contracts';
-import { IconAlert, IconCheck, IconScan } from './Icons';
+import { IconAlert } from './Icons';
 import { SandboxReport } from './SandboxReport';
 import { Banner, Button, Dialog } from './ui';
 import { api, ApiError } from '../lib/api';
@@ -67,15 +67,7 @@ export function SandboxCard({ transferId, name, getBytes }: { transferId: string
 
   return (
     <section className="card card-pad stack sbx" aria-label="Sandbox detonation">
-      <div className="sbx-head">
-        <span className="sbx-head-icon" aria-hidden="true">
-          <IconScan />
-        </span>
-        <div>
-          <div className="sbx-head-title">Sandbox analysis</div>
-          <div className="sbx-head-sub">Optional · Windows Sandbox, no network · deleted after the run</div>
-        </div>
-      </div>
+      <h3 className="sbx-title">Sandbox analysis</h3>
       {st.s === 'idle' ? (
         <div className="sbx-idle">
           <p className="small muted">
@@ -126,7 +118,7 @@ export function SandboxCard({ transferId, name, getBytes }: { transferId: string
   );
 }
 
-/** Where the check is: the steps tick off as the run goes; the sandbox step shows the time so far. */
+/** One status line while the check runs, with the time so far. */
 function Progress({ sent, since }: { sent: boolean; since: number | null }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -134,23 +126,11 @@ function Progress({ sent, since }: { sent: boolean; since: number | null }) {
     return () => window.clearInterval(t);
   }, []);
   const secs = since ? Math.max(0, Math.round((now - since) / 1000)) : 0;
-  const steps: { label: string; state: 'done' | 'active' | 'todo' }[] = [
-    { label: 'Sent to the analysis host', state: sent ? 'done' : 'active' },
-    { label: 'File checks and reputation lookup', state: sent ? (secs > 3 ? 'done' : 'active') : 'todo' },
-    { label: sent && secs > 3 ? `Running in Windows Sandbox · ${secs} s` : 'Running in Windows Sandbox', state: sent && secs > 3 ? 'active' : 'todo' },
-    { label: 'Report', state: 'todo' },
-  ];
   return (
-    <ol className="sbx-steps" role="status" aria-live="polite">
-      {steps.map((x) => (
-        <li key={x.label.split(' ·')[0]} className={`sbx-step ${x.state}`}>
-          <span className="sbx-step-dot" aria-hidden="true">
-            {x.state === 'done' ? <IconCheck /> : x.state === 'active' ? <span className="spinner" /> : null}
-          </span>
-          {x.label}
-        </li>
-      ))}
-      <li className="sbx-step-note">Programs and scripts take about a minute; documents only a few seconds.</li>
-    </ol>
+    <div className="row small" role="status">
+      <span className="spinner" aria-hidden="true" />
+      <span>{sent ? 'Analysing in Windows Sandbox' : 'Sending to the sandbox'}</span>
+      {sent ? <span className="muted">{secs} s · programs take about a minute</span> : null}
+    </div>
   );
 }
