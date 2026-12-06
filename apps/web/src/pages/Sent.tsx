@@ -183,6 +183,15 @@ export function SentPage() {
                       <Badge tone="ok">Approved</Badge>
                     ) : null}
                     <Badge tone={v.tone === 'ok' ? 'ok' : v.tone === 'warn' ? 'warn' : 'neutral'}>{v.title}</Badge>
+                    {t.canary ? (
+                      t.canary.triggers > 0 ? (
+                        <span title={t.canary.lastTriggerAt ? `Last: ${formatDateTime(t.canary.lastTriggerAt)}` : undefined}>
+                          <Badge tone="danger">Opened outside Seyf{t.canary.lastTriggerAt ? ` · ${formatDateTime(t.canary.lastTriggerAt)}` : ''}</Badge>
+                        </span>
+                      ) : (
+                        <Badge tone="neutral">Leak canary armed</Badge>
+                      )
+                    ) : null}
                     {t.deleted ? null : (
                       <>
                         {t.recipients.some((r) => r.userId !== me.userId) ? <CopyButton text={`${ENV.APP_ORIGIN}/t/${t.transferId}`} label="Copy link" /> : null}

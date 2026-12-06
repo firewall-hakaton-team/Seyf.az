@@ -806,6 +806,15 @@ export class TransfersService {
       list.push(g);
       guestsBy.set(g.transfer_id, list);
     }
+    // Leak canary (#68): armed transfers, and how often a copy was opened outside Seyf.
+    const cs = await this.db.query<{ transfer_id: string; triggers: number; last_at: Date | null }>(
+      `SELECT k.transfer_id,
+              (SELECT count(*)::int FROM audit_event e WHERE e.action = 'CANARY_TRIGGERED' AND e.detail->>'transferId' = k.transfer_id::text) AS triggers,
+              (SELECT max(e.ts) FROM audit_event e WHERE e.action = 'CANARY_TRIGGERED' AND e.detail->>'transferId' = k.transfer_id::text) AS last_at
+         FROM transfer_canary k WHERE k.transfer_id = ANY($1::uuid[])`,
+      [ids],
+    );
+    const canaryBy = new Map(cs.rows.map((c) => [c.transfer_id, { triggers: c.triggers, lastTriggerAt: iso(c.last_at) }]));
     return ts.rows
       .filter((t) => isOwner(p, t))
       .map((t) => ({
@@ -820,6 +829,7 @@ export class TransfersService {
         approval: t.approval_state ? { state: t.approval_state, decidedAt: iso(t.decided_at), reason: t.reject_reason } : null,
         recipients: (byTransfer.get(t.id) ?? []).map(sentRecipient),
         guests: (guestsBy.get(t.id) ?? []).map(sentGuest),
+        canary: canaryBy.get(t.id) ?? null,
       }));
   }
 
