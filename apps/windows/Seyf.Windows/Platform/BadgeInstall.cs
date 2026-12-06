@@ -47,54 +47,104 @@ internal static class BadgeInstall
         return k?.GetValue("") is string dll && File.Exists(dll);
     }
 
-    /// <summary>"--install-badges" / "--uninstall-badges": elevates itself if needed. Returns the process exit code.</summary>
-    public static int Run(bool install)
+    /// <summary>
+    /// "--install-badges" / "--uninstall-badges" [--result=file]: elevates itself if needed and prints the outcome. Returns
+    /// the process exit code: 0 done, 1223 no admin permission, 3 failed.
+    /// </summary>
+    /// <remarks>
+    /// The elevated copy has no console to print to (Seyf.exe is a GUI app and UAC starts it on its own), so it writes its
+    /// one-line outcome to the file named by --result, which the starting process reads, prints and deletes. The line holds
+    /// no file names or secrets, only what was done or the error.
+    /// </remarks>
+    public static int Run(bool install, string? resultFile)
     {
         AttachConsole(-1); // print into the terminal that started us, if any
-        if (!IsAdmin()) return Elevate(install ? "--install-badges" : "--uninstall-badges");
+        if (!IsAdmin())
+        {
+            var (code, message) = Elevate(install);
+            Say(message, code != 0);
+            return code;
+        }
+        int result;
+        string text;
         try
         {
-            if (install) Install();
-            else Uninstall();
-            return 0;
+            text = install ? Install() : Uninstall();
+            result = 0;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException)
         {
-            Console.Error.WriteLine("Seyf badges: " + e.Message);
-            return 3;
+            text = "Seyf badges: failed. " + e.Message;
+            result = 3;
         }
+        if (resultFile is not null)
+        {
+            try { File.WriteAllText(resultFile, text); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        Say(text, result != 0);
+        return result;
     }
 
-    private static int Elevate(string arg)
+    private static void Say(string text, bool error)
     {
         try
         {
-            using var p = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, arg) { UseShellExecute = true, Verb = "runas" })!;
-            p.WaitForExit();
-            Console.WriteLine(p.ExitCode == 0
-                ? arg == "--install-badges"
-                    ? "Seyf badges installed. Restart Explorer (or sign out and in) to see them on the Seyf drive."
-                    : "Seyf badges removed. Restart Explorer (or sign out and in) to unload them."
-                : $"Seyf badges: failed (exit code {p.ExitCode}).");
-            return p.ExitCode;
+            var w = error ? Console.Error : Console.Out;
+            w.WriteLine(text);
+            w.Flush();
         }
-        catch (System.ComponentModel.Win32Exception)
+        catch (IOException)
         {
-            Console.Error.WriteLine("Seyf badges: administrator permission was not given.");
-            return 1223; // ERROR_CANCELLED
         }
     }
 
-    private static void Install()
+    /// <summary>Runs "Seyf.exe --(un)install-badges" as administrator (UAC) and waits. Also used by Settings.</summary>
+    public static (int Code, string Message) Elevate(bool install)
+    {
+        var result = Path.Combine(Path.GetTempPath(), $"seyf-badges-{Guid.NewGuid():N}.txt");
+        try
+        {
+            var arg = (install ? "--install-badges" : "--uninstall-badges") + $" \"--result={result}\"";
+            using var p = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, arg) { UseShellExecute = true, Verb = "runas" })!;
+            p.WaitForExit();
+            string? text = null;
+            try { text = File.Exists(result) ? File.ReadAllText(result).Trim() : null; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            return (p.ExitCode, string.IsNullOrEmpty(text) ? $"Seyf badges: failed (exit code {p.ExitCode})." : text);
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return (1223, "Seyf badges: administrator permission was not given, so nothing changed."); // ERROR_CANCELLED
+        }
+        finally
+        {
+            try { File.Delete(result); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+    }
+
+    private static string Install()
     {
         var source = Path.Combine(AppContext.BaseDirectory, "Badges");
         foreach (var f in Files)
-            if (!File.Exists(Path.Combine(source, f))) throw new InvalidOperationException($"{f} is missing next to Seyf.exe.");
+            if (!File.Exists(Path.Combine(source, f))) throw new InvalidOperationException($"Badges\\{f} is missing next to Seyf.exe.");
 
-        var version = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(Path.Combine(source, Files[0]))))[..12];
+        var version = Version(source);
         var target = Path.Combine(Root, version);
         Directory.CreateDirectory(target);
-        foreach (var f in Files) File.Copy(Path.Combine(source, f), Path.Combine(target, f), overwrite: true);
+        foreach (var f in Files)
+        {
+            // The folder is named after the content, so a file already there is this version's: Explorer (or any app
+            // with a file dialog) may have it loaded, and overwriting it would fail for nothing.
+            var to = Path.Combine(target, f);
+            if (File.Exists(to) && SameBytes(Path.Combine(source, f), to)) continue;
+            try { File.Copy(Path.Combine(source, f), to, overwrite: true); }
+            catch (IOException e)
+            {
+                throw new IOException($"{f} in {target} is in use and differs from this build. Restart Explorer (or Windows) and try again.", e);
+            }
+        }
         var dll = Path.Combine(target, Files[0]);
 
         var spaces = new string(' ', FirstSpaces());
@@ -115,9 +165,21 @@ internal static class BadgeInstall
             approved.SetValue(Clsids[i], "Seyf status badge");
         }
         DeleteOldVersions(keep: target);
+        return $"Seyf badges installed (version {version}, first in the overlay list). Restart Explorer (or sign out and in) to see them.";
     }
 
-    private static void Uninstall()
+    /// <summary>12 hex digits of SHA-256 over all badge files, so new icons get a new folder too.</summary>
+    internal static string Version(string dir)
+    {
+        using var h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var f in Files) h.AppendData(SHA256.HashData(File.ReadAllBytes(Path.Combine(dir, f))));
+        return Convert.ToHexString(h.GetHashAndReset())[..12];
+    }
+
+    private static bool SameBytes(string a, string b) =>
+        SHA256.HashData(File.ReadAllBytes(a)).AsSpan().SequenceEqual(SHA256.HashData(File.ReadAllBytes(b)));
+
+    private static string Uninstall()
     {
         using (var overlays = Registry.LocalMachine.OpenSubKey(Overlays, writable: true))
             if (overlays is not null)
@@ -140,7 +202,9 @@ internal static class BadgeInstall
                 MoveFileEx(dir, null, 4);
             }
         }
-        Console.WriteLine(IsInstalled() ? "Seyf badges: some entries are still registered." : "Seyf badges: registration removed.");
+        return IsInstalled()
+            ? "Seyf badges: some entries are still registered."
+            : "Seyf badges removed. Restart Explorer (or sign out and in) to unload them; leftover files go at the next restart.";
     }
 
     /// <summary>

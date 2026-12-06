@@ -18,7 +18,8 @@ internal static class Program
     private static int Main(string[] args)
     {
         if (OperatingSystem.IsWindows() && (args.Contains("--install-badges") || args.Contains("--uninstall-badges")))
-            return BadgeInstall.Run(install: args.Contains("--install-badges"));
+            return BadgeInstall.Run(install: args.Contains("--install-badges"),
+                args.FirstOrDefault(a => a.StartsWith("--result=", StringComparison.Ordinal))?["--result=".Length..]);
         var demo = args.Contains("--demo") || !OperatingSystem.IsWindows();
         if (OperatingSystem.IsWindows() && !demo) return RunWindows(args);
         if (OperatingSystem.IsWindows())
