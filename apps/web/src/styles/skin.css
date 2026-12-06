@@ -3375,17 +3375,6 @@ a.appdl-row:hover {
   margin-top: 6px;
   align-self: flex-start;
 }
-.ly-foot {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-  font-size: 10.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #8a8a93;
-}
 .lanyard .empty,
 .lanyard .skeleton {
   color: #16161a;
@@ -3456,35 +3445,22 @@ a.appdl-row:hover {
   transform-origin: 50% 0;
   will-change: transform;
 }
-/* a wooden clothespin: two halves with a seam, a metal spring band; the rope runs through its upper part
-   and its jaws bite the top edge of the card */
+/* the clothespin: a plain wooden peg on the rope, its lower end over the card */
 .lc-string {
   position: relative;
   z-index: 4;
   display: block;
-  width: 12px;
-  height: 36px;
+  width: 9px;
+  height: 34px;
   margin: 0 auto;
-  border-radius: 3px 3px 4px 4px;
-  background: linear-gradient(90deg, #d8c29c 0 44%, #9c8460 44% 56%, #d8c29c 56% 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 2px 4px rgba(0, 0, 0, 0.35);
-}
-.lc-string::after {
-  content: '';
-  position: absolute;
-  left: -2px;
-  right: -2px;
-  top: 15px;
-  height: 5px;
   border-radius: 2px;
-  background: linear-gradient(180deg, #b9b9c2, #6e6e78);
+  background: linear-gradient(90deg, #c9ad7d, #e4cfa6 45%, #d2b888);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.4);
 }
 .lc-tilt {
   position: relative;
-  /* the jaws overlap the card by 14px */
-  margin-top: -14px;
+  /* the peg overlaps the card by 12px */
+  margin-top: -12px;
   transform: rotate(var(--tilt, 0deg));
   transform-origin: 50% 0;
 }
@@ -3735,13 +3711,38 @@ a.appdl-row:hover {
 .ly-title span { color: #9d99d0; }
 .ly-side { color: #9a9aa3; }
 .ly-count { color: #f2f2f5; }
-.ly-foot { color: #6b6b75; }
 .lanyard .tabs button { color: #a8a8b2; }
 .lanyard .tabs button[aria-selected='true'] { color: var(--accent-ink); }
 .lanyard .empty,
 .lanyard .skeleton { color: #f2f2f5; }
 .lc-wire svg { stroke: #5d5d68; }
 .lc-face { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 18px 34px -14px rgba(0, 0, 0, 0.8); }
+
+/* ---- light stage: a white panel like the other cards; the cards and clothespins stay as they are ---- */
+[data-theme='light'] .lanyard {
+  background: #fff;
+  color: var(--text);
+  box-shadow:
+    0 0 0 1px rgba(22, 24, 48, 0.07),
+    0 12px 32px -20px rgba(40, 44, 90, 0.28);
+}
+[data-theme='light'] .ly-eyebrow { color: var(--v-gray); }
+[data-theme='light'] .ly-eyebrow i { background: var(--text); }
+[data-theme='light'] .ly-title span { color: #6c66b5; }
+[data-theme='light'] .ly-side { color: var(--v-gray); }
+[data-theme='light'] .ly-count { color: var(--text); }
+[data-theme='light'] .lanyard .tabs button { color: var(--v-gray); }
+[data-theme='light'] .lanyard .tabs button[aria-selected='true'] { color: var(--accent-ink); }
+[data-theme='light'] .lanyard .empty,
+[data-theme='light'] .lanyard .skeleton,
+[data-theme='light'] .lanyard .empty h3 { color: var(--text); }
+[data-theme='light'] .lc-wire svg { stroke: #a4a7ba; }
+[data-theme='light'] .lc-face {
+  background-color: #f6f6f9;
+  box-shadow:
+    0 0 0 1px rgba(22, 24, 48, 0.06),
+    0 18px 30px -16px rgba(40, 44, 90, 0.4);
+}
 
 /* ---- a card pulled off its pin ---- */
 .lc.free {
