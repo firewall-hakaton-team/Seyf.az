@@ -28,7 +28,7 @@ cat <<MSG
 
 Seyf is up.
   App      https://seyf.localhost
-  Auth     https://auth.seyf.localhost/realms/seyf/account
+  Auth     https://seyf.localhost/auth/realms/seyf/account
   Store    https://s3.seyf.localhost   (presigned URLs only)
   Viewer   https://view.seyf.localhost (framed by the app only)
   Mail     https://mail.seyf.localhost (demo mail catcher; user demo, password MAIL_UI_PASSWORD in .env)

@@ -26,7 +26,7 @@ ARG SEYF_DOMAIN=seyf.localhost
 # The app's own host; empty means the domain itself.
 ARG SEYF_APP_HOST=
 ENV NODE_ENV=production \
-    VITE_OIDC_AUTHORITY=https://auth.${SEYF_DOMAIN}/realms/seyf \
+    VITE_OIDC_AUTHORITY="https://${SEYF_APP_HOST:-$SEYF_DOMAIN}/auth/realms/seyf" \
     VITE_OIDC_CLIENT_ID=seyf-web \
     VITE_VIEWER_ORIGIN=https://view.${SEYF_DOMAIN}
 RUN export VITE_APP_ORIGIN="https://${SEYF_APP_HOST:-$SEYF_DOMAIN}" \

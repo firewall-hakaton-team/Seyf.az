@@ -65,7 +65,7 @@ On Windows, run the scripts from Git Bash. If you cloned before `.gitattributes`
 | Origin | What |
 |---|---|
 | https://seyf.localhost | the app; `/api/*` goes to the API |
-| https://auth.seyf.localhost | Keycloak, realm `seyf` only (`/admin` and `/realms/master` are 404) |
+| https://seyf.localhost/auth | Keycloak, realm `seyf` only (`/auth/admin` and `/auth/realms/master` are 404). Same origin as the app, so an installed app (iOS home screen) keeps sign-in inside itself. `auth.seyf.localhost` redirects here. |
 | https://s3.seyf.localhost | object store, presigned URLs only; every response is forced to `octet-stream`, `attachment`, `nosniff`, `CSP: sandbox` |
 | https://view.seyf.localhost | sandboxed document viewer, framed by the app only |
 | https://mail.seyf.localhost | demo mail catcher: the content-free "new file" mail lands here (user `demo`, password `MAIL_UI_PASSWORD` in `.env`) |

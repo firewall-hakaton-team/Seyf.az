@@ -82,7 +82,7 @@ try {
   console.log(`  searched ${objects} objects in ${buckets.length} buckets through the S3 API`);
 
   // 2. Raw store volume, mounted read-only into a throw-away container with no network
-  const vol = 'seyf_store-data';
+  const vol = `${process.env.COMPOSE_PROJECT_NAME || 'seyf'}_store-data`; // the stack under test, not always the default project
   // Reuses the pinned Postgres image (already present) for its grep; no extra pull.
   const pgImage = 'postgres:18.7-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71';
   const grepArgs = ['run', '--rm', '--network', 'none', '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true',

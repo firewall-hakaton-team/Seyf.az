@@ -21,7 +21,9 @@ x-api-env: &api-env
   NODE_ENV: production
   PORT: "3000"
   DATABASE_URL: postgres://seyf_api:${SEYF_DB_API_PASSWORD:?run infra/scripts/gen-env.sh}@postgres:5432/seyf
-  OIDC_ISSUER: https://auth.${SEYF_DOMAIN:-seyf.localhost}/realms/seyf
+  # Keycloak is served under the app origin at /auth, so sign-in never leaves the app (an installed iOS app
+  # opens other origins in a separate browser sheet that cannot see the app's sign-in state).
+  OIDC_ISSUER: https://${SEYF_APP_HOST:-${SEYF_DOMAIN:-seyf.localhost}}/auth/realms/seyf
   OIDC_JWKS_URL: http://keycloak:8080/realms/seyf/protocol/openid-connect/certs
   OIDC_AUDIENCE: seyf-api
   OIDC_AZP: seyf-web,seyf-windows # web app and Windows client (docs/windows-client.md)
@@ -87,7 +89,8 @@ services:
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: keycloak
       KC_DB_PASSWORD: ${KC_DB_PASSWORD:?run infra/scripts/gen-env.sh}
-      KC_HOSTNAME: https://auth.${SEYF_DOMAIN:-seyf.localhost}
+      # Public URL only: Caddy strips /auth, so Keycloak itself (health, kcadm, JWKS) still serves at the root.
+      KC_HOSTNAME: https://${SEYF_APP_HOST:-${SEYF_DOMAIN:-seyf.localhost}}/auth
       KC_HTTP_ENABLED: "true"
       KC_HTTP_PORT: "8080"
       KC_PROXY_HEADERS: xforwarded
