@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { SANDBOX_MAX_BYTES, type SandboxResultResponse } from '@seyf/contracts';
+import { SANDBOX_MAX_BYTES, type SandboxResultResponse, type SandboxVerdict } from '@seyf/contracts';
 import { IconAlert } from './Icons';
 import { SandboxReport } from './SandboxReport';
-import { Banner, Button, Dialog } from './ui';
+import { Badge, Banner, Button, Dialog } from './ui';
 import { api, ApiError } from '../lib/api';
 import { formatBytes } from '../lib/format';
 
@@ -23,7 +23,20 @@ type State =
   | { s: 'done'; r: SandboxResultResponse }
   | { s: 'error'; msg: string };
 
-export function SandboxCard({ transferId, name, getBytes }: { transferId: string; name: string; getBytes: () => Uint8Array | undefined }) {
+export function SandboxCard({
+  transferId,
+  name,
+  getBytes,
+  required = false,
+  onVerdict,
+}: {
+  transferId: string;
+  name: string;
+  getBytes: () => Uint8Array | undefined;
+  /** this file cannot be downloaded until it has been checked (programs, unpreviewed files) */
+  required?: boolean;
+  onVerdict?: (v: SandboxVerdict) => void;
+}) {
   const [asking, setAsking] = useState(false);
   const [agreed, setAgreed] = useState(false);
   const [st, setSt] = useState<State>({ s: 'idle' });
@@ -41,7 +54,10 @@ export function SandboxCard({ transferId, name, getBytes }: { transferId: string
       await new Promise((r) => setTimeout(r, POLL_MS));
       try {
         const r = await api.sandboxResult(transferId, submissionId);
-        if (r.status === 'done') return setSt({ s: 'done', r });
+        if (r.status === 'done') {
+          if (r.verdict) onVerdict?.(r.verdict);
+          return setSt({ s: 'done', r });
+        }
       } catch (e) {
         return setSt({ s: 'error', msg: e instanceof ApiError ? `${e.code}${e.message ? `: ${e.message}` : ''}` : 'The sandbox could not be reached.' });
       }
@@ -67,7 +83,10 @@ export function SandboxCard({ transferId, name, getBytes }: { transferId: string
 
   return (
     <section className="card card-pad stack sbx" aria-label="Sandbox detonation">
-      <h3 className="sbx-title">Sandbox analysis</h3>
+      <div className="row wrap">
+        <h3 className="sbx-title">{required ? 'Check this file before downloading' : 'Sandbox analysis'}</h3>
+        {required ? <Badge tone="warn">Needed to download</Badge> : null}
+      </div>
       {st.s === 'idle' ? (
         <div className="sbx-idle">
           <p className="small muted">
