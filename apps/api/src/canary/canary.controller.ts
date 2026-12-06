@@ -25,7 +25,7 @@ export class CanaryArmController {
 }
 
 /**
- * GET/HEAD/OPTIONS/PROPFIND /api/canary/:token — what Word (and WebDAV probing before it) fetches.
+ * GET/HEAD/OPTIONS/PROPFIND /api/canary/:token (and /api/canary itself) — what Word, and its WebDAV probing, fetches.
  * Always 200 with an empty body and no-store, whatever the token: no oracle.
  */
 @Controller('canary')
@@ -36,6 +36,31 @@ export class CanaryPublicController {
   private async answer(token: string, req: HttpRequest): Promise<void> {
     await this.canary.hit(token, { ip: req.ip ? req.ip.slice(0, 64) : null, userAgent: safeUserAgent(req.headers['user-agent']) });
   }
+
+  /**
+   * Word probes the parent folder with WebDAV (OPTIONS, PROPFIND) before it fetches the template.
+   * A 401 there makes Windows ask for credentials, which would tell the leaker the file is watched,
+   * so the folder answers like a token does: 200, empty, nothing recorded.
+   */
+  @Get()
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  folderGet(): void {}
+
+  @Head()
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  folderHead(): void {}
+
+  @Options()
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  folderOptions(): void {}
+
+  @Propfind()
+  @HttpCode(200)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  folderPropfind(): void {}
 
   @Get(':token')
   @HttpCode(200)

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { IconUsers } from '../components/Icons';
 import { Badge, Button, Empty, Fingerprint, Loading, PageHead } from '../components/ui';
-import { KeyExportCard } from '../components/KeyExportCard';
 import { GuardianSetupCard } from '../components/GuardianSetup';
+import { KeyExportCard } from '../components/KeyExportCard';
 import { VerifyDialog } from '../components/VerifyDialog';
 import { useApp } from '../lib/context';
 import type { ContactPin, KeyLogEntry } from '../lib/db';
@@ -66,6 +66,7 @@ export function ContactsPage() {
         </section>
 
         <KeyExportCard />
+
         <GuardianSetupCard contacts={contacts} />
 
         <section className="card">
