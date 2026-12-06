@@ -8,10 +8,10 @@ import { signIn } from '../lib/auth';
  * (Keycloak) asks for it on its own page. The email only becomes a `login_hint` that pre-fills that page.
  * Classes only (no style attributes: CSP style-src 'self').
  */
-const SQUARES = Array.from({ length: 9 }, (_, i) => i);
+const SQUARES = Array.from({ length: 12 }, (_, i) => i);
 
-/** Hovering the art makes the squares spin and pulse much faster, eased in and out (WAAPI playbackRate, no styles). */
-const FAST = 7;
+/** Hovering the art speeds the tunnel up, eased in and out (WAAPI playbackRate, no styles). */
+const FAST = 8;
 const RAMP_MS = 700;
 function useSpeedUpOnHover(ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
@@ -48,8 +48,8 @@ function Art() {
     <svg className="si-squares" viewBox="0 0 600 600" aria-hidden="true" focusable="false">
       <g transform="rotate(45 300 300)">
         {SQUARES.map((i) => {
-          const size = 400 - i * 40;
-          return <rect key={i} className="si-sq" x={300 - size / 2} y={300 - size / 2} width={size} height={size} rx={36 - i * 3} />;
+          // one size for all; the tunnel animation scales each from the centre outwards
+          return <rect key={i} className="si-sq" x={100} y={100} width={400} height={400} rx={36} vectorEffect="non-scaling-stroke" />;
         })}
       </g>
     </svg>

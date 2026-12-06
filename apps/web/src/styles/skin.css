@@ -3075,19 +3075,28 @@ a.appdl-row:hover {
     inset: 0;
     width: 100%;
     height: 100%;
-    transform-origin: 50% 50%;
-    animation: si-spin 120s linear infinite;
     overflow: visible;
   }
+  /* a tunnel: each diamond is born at the centre, grows past the edges and fades; twelve, evenly spaced */
   .si-sq {
     fill: none;
     stroke: var(--accent);
     stroke-width: 1.2;
-    stroke-opacity: 0.38;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: si-tunnel 12s cubic-bezier(0.55, 0, 0.9, 0.6) infinite;
   }
-  .si-sq:nth-child(2n) {
-    stroke-opacity: 0.22;
-  }
+  .si-sq:nth-child(2) { animation-delay: -1s; }
+  .si-sq:nth-child(3) { animation-delay: -2s; }
+  .si-sq:nth-child(4) { animation-delay: -3s; }
+  .si-sq:nth-child(5) { animation-delay: -4s; }
+  .si-sq:nth-child(6) { animation-delay: -5s; }
+  .si-sq:nth-child(7) { animation-delay: -6s; }
+  .si-sq:nth-child(8) { animation-delay: -7s; }
+  .si-sq:nth-child(9) { animation-delay: -8s; }
+  .si-sq:nth-child(10) { animation-delay: -9s; }
+  .si-sq:nth-child(11) { animation-delay: -10s; }
+  .si-sq:nth-child(12) { animation-delay: -11s; }
   .si-art-kicker,
   .si-art-title {
     position: relative;
@@ -3117,14 +3126,38 @@ a.appdl-row:hover {
     text-align: center;
   }
 }
-@keyframes si-spin {
-  to {
-    transform: rotate(360deg);
+@keyframes si-tunnel {
+  0% {
+    transform: scale(0.02);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.7;
+  }
+  70% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: scale(2.4);
+    opacity: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .si-card,
-  .si-squares {
+  .si-sq {
     animation: none;
   }
+  /* still: nested diamonds instead of the tunnel */
+    .si-sq:nth-child(1) { transform: scale(0.083); opacity: 0.6; }
+    .si-sq:nth-child(2) { transform: scale(0.167); opacity: 0.6; }
+    .si-sq:nth-child(3) { transform: scale(0.250); opacity: 0.6; }
+    .si-sq:nth-child(4) { transform: scale(0.333); opacity: 0.6; }
+    .si-sq:nth-child(5) { transform: scale(0.417); opacity: 0.6; }
+    .si-sq:nth-child(6) { transform: scale(0.500); opacity: 0.6; }
+    .si-sq:nth-child(7) { transform: scale(0.583); opacity: 0.6; }
+    .si-sq:nth-child(8) { transform: scale(0.667); opacity: 0.6; }
+    .si-sq:nth-child(9) { transform: scale(0.750); opacity: 0.6; }
+    .si-sq:nth-child(10) { transform: scale(0.833); opacity: 0.6; }
+    .si-sq:nth-child(11) { transform: scale(0.917); opacity: 0.6; }
+    .si-sq:nth-child(12) { transform: scale(1.000); opacity: 0.6; }
 }
