@@ -23,6 +23,276 @@
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
 } }
 </script>
+<script>
+/* Robot-eye ASCII loader. The "server" eye opens, looks for the file, and finds only a seal. */
+(function () {
+  var cfg = Object.assign({ speed: 2.2, once: false, bg: '#070807', accent: '#daf43f', cream: '#f4f4f2' }, window.EyeLoaderConfig || {});
+  var H = document.documentElement, KEY = 'seyf-eyeloader-seen';
+  var running = false, skipFn = function () {};
+  var api = { revealed: false, replay: function () { if (running) return; H.classList.remove('eye-loaded', 'eye-static'); api.revealed = false; run(); }, skip: function () { skipFn(); } };
+  window.EyeLoader = api;
+  function reveal() { if (api.revealed) return; api.revealed = true; H.classList.add('eye-loaded'); document.dispatchEvent(new CustomEvent('eyeloader:reveal')); }
+  function done() { document.dispatchEvent(new CustomEvent('eyeloader:done')); }
+
+  var CHARS = " .`-':,_^=;><+!rc*/z?sLTv)J7(|Fi{C}fI31tlu[neoZ5Yxjya]2ESwqkP6h9d4VpOGbUAKXHm8RD#$Bg0MNWQ%&@";
+  var MAXI = CHARS.length - 1, CW = 8, CH = 12, BLK = 12;
+  var P_OPEN = .5, P_LOOK = 1.5, P_ZOOM = 3.5, P_MORPH = 4.215, P_SPARK = 4.935, P_DISS = 6.235, D_DISS = 1.3;
+  var GK = [[0, 0, 0], [.12, 0, 0], [.24, -.42, .02], [.40, -.42, .02], [.50, .38, -.04], [.64, .38, -.04], [.74, -.12, -.16], [.86, -.12, -.16], [1, 0, 0]];
+  var BOLTS = [[.82, .47], [-.82, .47], [.82, -.47], [-.82, -.47]];
+  var RI = .47;
+  var clamp = function (v, a, b) { a = a === undefined ? 0 : a; b = b === undefined ? 1 : b; return v < a ? a : v > b ? b : v; };
+  var ease = function (t) { t = clamp(t); return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+  var hex = function (h) { h = h.replace('#', ''); return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)]; };
+  var mix = function (a, b, t) { return a.map(function (v, i) { return v + (b[i] - v) * t; }); };
+  var css = function (c, a) { return 'rgba(' + c.map(function (v) { return Math.round(v); }).join(',') + ',' + (a === undefined ? 1 : a) + ')'; };
+  function ramp(stops) { var out = []; for (var i = 0; i < 16; i++) { var p = i / 15 * (stops.length - 1), k = Math.min(stops.length - 2, Math.floor(p)); out.push(mix(stops[k], stops[k + 1], p - k)); } return out; }
+  function noiseArr(n) { var a = new Float32Array(n); for (var i = 0; i < n; i++) a[i] = Math.random(); return a; }
+  function vn(arr, ang) { var n = arr.length, u = (ang / (2 * Math.PI) + .5) * n, i0 = Math.floor(u), f = u - i0, s = f * f * (3 - 2 * f); i0 = ((i0 % n) + n) % n; return arr[i0] + (arr[(i0 + 1) % n] - arr[i0]) * s; }
+
+  function run() {
+    var RM = matchMedia('(prefers-reduced-motion: reduce)').matches, seen = false;
+    if (cfg.once) { try { seen = sessionStorage.getItem(KEY) === '1'; } catch (e) {} }
+    if (RM || seen) { H.classList.add('eye-static'); reveal(); done(); return; }
+    running = true;
+
+    var BG = hex(cfg.bg), AC = hex(cfg.accent), CR = hex(cfg.cream), WH = [255, 255, 255], BK = [0, 0, 0];
+    var deep = mix(AC, BG, .8), RAMPS = [ramp([deep, mix(AC, BK, .38), AC, mix(AC, WH, .5), WH]), ramp([deep, mix(CR, BG, .62), CR, WH])];
+    var SPK_END = hex('#f3fcc4');
+    var N24 = noiseArr(24), N48 = noiseArr(48), N96 = noiseArr(96);
+
+    var cover = document.createElement('style');
+    cover.textContent = 'html::after{content:"";position:fixed;inset:0;background:' + cfg.bg + ';z-index:2147483646;pointer-events:none}';
+    (document.head || H).appendChild(cover);
+    var savedOv = H.style.overflow; H.style.overflow = 'hidden';
+    var cv = document.createElement('canvas'); cv.setAttribute('aria-hidden', 'true');
+    cv.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:2147483647;display:block;pointer-events:auto;background:transparent';
+    H.appendChild(cv);
+    var vctx = cv.getContext('2d');
+    var frame = document.createElement('canvas'), fctx = frame.getContext('2d');
+    var rem = document.createElement('canvas'), rctx = rem.getContext('2d', { willReadFrequently: true });
+    var atlas = null, W, Hh, dpr, cols, rows, appear, bgv, jit, sparkles = [], baseUnit = 1;
+
+    function size() {
+      W = innerWidth; Hh = innerHeight; var nd = Math.min(2, devicePixelRatio || 1), dprChanged = nd !== dpr; dpr = nd;
+      [cv, frame, rem].forEach(function (c) { c.width = Math.round(W * dpr); c.height = Math.round(Hh * dpr); });
+      cols = Math.ceil(W / CW); rows = Math.ceil(Hh / CH);
+      var n = cols * rows; appear = new Float32Array(n); bgv = new Float32Array(n); jit = new Float32Array(n);
+      for (var i = 0; i < n; i++) { appear[i] = Math.random() * .33 + (Math.floor(i / cols) / rows) * .12; bgv[i] = Math.random() < .55 ? .03 + Math.random() * .1 : 0; }
+      sparkles = [];
+      var ns = Math.round(W * Hh / 8000);
+      for (var s = 0; s < ns; s++) sparkles.push({ x: Math.random() * W, y: Math.random() * Hh, size: 7 + 48 * Math.pow(Math.random(), 3.2), born: P_SPARK + Math.random() * .75 * 1.3, f: 2 + Math.random() * 3, ph: Math.random() * 6.283, burst: false });
+      if (dprChanged || !atlas) buildAtlas();
+    }
+    function buildAtlas() {
+      atlas = document.createElement('canvas'); atlas.width = 92 * CW * dpr; atlas.height = 32 * CH * dpr;
+      var a = atlas.getContext('2d');
+      a.font = '600 ' + (11 * dpr) + 'px ui-monospace, Menlo, Consolas, monospace'; a.textAlign = 'center'; a.textBaseline = 'middle';
+      for (var r = 0; r < 32; r++) { a.fillStyle = css(RAMPS[r >> 4][r & 15]); for (var c = 1; c <= MAXI; c++) a.fillText(CHARS[c], (c + .5) * CW * dpr, (r + .5) * CH * dpr); }
+    }
+
+    /* per-frame eye state */
+    var T = 0, OPEN, LIFT, TOP, BOT, IX, IY, M, SP, oR, oP, oB;
+    function plate(x, y, top) {
+      var edge = top ? TOP : BOT, b = (Math.floor(y / .042) & 1) ? .7 : .95, p = .56;
+      if (Math.abs(y - edge) < .025) { b += .25; p += .15; }
+      b *= 1 - .3 * Math.pow(Math.min(1, Math.abs(x) / .64), 4);
+      oR = 0; oP = p; oB = Math.min(1, b) * (1 - M); return true;
+    }
+    function irisShade(dx, dy, r) {
+      var rings = .5 + .5 * Math.cos(r * 9 * Math.PI), ang = Math.atan2(dy, dx);
+      var fib = .5 * vn(N24, ang) + .3 * vn(N48, ang) + .2 * vn(N96, ang);
+      var col = .25 * Math.exp(-Math.pow((r - .6) / .06, 2));
+      var limbal = r > .9 ? .55 : 1, near = r < .5 ? .9 : 1, light = 1 + .15 * (dy / RI);
+      var ts = .55 * Math.exp(-Math.max(0, IY + dy - TOP) / .12);
+      oR = 0; oB = (.74 + .22 * rings + .12 * fib + col) * limbal * near * light * (1 - ts); oP = .58 + .2 * (1 - r) + .08 * rings;
+    }
+    function evalEye(x, y) {
+      var fadeH = 1 - M, dx = x - IX, dy = y - IY;
+      if (M > 0) {
+        var p = 2 - 1.5 * M, R = RI * (1 - .06 * M) * (1 + .015 * Math.sin(9 * T));
+        var v = Math.pow(Math.abs(dx), p) + Math.pow(Math.abs(dy), p);
+        if (v < Math.pow(R, p)) {
+          var rr = Math.pow(v, 1 / p) / R; irisShade(dx, dy, Math.min(1, rr));
+          oB += (.62 + .35 * (1 - rr) + .3 * SP - oB) * M; oP += (.5 + .22 * (1 - rr) + .35 * SP - oP) * M; return true;
+        }
+      }
+      var r0 = Math.sqrt(x * x + y * y);
+      if (r0 < .6) {
+        if (y < TOP) return plate(x, y, true);
+        if (y > BOT) return plate(x, y, false);
+        var di = Math.sqrt(dx * dx + dy * dy);
+        if (M === 0 && di < RI) {
+          var r = di / RI, u = dx / RI + .36, w = dy / RI + .36;
+          if (Math.abs(u) < .14 && Math.abs(w) < .14 && Math.abs(u) > .011 && Math.abs(w) > .011) { oR = 1; oP = 1; oB = 1; return true; }
+          if (Math.hypot(dx / RI - .3, dy / RI - .28) < .06) { oR = 1; oP = 1; oB = 1; return true; }
+          if (r < .39 * (1 + .05 * Math.sin(1.6 * T))) { oR = 0; oP = .02; oB = .02; return true; }
+          irisShade(dx, dy, r); return true;
+        }
+        var rim = Math.exp(-Math.pow((r0 - .6) / .03, 2));
+        oR = 0; oP = .12 + .3 * rim; oB = (.13 + .45 * rim) * (1 - .5 * Math.exp(-(y - TOP) / .1)) * fadeH; return true;
+      }
+      if (Math.abs(x) < .64) {
+        if (y < TOP && y > TOP - .17) return plate(x, y, true);
+        if (y > BOT && y < BOT + .17) return plate(x, y, false);
+      }
+      if (r0 < .67) { oR = 0; oP = .08; oB = .22 * fadeH; return true; }
+      var q = Math.pow(x, 4) + Math.pow(y / .74, 4);
+      if (q < 1) {
+        for (var i = 0; i < 4; i++) {
+          var d = Math.hypot(x - BOLTS[i][0], y - BOLTS[i][1]);
+          if (d < .055) { oR = 1; if (d < .025) { oP = .9; oB = .85 * fadeH; } else { oP = .25; oB = .2 * fadeH; } return true; }
+        }
+        var dome = 1 - .32 * q * q, light = 1 - .12 * y, seam = Math.abs(Math.abs(x) - .74) < .012 ? .45 : 1, outl = q > .92 ? .55 : 1;
+        oR = 1; oP = .6 + .2 * dome; oB = .95 * dome * light * seam * outl * fadeH; return true;
+      }
+      return false;
+    }
+    function gazeAt(f) {
+      f = clamp(f);
+      for (var i = 1; i < GK.length; i++) if (f <= GK[i][0]) { var a = GK[i - 1], b = GK[i], t = ease((f - a[0]) / (b[0] - a[0])); return [a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+      return [0, 0];
+    }
+
+    var lastJit = -1;
+    function drawFrame() {
+      var open = T < P_OPEN ? .04 : .04 + .96 * ease((T - P_OPEN) / 1);
+      var bp = (T - 2.4) / .24; if (bp > 0 && bp < 1) open *= 1 - .97 * Math.sin(Math.PI * bp);
+      var g = T < P_LOOK ? [0, 0] : gazeAt((T - P_LOOK) / 2);
+      OPEN = open; LIFT = .06 * Math.max(0, -g[1]);
+      TOP = -(.5 + LIFT) * OPEN; BOT = .5 * OPEN; IX = g[0] * .5; IY = g[1] * .5;
+      M = T < P_MORPH ? 0 : ease((T - P_MORPH) / 1.2); SP = clamp((T - P_SPARK) / 1.3);
+      var zoom = 1 + .9 * ease((T - P_ZOOM) / 1.3);
+      baseUnit = Math.min(W * .37, Hh * .6); var unit = baseUnit * zoom, cx = W / 2, cy = Hh / 2;
+      if (T - lastJit > 1 / 12 || T < lastJit) { lastJit = T; for (var j = 0; j < jit.length; j++) jit[j] = (Math.random() * 2 - 1) * .08; }
+      var bgMul = T >= P_SPARK ? .5 : 1, ext = 1.05 * unit, exty = .8 * unit;
+      var dw = CW * dpr, dh = CH * dpr;
+      fctx.globalAlpha = 1; fctx.fillStyle = cfg.bg; fctx.fillRect(0, 0, frame.width, frame.height);
+      for (var r = 0; r < rows; r++) {
+        var py = (r + .5) * CH, ey = (py - cy) / unit, rowIn = Math.abs(py - cy) < exty;
+        for (var c = 0; c < cols; c++) {
+          var i = r * cols + c, a = clamp((T - appear[i]) / .15); if (a <= 0) continue;
+          var px = (c + .5) * CW, rp = 1, pos = .05, b = bgv[i] * bgMul;
+          if (rowIn && Math.abs(px - cx) < ext && evalEye((px - cx) / unit, ey)) { rp = oR; pos = oP; b = oB; }
+          if (b <= 0) continue;
+          b += jit[i]; if (r & 1) b *= .84; b = clamp(b);
+          var idx = Math.round(b * MAXI); if (!idx) continue;
+          fctx.globalAlpha = a * (.3 + .7 * b);
+          fctx.drawImage(atlas, idx * dw, (rp * 16 + Math.round(clamp(pos) * 15)) * dh, dw, dh, c * dw, r * dh, dw, dh);
+        }
+      }
+      fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (T >= P_SPARK) {
+        fctx.textAlign = 'center'; fctx.textBaseline = 'middle';
+        sparkles.forEach(function (s) {
+          var age = T - s.born; if (age <= 0) return;
+          var fi = clamp(age / .25), tw = .65 + .35 * Math.sin(age * s.f * 2 * Math.PI + s.ph);
+          var col = css(mix(AC, SPK_END, clamp(age / .9)));
+          fctx.globalAlpha = fi * tw; fctx.fillStyle = col; fctx.shadowColor = col; fctx.shadowBlur = 4 + .35 * s.size;
+          fctx.font = (s.size * (.75 + .25 * tw) * fi).toFixed(1) + 'px system-ui, "Segoe UI Symbol", sans-serif';
+          fctx.fillText('✦', s.x, s.y);
+        });
+        fctx.shadowBlur = 0;
+      }
+      if (T >= P_MORPH) {
+        var pa = clamp((T - P_MORPH) / .2), pw = Math.min(260, W * .5);
+        fctx.globalAlpha = pa; fctx.fillStyle = css(deep); fctx.fillRect(16, Hh - 42, pw, 4);
+        fctx.fillStyle = css(AC); fctx.fillRect(16, Hh - 42, pw * ease((T - P_MORPH) / (P_DISS - P_MORPH)), 4);
+      }
+      fctx.setTransform(1, 0, 0, 1, 0, 0); fctx.globalAlpha = 1;
+      vctx.clearRect(0, 0, cv.width, cv.height); vctx.drawImage(frame, 0, 0);
+    }
+
+    /* dissolve */
+    var D = null;
+    function startDissolve() {
+      cv.style.pointerEvents = 'none';
+      rctx.clearRect(0, 0, rem.width, rem.height); rctx.drawImage(frame, 0, 0);
+      var data = rctx.getImageData(0, 0, rem.width, rem.height).data;
+      var bc = Math.ceil(W / BLK), br = Math.ceil(Hh / BLK), nb = bc * br;
+      var seeds = sparkles.filter(function (s) { return s.born <= T; }).map(function (s) { return [s.x, s.y, s.size]; });
+      seeds.push([W / 2, Hh / 2, baseUnit * 1.9 * RI * 2.2]);
+      var eff = new Float32Array(nb), maxD = 1e-6;
+      for (var i = 0; i < nb; i++) {
+        var x = (i % bc + .5) * BLK, y = (Math.floor(i / bc) + .5) * BLK, best = 1e9;
+        for (var k = 0; k < seeds.length; k++) { var s = seeds[k], d = Math.max(0, Math.hypot(x - s[0], y - s[1]) - 1.2 * s[2]) / (1 + s[2] / 30); if (d < best) best = d; }
+        eff[i] = best; if (best > maxD) maxD = best;
+      }
+      var delay = new Float32Array(nb), order = new Array(nb);
+      for (var j = 0; j < nb; j++) { delay[j] = (.72 * eff[j] / maxD + .15 * Math.random()) * D_DISS; order[j] = j; }
+      order.sort(function (a, b) { return delay[a] - delay[b]; });
+      var sp = sparkles.filter(function (s) { return s.born <= T; }).map(function (s) {
+        var bi = Math.min(br - 1, Math.floor(s.y / BLK)) * bc + Math.min(bc - 1, Math.floor(s.x / BLK)); return { s: s, at: delay[bi] };
+      });
+      D = { E: 0, data: data, bc: bc, delay: delay, order: order, k: 0, parts: [], sp: sp };
+    }
+    function sample(x, y) {
+      var px = Math.min(rem.width - 1, Math.max(0, Math.round(x * dpr))), py = Math.min(rem.height - 1, Math.max(0, Math.round(y * dpr)));
+      var o = (py * rem.width + px) * 4, d = D.data; return [d[o], d[o + 1], d[o + 2]];
+    }
+    function stepDissolve(dt) {
+      D.E += dt; var E = D.E;
+      if (E >= .25 * D_DISS) reveal();
+      while (D.k < D.order.length && D.delay[D.order[D.k]] <= E) {
+        var bi = D.order[D.k++], bx = (bi % D.bc) * BLK, by = Math.floor(bi / D.bc) * BLK;
+        rctx.clearRect(bx * dpr, by * dpr, BLK * dpr, BLK * dpr);
+        var pts = [[6, 6], [3, 3], [9, 3], [3, 9], [9, 9]], acc = [0, 0, 0];
+        pts.forEach(function (p) { var c = sample(bx + p[0], by + p[1]); acc[0] += c[0]; acc[1] += c[1]; acc[2] += c[2]; });
+        acc = acc.map(function (v) { return v / 5; });
+        var lum = (.2126 * acc[0] + .7152 * acc[1] + .0722 * acc[2]) / 255;
+        if (lum > .32) {
+          var col = css(acc), sub = lum > .62 ? 2 : 1, sz = BLK / sub;
+          for (var a = 0; a < sub; a++) for (var b = 0; b < sub; b++)
+            D.parts.push({ x: bx + a * sz, y: by + b * sz, s: sz, vx: (Math.random() * 2 - 1) * 140, vy: -60 - Math.random() * 220, c: col, life: 1, glow: false });
+        }
+      }
+      D.sp.forEach(function (o) {
+        if (o.done || o.at > E) return; o.done = true;
+        var n = Math.round(6 + o.s.size / 5);
+        for (var i = 0; i < n; i++) D.parts.push({ x: o.s.x, y: o.s.y, s: 2 + Math.random() * 3, vx: (Math.random() * 2 - 1) * 160, vy: -60 - Math.random() * 240, c: Math.random() < .5 ? '#ffffff' : '#e9f87a', life: 1, glow: true });
+      });
+      vctx.setTransform(1, 0, 0, 1, 0, 0); vctx.globalAlpha = 1;
+      vctx.clearRect(0, 0, cv.width, cv.height); vctx.drawImage(rem, 0, 0);
+      if (E < .6 * D_DISS) for (var g = 0; g < 3; g++) {
+        var gy = Math.random() * Hh, gh = 6 + Math.random() * 26, sh = (10 + Math.random() * 40) * (Math.random() < .5 ? -1 : 1);
+        vctx.drawImage(rem, 0, gy * dpr, rem.width, gh * dpr, sh * dpr, gy * dpr, rem.width, gh * dpr);
+      }
+      vctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      D.parts = D.parts.filter(function (p) {
+        p.vy += 900 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt;
+        if (p.life <= 0 || p.y > Hh + 40) return false;
+        vctx.globalAlpha = p.life; vctx.fillStyle = p.c;
+        if (p.glow) { vctx.shadowColor = p.c; vctx.shadowBlur = 8; } else vctx.shadowBlur = 0;
+        vctx.fillRect(p.x, p.y, p.s, p.s); return true;
+      });
+      vctx.shadowBlur = 0; vctx.globalAlpha = 1; vctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (E >= D_DISS && !D.parts.length) cleanup();
+    }
+
+    var raf = 0, last = null, first = false;
+    function tick(now) {
+      raf = requestAnimationFrame(tick);
+      var dt = last === null ? 0 : Math.min(.1, (now - last) / 1000) * cfg.speed; last = now;
+      T += dt;
+      if (T < P_DISS) { drawFrame(); if (!first) { first = true; cover.remove(); } }
+      else { if (!D) { if (!first) { drawFrame(); first = true; cover.remove(); } startDissolve(); } stepDissolve(dt); }
+    }
+    function onSkip() { if (T < P_DISS) T = P_DISS; }
+    function onResize() { if (!D) size(); }
+    skipFn = onSkip;
+    addEventListener('pointerdown', onSkip, true); addEventListener('keydown', onSkip, true); addEventListener('resize', onResize);
+    function cleanup() {
+      cancelAnimationFrame(raf); cv.remove(); cover.remove();
+      removeEventListener('pointerdown', onSkip, true); removeEventListener('keydown', onSkip, true); removeEventListener('resize', onResize);
+      H.style.overflow = savedOv; D = null; atlas = null; appear = bgv = jit = null; sparkles = [];
+      try { sessionStorage.setItem(KEY, '1'); } catch (e) {}
+      running = false; skipFn = function () {}; reveal(); done();
+    }
+    size();
+    Promise.race([document.fonts.ready, new Promise(function (r) { setTimeout(r, 300); })]).then(function () { raf = requestAnimationFrame(tick); });
+  }
+  run();
+})();
+</script>
 <style>
 :root{
   --bg:#050505; --mid:#262826; --crt:#1b2706; --accent:#daf43f;
@@ -438,6 +708,7 @@ async function typeBoot() {
 }
 
 /* ================= hero state machine ================= */
+const DIVE_RATE = 2;
 let state = 'loading', doneAt = 0, diveEnd = null, autoDive = null, topSince = 0;
 
 function dive() {
@@ -453,24 +724,25 @@ function dive() {
   }
   diveV.style.visibility = 'visible'; retV.style.visibility = 'hidden'; retV.pause();
   try { diveV.currentTime = 0; } catch (e) {}
+  diveV.playbackRate = DIVE_RATE;
   diveV.play().catch(() => {});
   gsap.set(shade, { opacity: 1 });
   gsap.to(diveWrap, { opacity: 1, duration: .45, ease: 'sine.inOut', onComplete: () => gsap.delayedCall(.6, () => { if (state === 'diving' || state === 'ending') { loopLayer.style.visibility = 'hidden'; loopV.pause(); } }) });
-  gsap.to(shade, { opacity: 0, duration: 1.8, delay: .35, ease: 'sine.inOut' });
+  gsap.to(shade, { opacity: 0, duration: .9, delay: .15, ease: 'sine.inOut' });
   gsap.to(boot, { autoAlpha: 0, duration: .35 });
-  gsap.to(line1, { xPercent: -100, duration: 1.5, ease: 'power4.in' });
-  gsap.to(line2, { xPercent: 100, duration: 1.5, ease: 'power4.in' });
-  gsap.to([heroCopy, heroRule, skipLink], { autoAlpha: 0, duration: 1.5, ease: 'power4.in' });
+  gsap.to(line1, { xPercent: -100, duration: .75, ease: 'power4.in' });
+  gsap.to(line2, { xPercent: 100, duration: .75, ease: 'power4.in' });
+  gsap.to([heroCopy, heroRule, skipLink], { autoAlpha: 0, duration: .75, ease: 'power4.in' });
   const d = isFinite(diveV.duration) && diveV.duration > 0 ? diveV.duration : 6.16;
-  diveEnd = gsap.delayedCall(Math.max(.5, d - 1), () => finishDive(false));
+  diveEnd = gsap.delayedCall(Math.max(.5, (d - 1) / DIVE_RATE), () => finishDive(false));
 }
 function finishDive(fast) {
   if (state !== 'diving') return;
   state = 'ending';
   diveEnd && diveEnd.kill();
   if (fast) showNow(about); else decode(about, .015, { duration: .15, revealDelay: .15 });
-  gsap.to(hero, { autoAlpha: 0, duration: fast ? .8 : 2, ease: fast ? 'power2.inOut' : 'none', delay: fast ? 0 : .5, onComplete: () => { diveV.pause(); } });
-  gsap.delayedCall(fast ? .4 : 1.5, endDive);
+  gsap.to(hero, { autoAlpha: 0, duration: fast ? .4 : .6, ease: 'power2.inOut', delay: 0, onComplete: () => { diveV.pause(); } });
+  gsap.delayedCall(fast ? .2 : .4, endDive);
 }
 function endDive() {
   state = 'done'; doneAt = performance.now(); topSince = performance.now();
@@ -571,7 +843,9 @@ function pageEnter() {
   typeBoot();
   if (!RM) autoDive = gsap.delayedCall(4.3, () => { if (state === 'idle') dive(); });
 }
-pageEnter();
+/* the eye loader (in <head>) hands over when it has revealed the page */
+if ((window.EyeLoader && window.EyeLoader.revealed) || document.documentElement.classList.contains('eye-loaded')) pageEnter();
+else document.addEventListener('eyeloader:reveal', pageEnter, { once: true });
 
 /* ================= menu + anchors ================= */
 const burger = $('.burger-btn'), mpanel = $('#mpanel');

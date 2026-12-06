@@ -4531,3 +4531,6 @@ a.appdl-row:hover {
 .lanyard .empty h3 {
   color: #f4f4f2;
 }
+/* Phone inbox in two screens (apps/mobile): the link between "/" and "/recent". */
+.ib-more { align-self: stretch; margin: 4px 0 0; justify-content: center; text-decoration: none; }
+.ib-grid > .ib-more { grid-column: 1 / -1; }

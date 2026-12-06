@@ -264,6 +264,9 @@ function Ready({
     case 'callback':
       page = <InboxPage />;
       break;
+    case 'recent':
+      page = <InboxPage part="recent" />;
+      break;
     case 'sent':
       page = <SentPage />;
       break;
