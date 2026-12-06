@@ -33,8 +33,22 @@ drive stays available. Otherwise closing quits.
 
 `Seyf.exe --demo` (and any run off Windows) uses an offline server inside the app, with sample files and the
 public test identity from the known-answer vectors. The set-up screen offers its recovery code and key file.
-Nothing is sent anywhere and the demo keys live in a temp folder that is deleted on exit. The File Explorer drive
-is not available in demo mode.
+Nothing is sent anywhere and the demo keys live in a temp folder that is deleted on exit.
+
+On Windows with WinFsp installed, the File Explorer switch works in demo mode too: the in-memory demo volume is
+mounted (default `S:`) through the same `SeyfFileSystem` and WinFsp path as a real account, so the drive can be shown
+and tested offline. Files copied in are encrypted before they reach the in-memory server, exactly as with a real one;
+everything is gone when the app exits. This is client-only and needs no server change, so it does not conflict with
+AGENTS.md invariant 9 (no demo endpoints on the server). Without WinFsp the sidebar says to install it; off Windows the
+drive is not available.
+
+Test the drive in demo mode:
+
+1. `dotnet run --project apps/windows/Seyf.Windows -- --demo`, sign in, use the demo recovery code, confirm.
+2. Turn on File Explorer in the sidebar. `S:` (or the letter chosen in Settings) opens in Explorer with the sample files.
+3. Open a sample file from `S:`; copy a new file into `S:`, then press Refresh (F5) in the app: it is listed.
+4. Lock Seyf: `S:` disappears. Quit (tray, Quit Seyf) or end the process: `S:` disappears (WinFsp removes a drive when
+   the process that serves it ends).
 
 ## What the drive does
 

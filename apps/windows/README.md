@@ -27,7 +27,7 @@ To try it without a server, on any OS, run `dotnet run --project apps/windows/Se
 
 ```powershell
 dotnet test apps/windows/Seyf.sln               # core and app tests (Linux too)
-dotnet run --project apps/windows/Seyf.Windows -- --demo   # the app, offline, with sample files
+dotnet run --project apps/windows/Seyf.Windows -- --demo   # the app, offline, with sample files (and S: if WinFsp is installed)
 pwsh apps/windows/publish.ps1                   # self-contained single file: apps/windows/publish/Seyf.exe
 dotnet run --project apps/windows/Seyf.Screenshots -- docs/img/windows   # re-render the screenshots
 ```

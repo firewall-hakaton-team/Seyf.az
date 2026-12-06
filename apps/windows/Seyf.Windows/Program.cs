@@ -19,6 +19,7 @@ internal static class Program
     {
         var demo = args.Contains("--demo") || !OperatingSystem.IsWindows();
         if (OperatingSystem.IsWindows() && !demo) return RunWindows(args);
+        if (OperatingSystem.IsWindows()) CrashDumps.Exclude(); // the demo drive can hold real files copied into it
         return Run(args, demo: true, exitEvent: null, showEvent: null);
     }
 

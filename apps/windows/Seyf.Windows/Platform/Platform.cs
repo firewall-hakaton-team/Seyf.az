@@ -35,14 +35,18 @@ internal sealed class WindowsPlatform : IPlatform
 
     public string? MountUnavailableReason => WinFspInstalled() ? null : "Install WinFsp to see Seyf in File Explorer.";
 
-    private static bool WinFspInstalled()
+    internal static bool WinFspInstalled()
     {
         using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\WinFsp") ?? Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WinFsp");
         var dir = key?.GetValue("InstallDir") as string;
         return dir is not null && File.Exists(Path.Combine(dir, "bin", "winfsp-x64.dll"));
     }
 
-    public IDriveMount Mount(SeyfVolume volume, string driveLetter, Action touch, Action<string> report)
+    public IDriveMount Mount(SeyfVolume volume, string driveLetter, Action touch, Action<string> report) =>
+        MountWinFsp(volume, driveLetter, touch, report);
+
+    /// <summary>The one drive implementation: <see cref="SeyfFileSystem"/> over a volume, through WinFsp.</summary>
+    internal static IDriveMount MountWinFsp(SeyfVolume volume, string driveLetter, Action touch, Action<string> report)
     {
         var fs = new SeyfFileSystem(volume, touch, report);
         var host = new FileSystemHost(fs);
@@ -64,7 +68,9 @@ internal sealed class WindowsPlatform : IPlatform
         return new WinFspMount(host, fs);
     }
 
-    public IReadOnlyList<string> FreeDriveLetters()
+    public IReadOnlyList<string> FreeDriveLetters() => FreeLetters();
+
+    internal static IReadOnlyList<string> FreeLetters()
     {
         var used = DriveInfo.GetDrives().Select(d => char.ToUpperInvariant(d.Name[0])).ToHashSet();
         return "DEFGHIJKLMNOPQRSTUVWXYZ".Where(c => !used.Contains(c)).Select(c => $"{c}:").ToList();
@@ -96,21 +102,27 @@ internal sealed class WindowsPlatform : IPlatform
 }
 
 /// <summary>
-/// Offline demo (any OS): keys and tokens stay in this process, nothing is written anywhere, no drive letter.
+/// Offline demo (any OS): sign-in tokens stay in this process and the server is in memory. On Windows with WinFsp the
+/// in-memory demo volume is mounted as a drive through the same <see cref="SeyfFileSystem"/> as a real account, so the
+/// File Explorer drive can be shown and tested without a server. This is client-only: no server code or endpoint knows
+/// about demo mode (AGENTS.md invariant 9), and the volume still encrypts every file before it reaches the fake server.
 /// </summary>
 internal sealed class DemoPlatform : IPlatform
 {
     public IProtector Protector { get; } = new MemoryProtector();
     public ISecretStore Secrets { get; } = new MemorySecrets();
 
-    public string? MountUnavailableReason => OperatingSystem.IsWindows()
-        ? "Demo mode does not mount a drive. Start Seyf without --demo to use S: in File Explorer."
-        : "The File Explorer drive needs Windows and WinFsp.";
+    public string? MountUnavailableReason =>
+        !OperatingSystem.IsWindows() ? "The File Explorer drive needs Windows and WinFsp."
+        : WindowsPlatform.WinFspInstalled() ? null
+        : "Install WinFsp to see Seyf in File Explorer.";
 
     public IDriveMount Mount(SeyfVolume volume, string driveLetter, Action touch, Action<string> report) =>
-        throw new InvalidOperationException(MountUnavailableReason);
+        OperatingSystem.IsWindows() && WindowsPlatform.WinFspInstalled()
+            ? WindowsPlatform.MountWinFsp(volume, driveLetter, touch, report)
+            : throw new InvalidOperationException(MountUnavailableReason);
 
-    public IReadOnlyList<string> FreeDriveLetters() => ["S:", "T:", "U:"];
+    public IReadOnlyList<string> FreeDriveLetters() => OperatingSystem.IsWindows() ? WindowsPlatform.FreeLetters() : ["S:", "T:", "U:"];
 
     public bool Open(string pathOrUrl)
     {
