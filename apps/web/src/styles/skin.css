@@ -9,6 +9,7 @@
   color-scheme: dark;
   /* Seyf palette: near-black canvas, one lime accent */
   --ch: 255 255 255;
+  --outline: #fff; /* outline buttons, chips and neutral badges */
   --inner-end: rgba(18, 18, 21, 0.55);
   --pop-bg: rgba(16, 16, 19, 0.7);
   --bg: #050505;
@@ -51,7 +52,8 @@
   /* Vision glass, recoloured */
   --v-card: linear-gradient(164.45deg, rgba(24, 24, 27, 0.78) 28.26%, rgba(48, 49, 54, 0.5) 91.2%);
   --v-card-lg: linear-gradient(157.9deg, rgba(22, 22, 25, 0.8) 28%, rgba(30, 31, 35, 0.72) 91%);
-  --v-inner: linear-gradient(168.4deg, rgba(38, 39, 44, 0.94) 19.4%, rgba(18, 18, 21, 0.55) 76.6%);
+  /* inner surfaces: a flat tint over the card, so they follow its gradient instead of fighting it */
+  --v-inner: rgb(255 255 255 / 0.045);
   --v-panel: linear-gradient(127deg, #0c0c0e 28.26%, rgba(20, 20, 23, 0.6) 91.2%);
   --v-side: linear-gradient(95.3deg, rgba(16, 16, 18, 0.94) 59.3%, rgba(40, 40, 44, 0) 100%);
   --v-tile: #1c1d21;
@@ -74,6 +76,7 @@
 [data-theme='light'] {
   color-scheme: light;
   --ch: 22 24 48;
+  --outline: rgba(22, 24, 48, 0.34);
   --inner-end: rgba(236, 238, 248, 0.7);
   --pop-bg: rgba(255, 255, 255, 0.82);
   --bg: #eef0f9;
@@ -95,7 +98,7 @@
   --info-soft: rgba(22, 24, 48, 0.06);
   --v-card: linear-gradient(164deg, rgba(255, 255, 255, 0.95) 28%, rgba(247, 248, 254, 0.85) 91%);
   --v-card-lg: linear-gradient(158deg, rgba(255, 255, 255, 0.96) 28%, rgba(244, 245, 252, 0.9) 91%);
-  --v-inner: linear-gradient(168deg, #f4f5fc 19%, #eaecf7 77%);
+  --v-inner: rgb(22 24 48 / 0.05);
   --v-panel: linear-gradient(127deg, #ffffff 28%, rgba(246, 247, 253, 0.8) 91%);
   --v-side: linear-gradient(95deg, rgba(255, 255, 255, 0.96) 59%, rgba(244, 245, 252, 0.7) 100%);
   --v-tile: #e9ebf6;
@@ -125,6 +128,15 @@
 }
 [data-theme='light'] .nt-div {
   background: linear-gradient(180deg, transparent, rgba(22, 24, 48, 0.14), transparent);
+}
+/* light: surfaces are solid white and separated from the page by a hairline and a soft shadow,
+   instead of near-white gradients that melt into the lavender page */
+[data-theme='light'] .sidenav,
+[data-theme='light'] .card {
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(22, 24, 48, 0.07),
+    0 12px 32px -20px rgba(40, 44, 90, 0.28);
 }
 
 /* ---------------- canvas ---------------- */
@@ -374,49 +386,52 @@ a {
   stroke-linejoin: round;
 }
 
-/* the switch: a plain pill; the knob slides right in the dark theme and shows a sun or a moon */
-.nt-switch {
-  position: relative;
-  width: 60px;
-  height: 32px;
+/* theme button: a sun whose rays fold away while a bite slides over it, leaving a moon
+   (after web.dev "Building a theme switch component"). Transform/opacity only. */
+.nt-theme {
   padding: 0;
-  border: 1px solid var(--v-line);
-  border-radius: 16px;
-  background: var(--v-inner);
+  border: 0;
+  background: transparent;
   cursor: pointer;
-  transition: background-color 200ms var(--ease-out);
   -webkit-tap-highlight-color: transparent;
 }
-.nt-switch:hover {
-  border-color: rgb(var(--ch) / 0.28);
+.nt-theme svg {
+  width: 20px;
+  height: 20px;
+  overflow: visible;
 }
-.nt-switch:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+.sm-body,
+.sm-bite,
+.sm-rays {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 320ms var(--ease-out), opacity 220ms var(--ease-out);
 }
-.nt-knob {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--text);
-  color: var(--bg);
-  transition: transform 200ms var(--ease-out);
+.sm-body {
+  fill: currentColor;
 }
-.nt-knob svg {
-  width: 14px;
-  height: 14px;
+.sm-bite {
+  transform: translate(8px, -8px);
 }
-.nt-switch.on .nt-knob {
-  transform: translateX(28px);
+.sm-rays {
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.nt-theme.on .sm-body {
+  transform: scale(1.55);
+}
+.nt-theme.on .sm-bite {
+  transform: translate(0, 0);
+}
+.nt-theme.on .sm-rays {
+  opacity: 0;
+  transform: rotate(-30deg) scale(0.5);
 }
 @media (prefers-reduced-motion: reduce) {
-  .nt-switch,
-  .nt-knob {
+  .sm-body,
+  .sm-bite,
+  .sm-rays {
     transition: none;
   }
 }
@@ -691,7 +706,7 @@ a {
   height: 25px;
   padding: 0 10px;
   border-radius: 8px;
-  border: 1px solid #fff;
+  border: 1px solid var(--outline);
   background: transparent;
   color: var(--text);
   font-size: 12px;
@@ -729,7 +744,7 @@ a {
 .btn-secondary,
 .btn-secondary:hover {
   background: transparent;
-  border: 1px solid #fff;
+  border: 1px solid var(--outline);
   color: var(--text);
 }
 @media (hover: hover) and (pointer: fine) {
@@ -903,7 +918,7 @@ input[type='radio'] {
   height: 25px;
   padding: 0 10px;
   border-radius: 8px;
-  border: 1px solid #fff;
+  border: 1px solid var(--outline);
   background: transparent;
   color: var(--text);
   font-size: 12px;
@@ -928,7 +943,7 @@ input[type='radio'] {
 .badge.info,
 .badge.neutral {
   color: var(--text);
-  border-color: #fff;
+  border-color: var(--outline);
   background: transparent;
 }
 .label-chip {
@@ -2062,45 +2077,32 @@ dialog.modal[open]::backdrop {
   position: relative;
 }
 .appdl-btn {
-  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 9px;
   height: 36px;
-  padding: 0 14px 0 5px;
-  border: 0;
-  border-radius: 14px;
-  overflow: hidden;
-  /* glass: a lit top edge, a faint fill, the page showing through it */
-  background: linear-gradient(180deg, rgb(var(--ch) / 0.14), rgb(var(--ch) / 0.04));
-  backdrop-filter: blur(16px) saturate(1.3);
-  box-shadow:
-    inset 0 1px 0 rgb(var(--ch) / 0.22),
-    inset 0 0 0 1px rgb(var(--ch) / 0.1),
-    0 10px 24px -12px rgba(0, 0, 0, 0.8);
+  padding: 0 14px 0 4px;
+  border: 1px solid var(--v-line);
+  border-radius: 12px;
+  background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
   transition:
-    background 180ms var(--ease-out),
-    box-shadow 180ms var(--ease-out);
+    border-color 160ms var(--ease-out),
+    background-color 160ms var(--ease-out);
 }
 .appdl-ico {
   display: grid;
   place-items: center;
   flex: none;
-  width: 26px;
-  height: 26px;
-  border-radius: 10px;
-  background: linear-gradient(180deg, #ecfb85, #d3ec2c);
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--accent);
   color: var(--accent-ink);
-  box-shadow:
-    inset 0 1px 0 rgb(var(--ch) / 0.6),
-    0 0 18px rgba(218, 244, 63, 0.35);
 }
 .appdl-ico svg {
   width: 13px;
@@ -2108,18 +2110,12 @@ dialog.modal[open]::backdrop {
   transition: transform 220ms var(--ease-out);
 }
 .appdl-btn[aria-expanded='true'] {
-  box-shadow:
-    inset 0 1px 0 rgb(var(--ch) / 0.28),
-    inset 0 0 0 1px rgba(218, 244, 63, 0.45),
-    0 10px 24px -12px rgba(0, 0, 0, 0.8);
+  border-color: var(--accent-line);
 }
 @media (hover: hover) and (pointer: fine) {
   .appdl-btn:hover {
-    background: linear-gradient(180deg, rgb(var(--ch) / 0.2), rgb(var(--ch) / 0.06));
-    box-shadow:
-      inset 0 1px 0 rgb(var(--ch) / 0.3),
-      inset 0 0 0 1px rgba(218, 244, 63, 0.4),
-      0 12px 28px -12px rgba(0, 0, 0, 0.85);
+    border-color: var(--accent-line);
+    background: rgb(var(--ch) / 0.04);
   }
   .appdl-btn:hover .appdl-ico svg {
     transform: translateY(2px);
@@ -4529,4 +4525,9 @@ a.appdl-row:hover {
   .ib-tile {
     transition-duration: 1ms;
   }
+}
+
+/* the inbox lanyard panel stays dark in both themes: its empty-state title must stay light */
+.lanyard .empty h3 {
+  color: #f4f4f2;
 }
