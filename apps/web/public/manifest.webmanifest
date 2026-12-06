@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Seyf",
   "short_name": "Seyf",
-  "description": "Files encrypted in the browser. The server never sees them.",
+  "description": "Confidential files, encrypted end to end. Only the recipient can open them.",
   "lang": "en",
   "start_url": "/",
   "scope": "/",
