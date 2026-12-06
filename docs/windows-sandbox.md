@@ -30,6 +30,23 @@ Findings `DYN_*` join the static ones. Persistence (Run key, scheduled task, Sta
 quietly is suspicious, not malicious as static triage alone would say). EICAR stays malicious and is
 not run. If the run fails, the static verdict stands with `DYN_NOT_RUN`.
 
+## Reputation (VirusTotal)
+
+With `VT_API_KEY` in `.env`, `start.ps1` gives the detonator a VirusTotal key. While the file is
+analysed, the detonator looks up **its SHA-256 only** (`GET /api/v3/files/<sha256>`). The file itself
+is never uploaded: VirusTotal shares uploaded files with its partners, which would break end-to-end
+encryption. The consent dialog says so.
+
+- **found**: the report shows how many engines flag it, the family label, the last scan and a link.
+  5 or more malicious engines make the verdict malicious (`REPUTATION_MALICIOUS`); fewer, or any
+  suspicious, make it at least suspicious (`REPUTATION_FLAGGED`). Reputation never lowers a verdict.
+- **not-found**: nobody has uploaded these bytes; usual for new or targeted files.
+- **unavailable**: no answer (offline, rate limit of the free key, 4 a minute); the other checks stand.
+
+The API keeps only counts, the label and the scan time (`sandbox_submission.reputation`, migration 013)
+and rebuilds the link from the hash. The `sandbox` container on the internal network has no internet,
+so lookups need the Windows-host detonator.
+
 ## Demo on a Windows host
 
 Needs Windows 11 24H2 or later with Windows Sandbox enabled (`wsb.exe` on PATH) and Node 24.

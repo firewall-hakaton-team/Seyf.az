@@ -1,0 +1,83 @@
+/* Sandbox analysis card (#67): the app's own table; colour only on the verdict and the severity. */
+
+.sbx {
+  gap: 14px;
+}
+.sbx-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.sbx-idle {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.sbx-report {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sbx-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 14px;
+}
+.sbx-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.sbx-dot.malicious {
+  background: var(--danger);
+}
+.sbx-dot.suspicious {
+  background: var(--warn);
+}
+.sbx-verdict-word.malicious {
+  color: var(--danger);
+}
+.sbx-verdict-word.suspicious {
+  color: var(--warn);
+}
+.sbx-meta {
+  margin-left: auto;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.sbx-table td:first-child {
+  width: 90px;
+  white-space: nowrap;
+}
+.sbx-table td:last-child,
+.sbx-table th:last-child {
+  width: 80px;
+  white-space: nowrap;
+}
+.sbx-sev.high {
+  color: var(--danger);
+}
+.sbx-sev.medium {
+  color: var(--warn);
+}
+.sbx-sev.low {
+  color: var(--muted);
+}
+
+.sbx-hash {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.sbx-hash code {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}

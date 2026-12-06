@@ -682,6 +682,21 @@ export interface SandboxSubmitResponse {
   submissionId: string;
 }
 
+/** What antivirus engines already know about the exact bytes. Looked up by SHA-256 only; the file is never uploaded. */
+export interface SandboxReputation {
+  source: 'virustotal';
+  /** found: engines have seen it; not-found: nobody uploaded it; unavailable: the lookup failed */
+  status: 'found' | 'not-found' | 'unavailable';
+  malicious?: number;
+  suspicious?: number;
+  /** engines that gave a verdict */
+  engines?: number;
+  label?: string | null;
+  scannedAt?: string | null;
+  /** https://www.virustotal.com/gui/file/<sha256> */
+  link?: string;
+}
+
 /** GET /api/transfers/:id/sandbox/:submissionId — the submitter only. */
 export interface SandboxResultResponse {
   status: 'pending' | 'done';
@@ -689,6 +704,11 @@ export interface SandboxResultResponse {
   findings?: string[];
   /** hex SHA-256 of the bytes that were submitted */
   sha256: string;
+  /** null when the organisation has not turned reputation lookups on */
+  reputation?: SandboxReputation | null;
+  /** when the submission was made and when the verdict came back (ISO 8601) */
+  submittedAt?: string;
+  doneAt?: string | null;
 }
 
 /* ---------------- Audit ---------------- */

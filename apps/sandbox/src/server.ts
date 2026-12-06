@@ -6,12 +6,15 @@
  * are kept for RESULT_TTL_MS so the API can poll them. Nothing about a file is logged.
  *
  *   POST /submit        raw bytes, header X-Filename (URI-encoded), at most 50 MiB  -> 201 { id }
- *   GET  /result/:id    -> { status: 'pending' } | { status: 'done', verdict, findings, sha256 }
+ *   GET  /result/:id    -> { status: 'pending' } | { status: 'done', verdict, findings, sha256, reputation? }
+ *
+ * With VT_API_KEY set, the file's SHA-256 (never the file) is looked up on VirusTotal (./reputation.ts).
  *   GET  /healthz       -> { ok: true }
  */
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { detonate, DYNAMIC_MALICIOUS, isRunnable, showEnabled, wsbEnabled, type DynamicFinding } from './detonate.ts';
+import { lookupReputation, reputationEnabled, REPUTATION_MALICIOUS_AT, type Reputation } from './reputation.ts';
 import { triage, type Finding, type Verdict } from './triage.ts';
 
 export const MAX_BYTES = 50 * 1024 * 1024;
@@ -19,8 +22,25 @@ const RESULT_TTL_MS = 60 * 60 * 1000;
 const MAX_RESULTS = 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
-type AnyFinding = Finding | DynamicFinding | 'DYN_NOT_RUN';
-type Job = { status: 'pending'; at: number } | { status: 'done'; at: number; verdict: Verdict; findings: AnyFinding[]; sha256: string };
+type AnyFinding = Finding | DynamicFinding | 'DYN_NOT_RUN' | 'REPUTATION_MALICIOUS' | 'REPUTATION_FLAGGED';
+type Job =
+  | { status: 'pending'; at: number }
+  | { status: 'done'; at: number; verdict: Verdict; findings: AnyFinding[]; sha256: string; reputation: Reputation | null };
+
+const RANK: Record<Verdict, number> = { clean: 0, suspicious: 1, malicious: 2 };
+
+/** Engines that already know the file can only raise the verdict: many flags make it malicious, any flag suspicious. */
+export function withReputation(r: { verdict: Verdict; findings: AnyFinding[] }, rep: Reputation | null): { verdict: Verdict; findings: AnyFinding[] } {
+  if (rep?.status !== 'found') return r;
+  const flagged = (rep.malicious ?? 0) + (rep.suspicious ?? 0);
+  if (!flagged) return r;
+  const many = (rep.malicious ?? 0) >= REPUTATION_MALICIOUS_AT;
+  const floor: Verdict = many ? 'malicious' : 'suspicious';
+  return {
+    verdict: RANK[r.verdict] >= RANK[floor] ? r.verdict : floor,
+    findings: [...r.findings, many ? 'REPUTATION_MALICIOUS' : 'REPUTATION_FLAGGED'],
+  };
+}
 
 const RUN_SECONDS = Number(process.env.DETONATE_RUN_SECONDS ?? 30);
 const BOOT_SECONDS = Number(process.env.DETONATE_BOOT_SECONDS ?? 120);
@@ -58,7 +78,7 @@ export function createSandbox(): Server {
       const j = UUID.test(id) ? jobs.get(id) : undefined;
       if (!j) return json(res, 404, { error: 'NOT_FOUND' });
       if (j.status === 'pending') return json(res, 200, { status: 'pending' });
-      return json(res, 200, { status: 'done', verdict: j.verdict, findings: j.findings, sha256: j.sha256 });
+      return json(res, 200, { status: 'done', verdict: j.verdict, findings: j.findings, sha256: j.sha256, ...(j.reputation ? { reputation: j.reputation } : {}) });
     }
     json(res, 404, { error: 'NOT_FOUND' });
   });
@@ -95,6 +115,8 @@ async function submit(req: IncomingMessage, res: ServerResponse, jobs: Map<strin
     const bytes = Buffer.concat(chunks, size);
     chunks.length = 0;
     const sha256 = createHash('sha256').update(bytes).digest('hex');
+    // the lookup runs while the file is analysed; only the hash leaves
+    const reputation = lookupReputation(sha256);
     let r: { verdict: Verdict; findings: AnyFinding[] };
     try {
       const st = triage(bytes, filename);
@@ -105,7 +127,9 @@ async function submit(req: IncomingMessage, res: ServerResponse, jobs: Map<strin
       r = { verdict: 'suspicious', findings: [] };
     }
     bytes.fill(0);
-    jobs.set(id, { status: 'done', at: Date.now(), verdict: r.verdict, findings: r.findings, sha256 });
+    const rep = await reputation;
+    r = withReputation(r, rep);
+    jobs.set(id, { status: 'done', at: Date.now(), verdict: r.verdict, findings: r.findings, sha256, reputation: rep });
   });
 }
 
@@ -130,7 +154,7 @@ if (import.meta.main) {
   const server = createSandbox();
   server.requestTimeout = 120_000;
   const host = process.env.HOST ?? '0.0.0.0';
-  server.listen(port, host, () => process.stdout.write(`sandbox listening on ${host}:${port}${wsbEnabled() ? ` (Windows Sandbox detonation on${showEnabled() ? ', window shown' : ''})` : ''}\n`));
+  server.listen(port, host, () => process.stdout.write(`sandbox listening on ${host}:${port}${wsbEnabled() ? ` (Windows Sandbox detonation on${showEnabled() ? ', window shown' : ''})` : ''}${reputationEnabled() ? ', VirusTotal lookups on' : ''}\n`));
   const stop = () => server.close(() => process.exit(0));
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);

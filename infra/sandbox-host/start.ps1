@@ -13,5 +13,11 @@ $env:PORT = "$Port"
 $env:HOST = '127.0.0.1'
 $env:DETONATE_RUN_SECONDS = "$RunSeconds"
 $env:DETONATE_SHOW = if ($Show) { '1' } else { '' }
+# Reputation lookups (VirusTotal, by SHA-256 only): VT_API_KEY from the repository's .env, never printed.
+$envFile = Join-Path $PSScriptRoot '..\..\.env'
+if (-not $env:VT_API_KEY -and (Test-Path $envFile)) {
+  $line = Get-Content $envFile | Where-Object { $_ -match '^VT_API_KEY=' } | Select-Object -First 1
+  if ($line) { $env:VT_API_KEY = $line.Substring($line.IndexOf('=') + 1).Trim() }
+}
 Set-Location (Join-Path $PSScriptRoot '..\..\apps\sandbox')
 node src/server.ts
