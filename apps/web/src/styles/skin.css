@@ -4302,7 +4302,12 @@ a.appdl-row:hover {
 .ib-side {
   grid-area: side;
   display: grid;
+  /* one column that may shrink: a long sender address truncates instead of widening the column */
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
+  min-width: 0;
+}
+.ib-side > * {
   min-width: 0;
 }
 .ib-recent {
