@@ -1,0 +1,417 @@
+/* Seyf sign-in: Nijat's design (apps/web sign-in frames), black and lime, over keycloak.v2.
+   Tokens mirror apps/web/src/styles/skin.css. The font is bundled: the page makes no outside request. */
+
+@font-face {
+  font-family: 'Plus Jakarta Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url(../fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Plus Jakarta Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 800;
+  src: url(../fonts/plus-jakarta-sans-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  --bg: #050505;
+  --text: #f4f4f2;
+  --text-2: #d4d4d6;
+  --accent: #daf43f;
+  --accent-strong: #e3f659;
+  --accent-ink: #0d1002;
+  --v-gray: #a3a3a6;
+  --v-gray-2: #717174;
+  --v-input: #121214;
+  --v-input-line: rgba(226, 232, 240, 0.22);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --font: 'Plus Jakarta Sans Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  color-scheme: dark;
+}
+
+html,
+body.seyf {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg) !important;
+  color: var(--text);
+  font-family: var(--font);
+}
+body.seyf {
+  --pf-v5-global--FontFamily--text: var(--font);
+  --pf-v5-global--FontFamily--heading: var(--font);
+}
+/* text controls inherit the font; icon fonts (Font Awesome, PatternFly) keep their own */
+body.seyf input,
+body.seyf select,
+body.seyf button,
+body.seyf label,
+body.seyf h1,
+body.seyf p,
+body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
+  font-family: var(--font);
+}
+
+/* ---------------- layout (as pages/SignIn.tsx) ---------------- */
+.si {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100svh;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+.si::before {
+  content: '';
+  position: absolute;
+  left: -30%;
+  top: -10%;
+  width: 90%;
+  height: 60%;
+  background: radial-gradient(closest-side, rgba(218, 244, 63, 0.2), transparent 72%);
+  pointer-events: none;
+}
+.si-art {
+  display: none;
+}
+.si-side {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 32px 20px 24px;
+  box-sizing: border-box;
+}
+.si-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 28px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+.si-mark {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+}
+.si-title {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.si-sub {
+  margin: 10px 0 0;
+  color: var(--v-gray);
+  font-size: 14px;
+}
+.si-locale {
+  margin-top: 14px;
+}
+.si-locale select {
+  background: var(--v-input);
+  color: var(--text);
+  border: 1px solid var(--v-input-line);
+  border-radius: 10px;
+  padding: 6px 10px;
+}
+.si-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 36px;
+  padding: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 24px;
+  background: linear-gradient(164deg, rgba(40, 41, 45, 0.82) 20%, rgba(22, 22, 25, 0.9) 90%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 24px 60px -24px rgba(0, 0, 0, 0.8);
+  backdrop-filter: blur(18px);
+  animation: si-in 520ms var(--ease-out) both;
+}
+.si-note {
+  margin: 2px 0 0;
+  color: var(--v-gray-2);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.si-foot {
+  margin: auto 0 0;
+  padding-top: 32px;
+  text-align: center;
+  color: var(--v-gray-2);
+  font-size: 12px;
+}
+.si-foot p {
+  margin: 0;
+}
+@keyframes si-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@media (min-width: 900px) {
+  .si {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .si::before {
+    display: none;
+  }
+  .si-art {
+    position: relative;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 10px;
+    overflow: hidden;
+    background: radial-gradient(closest-side at 50% 52%, rgba(218, 244, 63, 0.22), transparent 70%), linear-gradient(90deg, #0b1002, #050505);
+    text-align: center;
+  }
+  .si-squares {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    animation: si-breathe 9s ease-in-out infinite alternate;
+  }
+  .si-sq {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 1.2;
+    stroke-opacity: 0.38;
+  }
+  .si-sq:nth-child(2n) {
+    stroke-opacity: 0.22;
+  }
+  .si-art-kicker,
+  .si-art-title {
+    position: relative;
+    margin: 0;
+  }
+  .si-art-kicker {
+    color: var(--text-2);
+    font-size: 14px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+  }
+  .si-art-title {
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+  }
+  .si-side {
+    justify-content: center;
+    padding: 48px 40px 32px;
+  }
+  /* centre the form block; the footer still sits at the bottom */
+  .si-side > .si-title {
+    margin-top: auto;
+  }
+  .si-brand {
+    display: none;
+  }
+  .si-title,
+  .si-sub {
+    text-align: center;
+  }
+}
+@keyframes si-breathe {
+  from {
+    transform: scale(0.97);
+  }
+  to {
+    transform: scale(1.02);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .si-card,
+  .si-squares {
+    animation: none;
+  }
+}
+
+/* ---------------- Keycloak's form parts, restyled ---------------- */
+.si-card .pf-v5-c-login__main-body,
+.si-card .pf-v5-c-form,
+.si-card .pf-v5-c-login__main-footer {
+  padding: 0;
+  margin: 0;
+  background: none;
+}
+.si-card .pf-v5-c-form {
+  gap: 14px;
+  display: flex;
+  flex-direction: column;
+}
+.si-card .pf-v5-c-form__group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+}
+.si-card .pf-v5-c-form__label,
+.si-card .pf-v5-c-form__label-text {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+}
+.si-card .pf-v5-c-form__label-required {
+  color: var(--accent);
+}
+
+/* text inputs: the parent wraps the <input> in a span.pf-v5-c-form-control and draws its border in ::before/::after */
+.si-card .pf-v5-c-form-control {
+  --pf-v5-c-form-control--BackgroundColor: var(--v-input);
+  --pf-v5-c-form-control--Color: #fff;
+  height: 48px;
+  border: 1px solid var(--v-input-line);
+  border-radius: 14px;
+  background: var(--v-input);
+  color: #fff;
+  overflow: hidden;
+}
+.si-card .pf-v5-c-form-control::before,
+.si-card .pf-v5-c-form-control::after {
+  display: none;
+}
+.si-card .pf-v5-c-form-control > input,
+.si-card .pf-v5-c-form-control > select {
+  height: 100%;
+  padding: 0 16px;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 14px;
+  outline: none;
+}
+.si-card .pf-v5-c-form-control:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(218, 244, 63, 0.18);
+}
+.si-card .pf-v5-c-form-control.pf-m-error {
+  border-color: #ff8274;
+}
+.si-card .pf-v5-c-input-group {
+  gap: 8px;
+}
+/* show/hide password and restart-login buttons */
+.si-card .pf-v5-c-button.pf-m-control {
+  height: 48px;
+  min-width: 48px;
+  border: 1px solid var(--v-input-line);
+  border-radius: 14px;
+  background: var(--v-input);
+  color: var(--v-gray);
+}
+.si-card .pf-v5-c-button.pf-m-control::after {
+  display: none;
+}
+.si-card .pf-v5-c-button.pf-m-control:hover {
+  color: var(--text);
+}
+
+/* primary action */
+.si-card .pf-v5-c-button.pf-m-primary,
+.si-card input[type='submit'] {
+  height: 46px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: 0 0 26px rgba(218, 244, 63, 0.28);
+  cursor: pointer;
+  transition: transform 160ms var(--ease-out), background-color 180ms var(--ease-out);
+}
+.si-card .pf-v5-c-button.pf-m-primary::after {
+  display: none;
+}
+.si-card .pf-v5-c-button.pf-m-primary:active {
+  transform: scale(0.97);
+}
+@media (hover: hover) and (pointer: fine) {
+  .si-card .pf-v5-c-button.pf-m-primary:hover {
+    background: var(--accent-strong);
+    color: var(--accent-ink);
+  }
+}
+/* secondary actions ("try another way", back to application) */
+.si-card .pf-v5-c-button.pf-m-secondary,
+.si-card .pf-v5-c-button.pf-m-tertiary {
+  height: 46px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.si-card .pf-v5-c-button.pf-m-secondary::after,
+.si-card .pf-v5-c-button.pf-m-tertiary::after {
+  display: none;
+}
+.si-card .pf-v5-c-button.pf-m-link,
+.si-card a {
+  color: var(--accent);
+}
+
+/* messages and field errors */
+.si-card .pf-v5-c-alert {
+  --pf-v5-c-alert--BackgroundColor: rgba(255, 130, 116, 0.08);
+  border: 1px solid rgba(255, 130, 116, 0.35);
+  border-radius: 14px;
+  background: rgba(255, 130, 116, 0.08);
+  box-shadow: none;
+  color: var(--text);
+}
+.si-card .pf-v5-c-alert.pf-m-info,
+.si-card .pf-v5-c-alert.pf-m-success {
+  border-color: rgba(218, 244, 63, 0.35);
+  background: rgba(218, 244, 63, 0.08);
+}
+.si-card .pf-v5-c-alert__title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.si-card .pf-v5-c-helper-text__item-text.pf-m-error,
+.si-card .kc-feedback-text {
+  color: #ff8274;
+  font-size: 12px;
+}
+.si-card .pf-v5-c-check__label {
+  color: var(--v-gray);
+  font-size: 13px;
+}
+
+/* the parent's footer band (info links) inside the card, and its page footer below */
+.si-card #kc-info {
+  margin: 0;
+  padding: 0;
+  color: var(--v-gray);
+  font-size: 13px;
+  text-align: center;
+}
+.si-foot .pf-v5-c-login__main-footer,
+.si-foot * {
+  color: var(--v-gray-2);
+}

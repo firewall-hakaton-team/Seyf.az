@@ -1,3 +1,4 @@
+import { RefreshButton, SkeletonRows } from '../components/feedback';
 /**
  * File requests (docs/crypto-spec.md section 14). A member makes a link; someone without an account
  * opens it, proves their e-mail with a code and uploads a file encrypted to this member only.
@@ -8,8 +9,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { LABEL_RULES, LABELS, SIZES, type Label, type RequestLinkItem } from '@seyf/contracts';
 import { randomUuidV4, requestLinkFragment } from '@seyf/crypto';
-import { IconBan, IconPlus, IconRefresh, IconUpload } from '../components/Icons';
-import { Badge, Banner, Button, CopyButton, Countdown, Dialog, Empty, LabelChip, Loading, More, PageHead, useNow } from '../components/ui';
+import { IconBan, IconPlus, IconUpload } from '../components/Icons';
+import { Badge, Banner, Button, CopyButton, Countdown, Dialog, Empty, LabelChip, More, PageHead, useNow } from '../components/ui';
 import { api, ApiError } from '../lib/api';
 import { useApp } from '../lib/context';
 import { ENV } from '../lib/env';
@@ -99,16 +100,14 @@ export function RequestsPage() {
         title="File requests"
         sub="Let someone without an account send you a file. It is encrypted in their browser to you only."
         actions={
-          <Button size="sm" onClick={load}>
-            <IconRefresh /> Refresh
-          </Button>
+          <RefreshButton onClick={load} variant="secondary" />
         }
       />
       <div className="grid-side">
         <div className="stack-lg">
           {error ? <Banner tone="danger" title={error} /> : null}
           {!items ? (
-            <Loading />
+            <SkeletonRows rows={3} />
           ) : items.length === 0 ? (
             <Empty icon={<IconUpload />} title="No file requests yet">
               Make a link, send it to the person who has the file. They prove their e-mail with a code, then upload.

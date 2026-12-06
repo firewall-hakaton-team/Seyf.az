@@ -6,10 +6,21 @@
 import {
   API_PREFIX,
   AUDIT_HEAD_HEADER,
+  SANDBOX_CONSENT_HEADER,
+  SANDBOX_CONSENT_VALUE,
+  type SandboxResultResponse,
+  type SandboxSubmitResponse,
   type AdminDeleteTransferResponse,
   type AdminOverviewResponse,
   type AppFile,
   type ApprovalsResponse,
+  type ApproveRecoveryRequest,
+  type CreateRecoveryRequest,
+  type GuardianSetup,
+  type PendingRecoveryItem,
+  type RecoveryRequestStatus,
+  type ReleasedSharesResponse,
+  type SetGuardiansRequest,
   type ApiError as ApiErrorBody,
   type AuditHeadResponse,
   type AuditListResponse,
@@ -55,6 +66,7 @@ import {
   type UserKeyResponse,
   type UserSearchResponse,
   type WatermarkLookupResponse,
+  type ArmCanaryRequest,
 } from '@seyf/contracts';
 import { accessToken } from './auth';
 import { endSession } from './wipe';
@@ -108,6 +120,7 @@ interface RequestOptions {
   contentType?: string;
   accept: string;
   signal?: AbortSignal;
+  headers?: Record<string, string>;
 }
 
 async function request(method: string, path: string, init: RequestOptions): Promise<Response> {
@@ -116,7 +129,7 @@ async function request(method: string, path: string, init: RequestOptions): Prom
     endSession('unauthorized');
     throw new ApiError(401, 'UNAUTHENTICATED');
   }
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: init.accept };
+  const headers: Record<string, string> = { ...init.headers, Authorization: `Bearer ${token}`, Accept: init.accept };
   if (init.contentType) headers['Content-Type'] = init.contentType;
 
   let res: Response;
@@ -192,11 +205,35 @@ export const api = {
   revokeGuest: (id: string, linkId: string) => call<void>('DELETE', `/transfers/${enc(id)}/guests/${enc(linkId)}`),
   reportEvent: (id: string, b: ClientEventRequest) => call<void>('POST', `/transfers/${enc(id)}/events`, b),
   submitReceipt: (id: string, b: SubmitReceiptRequest) => call<void>('POST', `/transfers/${enc(id)}/receipt`, b),
+  // #68 leak canary: the server stores only the hash.
+  /** #67: the recipient's explicit consent sends these decrypted bytes to the organisation's sandbox. */
+  sandboxSubmit: async (id: string, bytes: Uint8Array, filename: string): Promise<SandboxSubmitResponse> => {
+    const res = await request('POST', `/transfers/${enc(id)}/sandbox`, {
+      body: bytes as Uint8Array<ArrayBuffer>,
+      contentType: 'application/octet-stream',
+      accept: 'application/json',
+      headers: { [SANDBOX_CONSENT_HEADER]: SANDBOX_CONSENT_VALUE, 'X-Filename': encodeURIComponent(filename).slice(0, 600) },
+    });
+    return (await res.json()) as SandboxSubmitResponse;
+  },
+  sandboxResult: (id: string, submissionId: string) => call<SandboxResultResponse>('GET', `/transfers/${enc(id)}/sandbox/${enc(submissionId)}`),
+  armCanary: (id: string, b: ArmCanaryRequest) => call<void>('POST', `/transfers/${enc(id)}/canary`, b),
   receipts: (id: string) => call<TransferReceiptsResponse>('GET', `/transfers/${enc(id)}/receipts`),
 
   approvals: () => call<ApprovalsResponse>('GET', '/approvals'),
   approve: (id: string) => call<void>('POST', `/approvals/${enc(id)}/approve`),
   reject: (id: string, b: RejectTransferRequest) => call<void>('POST', `/approvals/${enc(id)}/reject`, b),
+
+  guardians: () => call<GuardianSetup>('GET', '/recovery/guardians'),
+  setGuardians: (b: SetGuardiansRequest) => call<void>('PUT', '/recovery/guardians', b),
+  removeGuardians: () => call<void>('DELETE', '/recovery/guardians'),
+  createRecovery: (b: CreateRecoveryRequest) => call<RecoveryRequestStatus>('POST', '/recovery/requests', b),
+  myRecovery: () => call<RecoveryRequestStatus>('GET', '/recovery/requests/mine'),
+  cancelRecovery: (id: string) => call<void>('DELETE', `/recovery/requests/${enc(id)}`),
+  recoveryShares: (id: string) => call<ReleasedSharesResponse>('GET', `/recovery/requests/${enc(id)}/shares`),
+  pendingRecoveries: () => call<PendingRecoveryItem[]>('GET', '/recovery/requests/pending'),
+  approveRecovery: (id: string, b: ApproveRecoveryRequest) => call<void>('POST', `/recovery/requests/${enc(id)}/approve`, b),
+  refuseRecovery: (id: string) => call<void>('POST', `/recovery/requests/${enc(id)}/refuse`),
 
   auditList: (beforeSeq?: number, limit = 50) =>
     call<AuditListResponse>('GET', `/audit?limit=${limit}${beforeSeq !== undefined ? `&beforeSeq=${beforeSeq}` : ''}`),

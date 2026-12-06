@@ -1,0 +1,12 @@
+{
+  "name": "@seyf/sandbox",
+  "private": true,
+  "description": "Bundled static-triage sandbox for recipient-consented detonation (#67). No dependencies; runs on Node's TypeScript support.",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/server.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

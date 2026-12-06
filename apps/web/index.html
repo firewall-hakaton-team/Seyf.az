@@ -7,6 +7,15 @@
     <meta name="color-scheme" content="dark light" />
     <meta name="description" content="Seyf: files encrypted in the browser. The server never sees them." />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- Installable on phones (PWA). Deliberately no service worker: it could keep serving old or
+         altered code after the server is fixed, and nothing in Seyf works offline anyway. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#050505" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Seyf" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
     <title>Seyf</title>
     <script type="module" src="/src/main.tsx"></script>
   </head>

@@ -14,18 +14,22 @@ log() { echo "[seyf-deploy] $*"; }
 mkdir -p "$DIR"
 trap 'rm -rf "$DIR"' ERR
 tar -xz -C "$DIR"
-IMAGES="seyf/api seyf/caddy seyf/keycloak"
 tagof() { case "$1" in seyf/keycloak) echo 26.8.2-local ;; *) echo local ;; esac; }
 # Read the manifest without evaluating it.
-val() { grep -E "^$1=" "$DIR/images.env" | head -n1 | cut -d= -f2-; }
-for k in IMAGE_API IMAGE_CADDY IMAGE_KEYCLOAK; do
+val() { grep -E "^$1=" "$DIR/images.env" | head -n1 | cut -d= -f2- || true; }
+IMAGES="seyf/api seyf/caddy seyf/keycloak"
+PAIRS="seyf/api:IMAGE_API seyf/caddy:IMAGE_CADDY seyf/keycloak:IMAGE_KEYCLOAK"
+# Optional images: present only in bundles from commits that have the service.
+if [[ -n "$(val IMAGE_SANDBOX)" ]]; then IMAGES="$IMAGES seyf/sandbox"; PAIRS="$PAIRS seyf/sandbox:IMAGE_SANDBOX"; fi
+for pair in $PAIRS; do
+  k="${pair#*:}"
   [[ "$(val "$k")" =~ ^ghcr\.io/[a-z0-9._/-]+@sha256:[0-9a-f]{64}$ ]] || { log "bad image reference for $k"; rm -rf "$DIR"; exit 1; }
 done
 # A throwaway registry login: the token expires when the CI run ends and is deleted here anyway.
 export DOCKER_CONFIG="$(mktemp -d)"
 trap 'rm -rf "$DOCKER_CONFIG"; rm -rf "$DIR"' ERR
 val REGISTRY_TOKEN | docker login ghcr.io -u "$(val REGISTRY_USER)" --password-stdin >/dev/null
-for pair in "seyf/api:IMAGE_API" "seyf/caddy:IMAGE_CADDY" "seyf/keycloak:IMAGE_KEYCLOAK"; do
+for pair in $PAIRS; do
   ref="$(val "${pair#*:}")"
   docker pull -q "$ref" >/dev/null
   docker tag "$ref" "${pair%%:*}:$(tagof "${pair%%:*}")"
@@ -37,7 +41,8 @@ rm -f "$DIR/images.env"
 log "images pulled"
 # Keep each release's images under its own tag, so a rollback starts the old code, not the new.
 for i in $IMAGES; do docker tag "$i:$(tagof "$i")" "$i:rel-$REL"; done
-use_release() { for i in $IMAGES; do docker tag "$i:rel-$1" "$i:$(tagof "$i")"; done; }
+# An older release may lack an optional image (it had no such service): skip what it does not have.
+use_release() { for i in $IMAGES; do docker image inspect "$i:rel-$1" >/dev/null 2>&1 && docker tag "$i:rel-$1" "$i:$(tagof "$i")"; done; return 0; }
 tar -xf "$DIR/files.tar" -C "$DIR" && rm -f "$DIR/files.tar"
 ln -sf "$BASE/shared/.env" "$DIR/.env"
 

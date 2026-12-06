@@ -17,16 +17,17 @@ import {
   IconScan,
   IconSearch,
   IconShieldCheck,
-  IconUpload,
   IconX,
-  IconCheck,
   IconInfo,
 } from '../components/Icons';
 import { TrustBadge } from '../components/Trust';
 import { VerifyDialog, type VerifyTarget } from '../components/VerifyDialog';
 import { ViewerFrame } from '../components/ViewerFrame';
+import { DropZone } from '../components/DropZone';
+import { DrawnTick, ProgressButton } from '../components/feedback';
 import { Badge, Banner, Button, CopyButton, Dialog, Fingerprint, LabelChip, PageHead, initials, More } from '../components/ui';
 import { api, ApiError, uploadWithRetry } from '../lib/api';
+import { armDocx, canaryUrl, CanaryError, isDocx, newCanary } from '../lib/canary';
 import { toArrayBuffer } from '../lib/bytes';
 import { useApp } from '../lib/context';
 import { ENV } from '../lib/env';
@@ -111,7 +112,6 @@ export function SendPage() {
   const [files, setFiles] = useState<PickedFile[]>([]);
   const bytes = useRef(new Map<string, Uint8Array>());
   const [fileError, setFileError] = useState<string | null>(null);
-  const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   /* policy check */
@@ -142,9 +142,11 @@ export function SendPage() {
   const [opens, setOpens] = useState(defaults('internal').opens);
   const [override, setOverride] = useState<OverrideReason | null>(null);
   const [wantReceipt, setWantReceipt] = useState(false);
+  const [wantCanary, setWantCanary] = useState(false);
 
   /* sending */
   const [stage, setStage] = useState<Stage | null>(null);
+  const [finished, setFinished] = useState(false); // the button shows its done state before the receipt
   const [uploadPct, setUploadPct] = useState(0);
   const [sendError, setSendError] = useState<string | null>(null);
   const [sent, setSent] = useState<Sent | null>(null);
@@ -321,6 +323,7 @@ export function SendPage() {
   const totalSize = files.reduce((n, f) => n + f.size, 0);
   const scanSubject = files.find((f) => f.scan.s === 'done' && f.scan.verdict === 'not-scanned') ?? files[0];
   const guestsRefused = guests.length > 0 && !rule.allowsGuests;
+  const canaryOk = files.length === 1 && isDocx(files[0]!.name, files[0]!.type);
   const canSend = files.length > 0 && recipients.length + guests.length > 0 && !guestsRefused && !blocked && scanSettled && (!needsOverride || override !== null) && stage === null;
 
   /* ---------- send ---------- */
@@ -339,6 +342,11 @@ export function SendPage() {
       const expiresAt = isoSeconds(new Date(t0 + expiry * 3_600_000));
       // Trust gate: only verified, pinned or first-contact keys reach the sealing step; a changed key
       // must have been accepted explicitly above (canSend is false while any recipient is 'changed').
+      // Leak canary (#68): only for a single DOCX. The armed copy is what gets encrypted; the token
+      // never leaves this browser except inside the file, the server gets only its hash.
+      const canary = canaryOk && wantCanary ? await newCanary() : null;
+      const armed = canary ? await armDocx(list[0]!.b!, canaryUrl(ENV.APP_ORIGIN, canary.token)) : null;
+      const plain = list.map(({ f, b }, i) => ({ f, b: i === 0 && armed ? armed : b! }));
       const out = encryptTransfer({
         transferId,
         sender: keys,
@@ -348,7 +356,7 @@ export function SendPage() {
         label,
         // A guest-only transfer names the sender as its only member recipient (crypto-spec section 10).
         recipients: (recipients.length ? recipients : [keys]).map((r) => ({ userId: r.userId, edPk: r.edPk, xPk: r.xPk })),
-        files: list.map(({ f, b }) => ({ file: b!, meta: { name: f.name, type: f.type, size: b!.length } })),
+        files: plain.map(({ f, b }) => ({ file: b, meta: { name: f.name, type: f.type, size: b.length } })),
         guests: guests.map(() => ({ linkId: randomUuidV4() })),
       });
 
@@ -383,6 +391,8 @@ export function SendPage() {
         code: g.code,
       }));
       const created = await api.createTransfer(body);
+      armed?.fill(0);
+      if (canary) await api.armCanary(transferId, { tokenHash: canary.tokenHash });
 
       current = 'upload';
       setStage('upload');
@@ -396,10 +406,18 @@ export function SendPage() {
       await db.putSent({ transferId, name: safeName, size: totalSize });
       for (const b of bytes.current.values()) b.fill(0);
       bytes.current.clear();
-      setSent({ transferId, name: safeName, recipients, guests: guestSecrets });
       setStage(null);
+      setFinished(true);
+      await new Promise((r) => window.setTimeout(r, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1100));
+      setFinished(false);
+      setSent({ transferId, name: safeName, recipients, guests: guestSecrets });
     } catch (e) {
       const where = STAGES.find((s) => s.id === current)?.title ?? current;
+      if (e instanceof CanaryError) {
+        setSendError(`Could not add a leak canary to this Word file (${e.message}). Untick “Arm a leak canary” to send it without one. Nothing was shared with anyone.`);
+        setStage(null);
+        return;
+      }
       const why = e instanceof ApiError ? `${e.code}${e.message && e.message !== e.code ? `: ${e.message}` : ''}` : e instanceof Error ? e.message : 'unknown error';
       setSendError(`${where} failed: ${why}. Nothing was shared with anyone.`);
       setStage(null);
@@ -413,6 +431,7 @@ export function SendPage() {
     setGuests([]);
     setGuestInput('');
     setOverride(null);
+    setWantCanary(false);
     chooseLabel('internal');
   };
 
@@ -448,29 +467,12 @@ export function SendPage() {
               </div>
             ))}
             {files.length >= SIZES.MAX_FILES ? null : (
-              <div
-                className={`dropzone ${over ? 'over' : ''}`}
-                role="button"
-                tabIndex={0}
-                onClick={() => input.current?.click()}
-                onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && input.current?.click()}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setOver(true);
-                }}
-                onDragLeave={() => setOver(false)}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setOver(false);
-                  void pick([...e.dataTransfer.files]);
-                }}
-              >
-                <IconUpload className="dz-glyph" />
-                <div className="strong">{files.length ? 'Add more files' : 'Drop files or click to choose'}</div>
-                <div className="muted small">
-                  Up to {SIZES.MAX_FILES} files, {formatBytes(MAX_FILE)} each, {formatBytes(MAX_TOTAL)} in all
-                </div>
-              </div>
+              <DropZone
+                title={files.length ? 'Add more files' : 'Drop files or click to choose'}
+                hint={`Up to ${SIZES.MAX_FILES} files, ${formatBytes(MAX_FILE)} each, ${formatBytes(MAX_TOTAL)} in all`}
+                onOpen={() => input.current?.click()}
+                onFiles={(fs) => void pick(fs)}
+              />
             )}
             <input
               ref={input}
@@ -676,6 +678,17 @@ export function SendPage() {
                 </span>
               </span>
             </label>
+            {canaryOk ? (
+              <label className="check">
+                <input type="checkbox" checked={wantCanary} onChange={(e) => setWantCanary(e.target.checked)} />
+                <span>
+                  Arm a leak canary
+                  <span className="field-hint">
+                    {' '}Adds an invisible link to this Word file before it is encrypted. Seyf’s viewer never follows it, but if a copy is opened in Word outside Seyf, you get an alert in your audit log. Only a hash of the link reaches the server.
+                  </span>
+                </span>
+              </label>
+            ) : null}
             {rule.requiresApproval ? (
               <p className="field-hint">A second person with the approver role must approve this transfer before the recipients can open it.</p>
             ) : null}
@@ -804,7 +817,7 @@ export function SendPage() {
                   const cls = me2 < idx ? 'ok' : me2 === idx ? 'running' : '';
                   return (
                     <li className={`step ${cls}`} key={s.id}>
-                      <span className="ind">{cls === 'ok' ? <IconCheck /> : null}</span>
+                      <span className="ind">{cls === 'ok' ? <DrawnTick /> : null}</span>
                       <span>
                         {s.title}
                         <span className="step-sub">{s.id === 'upload' && stage === 'upload' ? `${Math.round(uploadPct * 100)}%` : s.sub}</span>
@@ -818,9 +831,14 @@ export function SendPage() {
             {stage === 'upload' ? <progress className="bar" max={1} value={uploadPct} /> : stage ? <div className="bar-indeterminate" /> : null}
             {sendError ? <Banner tone="danger" title={sendError} /> : null}
 
-            <Button variant="primary" size="lg" block disabled={!canSend} busy={stage !== null} onClick={() => void send()}>
-              Encrypt and send
-            </Button>
+            <ProgressButton
+              state={finished ? 'done' : stage !== null ? 'busy' : 'idle'}
+              progress={stage === 'encrypt' ? 0.12 : stage === 'register' ? 0.25 : stage === 'upload' ? 0.25 + 0.65 * uploadPct : stage === 'complete' ? 0.95 : 1}
+              label="Encrypt and send"
+              doneLabel="Sent"
+              disabled={!canSend}
+              onClick={() => void send()}
+            />
             {!canSend && stage === null ? <p className="muted tiny">{whyDisabled(files.length > 0, recipients.length + guests.length, blocked, scan, needsOverride && !override, guestsRefused)}</p> : null}
           </div>
           <div className="card-foot small">

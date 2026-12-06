@@ -347,3 +347,40 @@ export function ownsDriveFile(p: WithUserId | null | undefined, f: DriveFileFact
 export function ownsDriveFolder(p: WithUserId | null | undefined, f: DriveFileFacts | null | undefined): boolean {
   return ownsDriveFile(p, f) && f!.mime === STORAGE_DIR_MIME;
 }
+
+/* ---------------- Guardian recovery (crypto-spec section 15) ---------------- */
+
+/** Exactly SIZES.GUARDIANS distinct guardians, none the caller. Key checks happen against the database. */
+export function checkGuardianSet(callerId: string, guardianIds: readonly string[]): void {
+  if (guardianIds.length !== SIZES.GUARDIANS) deny(`exactly ${SIZES.GUARDIANS} guardians`);
+  if (new Set(guardianIds).size !== guardianIds.length) deny('duplicate guardian');
+  if (guardianIds.some((g) => sameId(g, callerId))) deny('you cannot be your own guardian');
+}
+
+export interface RecoveryRequestFacts {
+  owner_id?: string | null;
+  closed_at?: Date | null;
+  expires_at?: Date | null;
+}
+
+export function isRecoveryOwner(p: WithUserId | null | undefined, r: RecoveryRequestFacts | null | undefined): boolean {
+  return !!r && sameId(p?.userId, r.owner_id);
+}
+
+/** A guardian of a request is the holder of a share in that request's setup; the owner never is. */
+export function isRecoveryGuardian(
+  p: WithUserId | null | undefined,
+  r: RecoveryRequestFacts | null | undefined,
+  share: { guardian_id?: string | null } | null | undefined,
+): boolean {
+  return !!r && !!share && sameId(p?.userId, share.guardian_id) && !sameId(p?.userId, r.owner_id);
+}
+
+export function isRecoveryOpen(r: RecoveryRequestFacts | null | undefined, now: Date): boolean {
+  return !!r && (r.closed_at ?? null) === null && !!r.expires_at && r.expires_at.getTime() > now.getTime();
+}
+
+/** Shares are released only at or above the threshold. Two approvals release nothing. */
+export function canReleaseShares(approvals: number): boolean {
+  return Number.isInteger(approvals) && approvals >= SIZES.GUARDIAN_THRESHOLD;
+}
