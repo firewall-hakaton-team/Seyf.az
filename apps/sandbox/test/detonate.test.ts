@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findingsFromReport, isRunnable, parseId, sandboxName, wsbConfig } from '../src/detonate.ts';
+import { findingsFromReport, isRunnable, parseId, runAs, sandboxName, wsbConfig } from '../src/detonate.ts';
 import { combine } from '../src/server.ts';
 
 const MZ = Buffer.from([0x4d, 0x5a, 0, 0]);
@@ -49,4 +49,9 @@ test('verdict: persistence is malicious, a quiet executable is not', () => {
 test('parses the id from wsb start --raw', () => {
   assert.equal(parseId('{ "Id": "41854dab-928c-424b-831a-4bcdc98c10fc" }'), '41854dab-928c-424b-831a-4bcdc98c10fc');
   assert.throws(() => parseId('error'));
+});
+
+test('the monitor runs as SYSTEM headless, in the logged-on session only when the window is shown', () => {
+  assert.equal(runAs(false), 'System');
+  assert.equal(runAs(true), 'ExistingLogin');
 });
