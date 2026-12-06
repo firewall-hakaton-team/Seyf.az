@@ -147,7 +147,7 @@ Status: research input for the redesign. Researched December 2026.
 
 Where the redesign follows the decisions above, and where it differs and why.
 
-- **1, 2. Navigation and the one primary action.** Built. Inbox stays first (it is where shared files land), then My files, Sent, File requests; Contacts, Guardian requests and the role pages sit under "People and keys". The sidebar button keeps the existing name "New transfer". It is the only filled button on a screen; on pages with their own main action (New transfer, opening a file, File requests, Audit log) it turns into a plain button. No separate "Upload" variant on My files: Upload there is a normal button.
+- **1, 2. Navigation and the one primary action.** Built. Inbox stays first (it is where shared files land), then My files, Sent, File requests; Contacts, Guardian requests and the role pages follow after a gap (no section label). The sidebar button keeps the existing name "New transfer". It is the only filled button on a screen; on pages with their own main action (New transfer, opening a file, File requests, Audit log) it turns into a plain button. No separate "Upload" variant on My files: Upload there is a normal button.
 - **3. Quiet security status.** Built: one "End-to-end encrypted" line in the sidebar footer, linking to Settings → Security. The fingerprint, the audit check and the key history moved there, each with one sentence. The loud banner when the audit history changes stays.
 - **4. Contacts.** Partly. The list shows Verified / Not verified, but keeps each fingerprint in the row, because comparing it is how you verify.
 - **5. Windows app.** Built: account menu → Get the Windows app, Settings → Devices, and a one-time dismissible hint on My files. The download button appears when the build sets `VITE_WINDOWS_APP_URL`; otherwise the page says the IT team provides the installer.
@@ -155,8 +155,42 @@ Where the redesign follows the decisions above, and where it differs and why.
 - **7. Summary.** Built for the form: files and recipients listed (first three, then "+ N more"), long names cut with an ellipsis and shown in full on hover, the resolved expiry date, opens, watermark, content check.
 - **8, 9. Expiry.** Presets 1 day, 7 days (default), 30 days, filtered by the label's maximum, plus Custom (date and time, at least 5 minutes ahead, no later than the label allows). The resolved date shows under the control and in the summary. **No "Never"**: every label has a maximum lifetime (24 hours to 30 days) and the server rejects anything later. Changing expiry after sending is not built (it needs a new API).
 - **10. Empty states.** One sentence and, where useful, one action.
-- **11. Motion.** The entrance choreography and count-ups are gone. What is left: hover/focus colour changes (120 ms), the dialog fade (180 ms), the phone drawer slide, spinners. All of it is off under prefers-reduced-motion.
+- **11. Motion.** The entrance choreography and count-ups are gone. One authored moment remains: the dial on the sign-in page turns once (right, left, right) and settles. Everything else: hover/focus colour changes (120 ms), the dialog fade (180 ms), the phone drawer slide, spinners. All of it is off under prefers-reduced-motion.
 - **12. Density and type.** IBM Plex Sans with Plex Mono for fingerprints and codes; three weights; tabular figures in tables.
+
+## Visual direction, second pass
+
+The first rebuild was calm but generic: an off-white canvas, a stock blue accent and the same white card on every screen. It could have been any SaaS product. The second pass takes its look from the object the product is named after.
+
+**Trend check (late 2026).** We looked at the daily tools and trust products that set the bar: Linear, Raycast, Vercel, Attio, Mercury, 1Password and Proton Drive (screens in [references/](references/)). They share these traits:
+
+- A strong surface colour that carries the brand, so the accent can stay rare. Examples: Linear's near-black, Raycast's black, Mercury's photographic sky, 1Password's navy.
+- One saturated accent used for one thing: the main action or the current state.
+- Dense, plain tables and lists. No decoration in the working area; the brand lives in the frame, the first screen and one detail.
+- One memorable hero object on the first screen: Vercel's triangle, Raycast's red slashes, Linear's product shot. It is shown once, not repeated on every page.
+
+**The object.** *Seyf* is Azerbaijani for safe. An old safe is steel painted in deep green enamel, with a brass combination dial and a brass handle. That gives the palette and the signature:
+
+| Token | Hex | OKLCH | Used for |
+| --- | --- | --- | --- |
+| enamel | `#0A2B1E` | 0.26 0.045 165 | The sidebar, the phone header, the sign-in door, the Send summary. The same in both themes. |
+| brass | `#E5BE77` | 0.82 0.10 82 | Only on enamel: the logo mark, the current page icon, the main action, the dial. |
+| accent (light) | `#1B5A43` | 0.42 0.075 165 | Enamel lifted for use on paper: buttons, links, focus. |
+| paper | `#F3F7F4` | 0.972 0.005 150 | The page background. Cool, faintly green: not cream, not grey. |
+| ink | `#121E18` | 0.22 0.02 165 | Text. Green-black, so it belongs to the enamel. |
+
+Rule: **brass on enamel, enamel on paper.** Labels keep their meaning colours (grey, green, amber, garnet). Every text pair passes WCAG AA, including the enamel and brass pairs; `node design/build-tokens.mjs` checks this.
+
+**The signature: the dial.**
+- The sign-in page is split. On the left is the safe door: enamel, with a large combination dial that turns once on load and then settles. On the right is the form, on paper.
+- While files encrypt and upload, the send button shows a small dial whose ticks light up with progress.
+- The Send summary is an enamel panel. Its one brass button is the safe's handle.
+
+Nothing else moves, and the dial is still under prefers-reduced-motion.
+
+**Removed as AI tells:** middle-dot meta strings ("A · B · C"), the "People and keys" section label, the "Ready to open" pill repeated on every inbox row (now only exceptions get a badge, and files expiring within a day show their countdown in amber), the stock blue.
+
+**Skills consulted** (read as checklists, not run): Anthropic `frontend-design`, `impeccable` (pbakaus), `taste-skill` (Leonxlnx), Emil Kowalski's design-engineering skills, `hallmark` (nutlope).
 
 ## Sources
 
@@ -200,3 +234,15 @@ Where the redesign follows the decisions above, and where it differs and why.
 - https://linear.app/changelog/2024-12-18-personalized-sidebar
 - https://linear.app/changelog/2026-03-12-ui-refresh
 - https://vercel.com/design/guidelines
+- https://linear.app/
+- https://www.raycast.com/
+- https://vercel.com/
+- https://attio.com/
+- https://mercury.com/
+- https://1password.com/
+- https://proton.me/drive
+- https://github.com/anthropics/skills (frontend-design)
+- https://github.com/pbakaus/impeccable
+- https://github.com/Leonxlnx/taste-skill
+- https://github.com/emilkowalski/skill
+- https://github.com/nutlope/hallmark
