@@ -386,68 +386,170 @@ a {
   stroke-linejoin: round;
 }
 
-/* theme switch: sun on the left, moon on the right, a knob that slides to the active side */
-.nt-theme {
+/* theme switch: a small sky. Day: a sun with a halo and clouds; night: the knob slides over, a moon rolls in over
+   the sun, the sky fades to navy, the clouds sink away and the stars drop in. Transform and opacity only. */
+.dn {
+  --dn-ease: cubic-bezier(0.56, -0.35, 0.22, 1.35);
   position: relative;
   display: block;
-  width: 60px;
+  width: 64px;
   height: 32px;
   padding: 0;
-  border: 1px solid var(--v-line);
+  border: 0;
   border-radius: 16px;
-  background: var(--v-inner);
-  color: var(--v-gray);
+  overflow: hidden;
+  isolation: isolate;
   cursor: pointer;
-  transition: border-color 160ms var(--ease-out);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.25), 0 0 0 1px rgb(var(--ch) / 0.1);
   -webkit-tap-highlight-color: transparent;
 }
-.nt-theme:hover {
-  border-color: rgb(var(--ch) / 0.3);
-}
-.nt-theme:focus-visible {
+.dn:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
-.nt-theme-ico {
+.dn-sky,
+.dn-night {
+  position: absolute;
+  inset: 0;
+}
+.dn-sky {
+  background: linear-gradient(180deg, #7fb6f5 0%, #b9d9fb 100%);
+}
+.dn-night {
+  background: linear-gradient(180deg, #121733 0%, #262d52 100%);
+  opacity: 0;
+  transition: opacity 420ms ease;
+}
+.dn.on .dn-night {
+  opacity: 1;
+}
+/* two soft rings around the sun; they travel with the knob */
+.dn-halo {
   position: absolute;
   top: 50%;
-  display: grid;
-  width: 14px;
-  height: 14px;
-  margin-top: -7px;
-  opacity: 0.7;
+  left: 3px;
+  width: 26px;
+  height: 26px;
+  margin-top: -13px;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 7px rgba(255, 255, 255, 0.16),
+    0 0 0 14px rgba(255, 255, 255, 0.09);
+  transition: transform 520ms var(--dn-ease), opacity 420ms ease;
 }
-.nt-theme-ico.sun {
-  left: 8px;
+.dn.on .dn-halo {
+  transform: translateX(32px);
+  opacity: 0.55;
 }
-.nt-theme-ico.moon {
-  right: 8px;
+.dn-clouds i {
+  position: absolute;
+  height: 9px;
+  border-radius: 5px;
+  background: #fff;
+  box-shadow: 4px -4px 0 1px #fff;
+  transition: transform 460ms var(--dn-ease), opacity 300ms ease;
 }
-.nt-theme-ico svg,
-.nt-theme-knob svg {
-  width: 14px;
-  height: 14px;
+.dn-clouds i:nth-child(1) {
+  right: 9px;
+  bottom: 6px;
+  width: 15px;
 }
-.nt-theme-knob {
+.dn-clouds i:nth-child(2) {
+  right: 20px;
+  bottom: 2px;
+  width: 11px;
+  opacity: 0.85;
+  transition-delay: 40ms;
+}
+.dn.on .dn-clouds i {
+  transform: translateY(18px);
+  opacity: 0;
+}
+.dn-stars i {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: #fff;
+  opacity: 0;
+  transform: translateY(-14px);
+  transition: transform 420ms var(--dn-ease), opacity 300ms ease;
+}
+.dn-stars i:nth-child(1) { left: 8px; top: 7px; transition-delay: 60ms; }
+.dn-stars i:nth-child(2) { left: 17px; top: 16px; width: 1.5px; height: 1.5px; transition-delay: 110ms; }
+.dn-stars i:nth-child(3) { left: 24px; top: 6px; width: 2.5px; height: 2.5px; transition-delay: 160ms; }
+.dn-stars i:nth-child(4) { left: 12px; top: 23px; width: 1.5px; height: 1.5px; transition-delay: 210ms; }
+.dn-stars i:nth-child(5) { left: 27px; top: 21px; transition-delay: 260ms; }
+.dn.on .dn-stars i {
+  opacity: 0.95;
+  transform: none;
+}
+/* the knob: a sun; the moon (with craters) rolls in over it */
+.dn-knob {
   position: absolute;
   top: 3px;
   left: 3px;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
+  z-index: 2;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
-  background: var(--text);
-  color: var(--bg);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-  transition: transform 220ms var(--ease-out);
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transition: transform 520ms var(--dn-ease);
 }
-.nt-theme.on .nt-theme-knob {
-  transform: translateX(28px);
+/* the sun is its own layer so it can fade out under the moon (no yellow rim at night) */
+.dn-knob::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, #fff3b0 0%, #ffd24a 45%, #f4b21d 100%);
+  box-shadow: inset -2px -2px 3px rgba(160, 100, 0, 0.35);
+  transition: opacity 80ms ease;
+}
+.dn.on .dn-knob::before {
+  opacity: 0;
+  transition: opacity 200ms ease 320ms;
+}
+.dn.on .dn-knob {
+  transform: translateX(32px);
+}
+.dn-moon {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, #f4f5fa 0%, #d5d9e6 60%, #b7bdcf 100%);
+  box-shadow: inset -2px -2px 3px rgba(60, 70, 100, 0.35);
+  opacity: 0;
+  transform: translateX(100%) rotate(90deg);
+  transition: transform 520ms var(--dn-ease), opacity 160ms ease;
+}
+.dn.on .dn-moon {
+  opacity: 1;
+  transform: none;
+  transition: transform 520ms var(--dn-ease), opacity 120ms ease;
+}
+.dn-moon i {
+  position: absolute;
+  border-radius: 50%;
+  background: #b3b9cc;
+  box-shadow: inset 1px 1px 1px rgba(60, 70, 100, 0.35);
+}
+.dn-moon i:nth-child(1) { left: 6px; top: 8px; width: 7px; height: 7px; }
+.dn-moon i:nth-child(2) { left: 15px; top: 15px; width: 5px; height: 5px; }
+.dn-moon i:nth-child(3) { left: 13px; top: 5px; width: 3.5px; height: 3.5px; }
+@media (hover: hover) and (pointer: fine) {
+  .dn:hover .dn-halo {
+    transform: scale(1.08);
+  }
+  .dn.on:hover .dn-halo {
+    transform: translateX(32px) scale(1.08);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .nt-theme-knob {
-    transition: none;
+  .dn *,
+  .dn *::before {
+    transition: none !important;
   }
 }
 
