@@ -180,19 +180,6 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
     background: radial-gradient(closest-side at 50% 52%, rgba(218, 244, 63, 0.22), transparent 70%), linear-gradient(90deg, #0b1002, #050505);
     text-align: center;
   }
-  /* a soft beam of light circling behind the rings */
-  .si-sweep {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 150%;
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background: conic-gradient(from 0deg, transparent 0deg 290deg, rgba(218, 244, 63, 0.1) 345deg, rgba(218, 244, 63, 0.02) 360deg);
-    transform: translate(-50%, -50%);
-    will-change: transform;
-    animation: si-sweep 14s linear infinite;
-  }
   /* the stack turns slowly; inside it, each ring twists a little further than the one outside it,
      into a spiral and back. Every ring is its own layer and only transform changes: nothing is redrawn. */
   .si-rings {
@@ -273,17 +260,8 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
     transform: rotate(var(--tw, 0deg));
   }
 }
-@keyframes si-sweep {
-  from {
-    transform: translate(-50%, -50%) rotate(0deg);
-  }
-  to {
-    transform: translate(-50%, -50%) rotate(360deg);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .si-card,
-  .si-sweep,
   .si-rings,
   .si-ring {
     animation: none;

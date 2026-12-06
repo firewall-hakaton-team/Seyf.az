@@ -147,7 +147,6 @@
 <body id="keycloak-bg" class="${properties.kcBodyClass!} seyf" data-page-id="login-${pageId}">
 <div class="si">
   <div class="si-art" aria-hidden="true">
-    <div class="si-sweep"></div>
     <div class="si-rings">
       <#list 0..8 as i>
         <#assign size = 400 - i * 40>

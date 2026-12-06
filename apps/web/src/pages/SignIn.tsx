@@ -57,7 +57,6 @@ function useSpeedUpOnHover(ref: RefObject<HTMLElement | null>) {
 function Art() {
   return (
     <>
-      <div className="si-sweep" aria-hidden="true" />
       <div className="si-rings" aria-hidden="true">
         {SQUARES.map((i) => (
           <Ring key={i} i={i} />
