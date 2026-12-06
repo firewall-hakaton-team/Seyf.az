@@ -100,14 +100,12 @@ async function userContext(browser, tag) {
 
 async function login(page, username) {
   await page.goto(APP + '/');
-  // the app's sign-in screen first; the email only pre-fills Keycloak's own page (login_hint)
-  await page.getByRole('textbox', { name: 'Email' }).fill(`${username}@seyf.local`, { timeout: 30000 });
-  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL(/auth\.seyf\.localhost/, { timeout: 30000 });
+  // No session: the app goes straight to Keycloak, served on the app origin under /auth.
+  await page.waitForURL(/^https:\/\/seyf\.localhost\/auth\//, { timeout: 30000 });
   await page.locator('#username').fill(username);
   await page.locator('#password').fill(PASSWORD);
   await page.locator('#kc-login').click();
-  await page.waitForURL(/^https:\/\/seyf\.localhost\//, { timeout: 30000 });
+  await page.waitForURL((u) => u.origin === 'https://seyf.localhost' && !u.pathname.startsWith('/auth/') && u.pathname !== '/callback', { timeout: 30000 });
 }
 
 async function onboard(page, name) {
@@ -122,7 +120,7 @@ async function onboard(page, name) {
     await page.locator('.retype input').nth(i).fill(groups[Number(labels[i].replace('Group ', '')) - 1].toLowerCase());
   }
   await page.getByRole('button', { name: 'Register my keys' }).click();
-  await page.getByRole('heading', { name: 'Files sent to you' }).waitFor({ timeout: 30000 });
+  await page.getByRole('heading', { name: 'Files sent to you', exact: true }).waitFor({ timeout: 30000 });
 }
 
 async function loginAndEnrol(browser, user) {
@@ -130,7 +128,7 @@ async function loginAndEnrol(browser, user) {
   await login(u.page, user);
   // Wait until the app has decided: first-time onboarding, or the inbox of an enrolled device.
   const create = u.page.getByRole('button', { name: 'Create keys' });
-  const inbox = u.page.getByRole('heading', { name: 'Files sent to you' });
+  const inbox = u.page.getByRole('heading', { name: 'Files sent to you', exact: true });
   const restore = u.page.getByText('Your keys are not in this browser');
   await create.or(inbox).or(restore).first().waitFor({ timeout: 30000 });
   if (await create.isVisible()) await onboard(u.page, user);
@@ -456,7 +454,7 @@ try {
     await L2.page.getByText('2 of 3 guardians approved').waitFor({ timeout: 30000 });
     ok('guardians: two approvals restore nothing', await L2.page.getByText('Your keys are not in this browser').isVisible());
     await approveAs(N, 'nigar');
-    await L2.page.getByRole('heading', { name: 'Files sent to you' }).waitFor({ timeout: 30000 });
+    await L2.page.getByRole('heading', { name: 'Files sent to you', exact: true }).waitFor({ timeout: 30000 });
     await shot(L2.page, 'leyla-restored-by-guardians');
     ok('guardians: third approval → the new device rebuilds Leyla\'s keys (checked against her key record)', true);
     await L2.ctx.close();
@@ -504,11 +502,11 @@ try {
   await R.page.getByRole('checkbox', { name: /I understand/ }).check();
   await shot(R.page, 'rauf-sandbox-consent');
   await R.page.getByRole('button', { name: 'Send to sandbox' }).click();
-  const sbx = R.page.getByText(/^(Malicious|Suspicious|Nothing harmful)/);
+  const sbx = R.page.locator('.sbx-verdict-word');
   await sbx.waitFor({ timeout: 120000 });
   const sbxText = await R.page.locator('section[aria-label="Sandbox detonation"]').innerText();
   await shot(R.page, 'rauf-sandbox-verdict');
-  ok('rauf: consented sandbox flags the armed DOCX (external relationship)', /Suspicious/.test(sbxText) && /loads something from outside/.test(sbxText), sbxText.split('\n').slice(0, 3).join(' | '));
+  ok('rauf: consented sandbox flags the armed DOCX (external relationship)', (await sbx.innerText()) === 'Suspicious' && /loads something from outside/i.test(sbxText), sbxText.split('\n').slice(0, 3).join(' | '));
 
   /* 6. Auditor verifies the chain */
   const A = await loginAndEnrol(browser, 'audit');

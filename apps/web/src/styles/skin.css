@@ -386,52 +386,67 @@ a {
   stroke-linejoin: round;
 }
 
-/* theme button: a sun whose rays fold away while a bite slides over it, leaving a moon
-   (after web.dev "Building a theme switch component"). Transform/opacity only. */
+/* theme switch: sun on the left, moon on the right, a knob that slides to the active side */
 .nt-theme {
+  position: relative;
+  display: block;
+  width: 60px;
+  height: 32px;
   padding: 0;
-  border: 0;
-  background: transparent;
+  border: 1px solid var(--v-line);
+  border-radius: 16px;
+  background: var(--v-inner);
+  color: var(--v-gray);
   cursor: pointer;
+  transition: border-color 160ms var(--ease-out);
   -webkit-tap-highlight-color: transparent;
 }
-.nt-theme svg {
-  width: 20px;
-  height: 20px;
-  overflow: visible;
+.nt-theme:hover {
+  border-color: rgb(var(--ch) / 0.3);
 }
-.sm-body,
-.sm-bite,
-.sm-rays {
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: transform 320ms var(--ease-out), opacity 220ms var(--ease-out);
+.nt-theme:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
-.sm-body {
-  fill: currentColor;
+.nt-theme-ico {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  width: 14px;
+  height: 14px;
+  margin-top: -7px;
+  opacity: 0.7;
 }
-.sm-bite {
-  transform: translate(8px, -8px);
+.nt-theme-ico.sun {
+  left: 8px;
 }
-.sm-rays {
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
+.nt-theme-ico.moon {
+  right: 8px;
 }
-.nt-theme.on .sm-body {
-  transform: scale(1.55);
+.nt-theme-ico svg,
+.nt-theme-knob svg {
+  width: 14px;
+  height: 14px;
 }
-.nt-theme.on .sm-bite {
-  transform: translate(0, 0);
+.nt-theme-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: transform 220ms var(--ease-out);
 }
-.nt-theme.on .sm-rays {
-  opacity: 0;
-  transform: rotate(-30deg) scale(0.5);
+.nt-theme.on .nt-theme-knob {
+  transform: translateX(28px);
 }
 @media (prefers-reduced-motion: reduce) {
-  .sm-body,
-  .sm-bite,
-  .sm-rays {
+  .nt-theme-knob {
     transition: none;
   }
 }
@@ -505,13 +520,10 @@ a {
   width: 280px;
   padding: 8px;
   border-radius: 20px;
-  background:
-    linear-gradient(160deg, rgb(var(--ch) / 0.12), rgb(var(--ch) / 0.03) 45%, rgb(var(--ch) / 0.06)),
-    var(--pop-bg);
-  backdrop-filter: blur(28px) saturate(1.35);
-  box-shadow:
-    inset 0 1px 0 rgb(var(--ch) / 0.2),
-    0 30px 60px -20px rgba(0, 0, 0, 0.8);
+  /* solid: the page must not show through a menu */
+  background: var(--surface);
+  border: 1px solid var(--v-line);
+  box-shadow: 0 24px 48px -20px rgba(0, 0, 0, 0.6);
   transform-origin: top right;
   animation: nt-pop-in 200ms var(--ease-out);
 }
@@ -535,6 +547,92 @@ a {
   line-height: 1.5;
   color: var(--text);
   overflow-wrap: anywhere;
+}
+/* notifications: the bell's panel */
+.nt-bell-btn {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.nt-dot {
+  position: absolute;
+  top: 3px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+.nt-notes {
+  width: 320px;
+}
+.nt-notes-head {
+  padding: 8px 12px 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.nt-notes-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nt-notes-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 14px 12px 16px;
+  font-size: 13px;
+  color: var(--v-gray);
+}
+.nt-notes-empty b {
+  color: var(--text);
+  font-weight: 600;
+}
+.nt-note {
+  align-items: flex-start;
+  text-decoration: none;
+}
+.nt-note-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.nt-note-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.nt-note-text b {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nt-note-text span {
+  font-size: 12px;
+  color: var(--v-gray);
+}
+.nt-notes-all {
+  justify-content: center;
+  margin-top: 4px;
+  border-top: 1px solid var(--v-line);
+  border-radius: 0 0 14px 14px;
+  color: var(--v-gray);
+  text-decoration: none;
 }
 .nt-pop-row {
   display: flex;
@@ -3195,7 +3293,7 @@ a.appdl-row:hover {
   position: relative;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0 18px;
+  gap: 34px 18px;
   margin: 8px 0 0;
   padding: 0;
   list-style: none;
@@ -3203,7 +3301,7 @@ a.appdl-row:hover {
 .lc-cell {
   position: relative;
   min-width: 0;
-  padding-top: 10px;
+  padding-top: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3230,22 +3328,16 @@ a.appdl-row:hover {
 .lc-wire svg path {
   vector-effect: non-scaling-stroke;
 }
+/* the clothespin on the card (.lc-string) marks the spot now; this old ring stays hidden */
 .lc-pin {
-  position: absolute;
-  left: 50%;
-  top: 2px;
-  width: 8px;
-  height: 8px;
-  margin-left: -4px;
-  border-radius: 50%;
-  background: #fbfbfb;
-  box-shadow: 0 0 0 1.5px #8d8d96;
+  display: none;
 }
 .lc {
   position: relative;
   width: 100%;
   max-width: 230px;
-  margin-top: calc(var(--lift, 0px) + 6px);
+  /* the card's pivot is the rope itself: the pin always sits on the line */
+  margin-top: 0;
   cursor: pointer;
   perspective: 900px;
   animation: lc-drop 600ms var(--ease-out) both;
@@ -3262,29 +3354,40 @@ a.appdl-row:hover {
   transform-origin: 50% 0;
   will-change: transform;
 }
+/* a wooden clothespin: two halves with a seam, a metal spring band; the rope runs through its upper part
+   and its jaws bite the top edge of the card */
 .lc-string {
+  position: relative;
+  z-index: 4;
   display: block;
-  width: 1.5px;
-  height: var(--drop, 30px);
+  width: 12px;
+  height: 36px;
   margin: 0 auto;
-  background: #8d8d96;
+  border-radius: 3px 3px 4px 4px;
+  background: linear-gradient(90deg, #d8c29c 0 44%, #9c8460 44% 56%, #d8c29c 56% 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 2px 4px rgba(0, 0, 0, 0.35);
+}
+.lc-string::after {
+  content: '';
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  top: 15px;
+  height: 5px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #b9b9c2, #6e6e78);
 }
 .lc-tilt {
   position: relative;
+  /* the jaws overlap the card by 14px */
+  margin-top: -14px;
   transform: rotate(var(--tilt, 0deg));
   transform-origin: 50% 0;
 }
 .lc-clip {
-  position: absolute;
-  left: 50%;
-  top: -7px;
-  z-index: 3;
-  width: 12px;
-  height: 12px;
-  margin-left: -6px;
-  border-radius: 50%;
-  background: #f4f4f6;
-  box-shadow: 0 0 0 1.5px #8d8d96, 0 2px 4px rgba(0, 0, 0, 0.2);
+  display: none;
 }
 .lc-flip {
   position: relative;
@@ -3496,11 +3599,11 @@ a.appdl-row:hover {
 }
 
 @media (max-width: 980px) {
-  .lanyard-rack { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 16px; }
+  .lanyard-rack { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 30px; }
 }
 @media (max-width: 520px) {
   .lanyard { padding: 20px 16px 16px; }
-  .lanyard-rack { gap: 0 10px; }
+  .lanyard-rack { gap: 26px 10px; }
   .lc-art { height: 84px; font-size: 30px; }
   .lc-face { padding: 10px; }
 }
@@ -3536,8 +3639,6 @@ a.appdl-row:hover {
 .lanyard .empty,
 .lanyard .skeleton { color: #f2f2f5; }
 .lc-wire svg { stroke: #5d5d68; }
-.lc-pin { background: #0c0c0f; box-shadow: 0 0 0 1.5px #8d8d98; }
-.lc-string { background: #6d6d78; }
 .lc-face { box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 18px 34px -14px rgba(0, 0, 0, 0.8); }
 
 /* ---- a card pulled off its pin ---- */
@@ -3765,7 +3866,7 @@ a.appdl-row:hover {
   transition: opacity 200ms var(--ease-out);
 }
 .lc.hung .lc-pin2 {
-  opacity: 1;
+  opacity: 0; /* the clothespin shows where it hangs */
 }
 .lc.hung {
   z-index: 5;

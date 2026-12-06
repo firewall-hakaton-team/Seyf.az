@@ -78,7 +78,7 @@
                 <TextBlock Classes="small muted" Text="API address" />
                 <TextBox Text="{Binding ApiBase}" Watermark="https://seyf.example/api" />
                 <TextBlock Classes="small muted" Text="Sign-in address" Margin="0,4,0,0" />
-                <TextBox Text="{Binding Issuer}" Watermark="https://auth.seyf.example/realms/seyf" />
+                <TextBox Text="{Binding Issuer}" Watermark="https://seyf.example/auth/realms/seyf" />
               </StackPanel>
               <StackPanel Spacing="8">
                 <TextBlock Classes="label" Text="Server certificate" />

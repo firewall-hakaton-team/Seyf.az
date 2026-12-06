@@ -10,6 +10,7 @@ import {
   SANDBOX_CONSENT_VALUE,
   SANDBOX_MAX_BYTES,
   SANDBOX_VERDICTS,
+  type SandboxReputation,
   type SandboxResultResponse,
   type SandboxSubmitResponse,
   type SandboxVerdict,
@@ -44,6 +45,30 @@ interface SubmissionRow {
   status: 'pending' | 'done';
   verdict: SandboxVerdict | null;
   findings: string[] | null;
+  reputation: SandboxReputation | null;
+  created_at: Date;
+  done_at: Date | null;
+}
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+const nonNeg = (v: unknown) => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 10_000 ? v : undefined);
+
+/** The sandbox's reputation answer, reduced to known fields of known types; the link is rebuilt, never passed on. */
+export function cleanReputation(v: unknown, sha256Hex: string): SandboxReputation | null {
+  if (!v || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  if (r.source !== 'virustotal' || !['found', 'not-found', 'unavailable'].includes(r.status as string)) return null;
+  const out: SandboxReputation = { source: 'virustotal', status: r.status as SandboxReputation['status'] };
+  if (out.status === 'found') {
+    out.malicious = nonNeg(r.malicious) ?? 0;
+    out.suspicious = nonNeg(r.suspicious) ?? 0;
+    out.engines = nonNeg(r.engines) ?? 0;
+    out.label = typeof r.label === 'string' ? r.label.replace(/[^\x20-\x7e]+/g, ' ').trim().slice(0, 80) || null : null;
+    const t = typeof r.scannedAt === 'string' ? Date.parse(r.scannedAt) : NaN;
+    out.scannedAt = Number.isFinite(t) ? new Date(t).toISOString() : null;
+  }
+  if (out.status !== 'unavailable' && SHA256_HEX.test(sha256Hex)) out.link = `https://www.virustotal.com/gui/file/${sha256Hex}`;
+  return out;
 }
 
 @Injectable()
@@ -102,7 +127,7 @@ export class SandboxService {
   async result(p: Principal, transferId: string, submissionId: string): Promise<SandboxResultResponse> {
     requireUser(p);
     const r = await this.db.query<SubmissionRow>(
-      `SELECT id, sandbox_ref, sha256, status, verdict, findings FROM sandbox_submission
+      `SELECT id, sandbox_ref, sha256, status, verdict, findings, reputation, created_at, done_at FROM sandbox_submission
         WHERE id = $1 AND transfer_id = $2 AND user_id = $3`,
       [submissionId, transferId, p.userId],
     );
@@ -120,16 +145,18 @@ export class SandboxService {
       ? res.findings.filter((f): f is string => typeof f === 'string').slice(0, MAX_FINDINGS).map((f) => f.replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, FINDING_MAX))
       : [];
 
+    const reputation = cleanReputation(res.reputation, row.sha256.toString('hex'));
+
     return this.db.tx(async (c) => {
       const u = await c.query<SubmissionRow>(
-        `UPDATE sandbox_submission SET status = 'done', verdict = $2, findings = $3::jsonb, done_at = clock_timestamp()
+        `UPDATE sandbox_submission SET status = 'done', verdict = $2, findings = $3::jsonb, reputation = $4::jsonb, done_at = clock_timestamp()
           WHERE id = $1 AND status = 'pending'
-          RETURNING id, sandbox_ref, sha256, status, verdict, findings`,
-        [row.id, verdict, JSON.stringify(findings)],
+          RETURNING id, sandbox_ref, sha256, status, verdict, findings, reputation, created_at, done_at`,
+        [row.id, verdict, JSON.stringify(findings), reputation ? JSON.stringify(reputation) : null],
       );
       // A concurrent poll stored it first: answer with what it stored, audit nothing more.
       if (u.rowCount !== 1) {
-        const again = await c.query<SubmissionRow>('SELECT id, sandbox_ref, sha256, status, verdict, findings FROM sandbox_submission WHERE id = $1', [row.id]);
+        const again = await c.query<SubmissionRow>('SELECT id, sandbox_ref, sha256, status, verdict, findings, reputation, created_at, done_at FROM sandbox_submission WHERE id = $1', [row.id]);
         return view(again.rows[0]!);
       }
       await this.audit.append(c, {
@@ -156,7 +183,9 @@ export class SandboxService {
 }
 
 function view(row: SubmissionRow): SandboxResultResponse {
+  const sha256 = row.sha256.toString('hex');
+  const submittedAt = row.created_at.toISOString();
   return row.status === 'done'
-    ? { status: 'done', verdict: row.verdict!, findings: row.findings ?? [], sha256: row.sha256.toString('hex') }
-    : { status: 'pending', sha256: row.sha256.toString('hex') };
+    ? { status: 'done', verdict: row.verdict!, findings: row.findings ?? [], sha256, reputation: row.reputation ?? null, submittedAt, doneAt: row.done_at?.toISOString() ?? null }
+    : { status: 'pending', sha256, submittedAt };
 }

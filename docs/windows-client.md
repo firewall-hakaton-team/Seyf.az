@@ -266,7 +266,7 @@ secrets. Settings in the app edit it.
 ```json
 {
   "apiBase": "https://seyf.localhost/api",
-  "issuer": "https://auth.seyf.localhost/realms/seyf",
+  "issuer": "https://seyf.localhost/auth/realms/seyf",
   "clientId": "seyf-windows",
   "redirectPort": 47613,
   "webApp": "https://seyf.localhost/",
@@ -290,7 +290,7 @@ On the Windows PC, with Docker Desktop running and Git Bash (comes with Git for 
    (`infra/scripts/gen-env.sh`), builds and starts the stack (API, Keycloak, Postgres, storage, Caddy), adds the demo
    users and writes `infra/data/caddy-local-root.crt`. Never copy values out of `.env`.
 2. Windows does not resolve `*.localhost` subdomains for apps other than browsers. In an admin PowerShell:
-   `Add-Content $env:windir\System32\drivers\etc\hosts "127.0.0.1 seyf.localhost auth.seyf.localhost s3.seyf.localhost view.seyf.localhost"`.
+   `Add-Content $env:windir\System32\drivers\etc\hosts "127.0.0.1 seyf.localhost s3.seyf.localhost view.seyf.localhost"`.
 3. Trust the local CA for your user (PowerShell, no admin):
    `Import-Certificate -FilePath infra\data\caddy-local-root.crt -CertStoreLocation Cert:\CurrentUser\Root`.
    Or instead set Settings, Server, CA file to that path.
@@ -298,7 +298,7 @@ On the Windows PC, with Docker Desktop running and Git Bash (comes with Git for 
    `.env`; read it there yourself), set up keys and keep the recovery code.
 5. Run Seyf **without** `--demo`: `apps\windows\publish\Seyf.exe` (or
    `dotnet run --project apps/windows/Seyf.Windows`). Settings shows `https://seyf.localhost/api` and
-   `https://auth.seyf.localhost/realms/seyf` (the defaults). Sign in in the browser tab, paste the recovery code,
+   `https://seyf.localhost/auth/realms/seyf` (the defaults). Sign in in the browser tab, paste the recovery code,
    compare the fingerprint, confirm.
 6. `S:` mounts with Leyla's files. Copy a file in: arrows, then the tick (a small file may go straight to the tick).
    Upload a file in the web app, press F5 in Explorer: it appears in `S:` with a tick.

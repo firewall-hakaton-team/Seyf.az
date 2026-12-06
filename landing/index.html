@@ -320,8 +320,10 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-t
 .logo{display:inline-flex;align-items:center;min-height:44px;min-width:44px;border-radius:10px}
 .logo img{display:block;width:34px;height:34px}
 .nav-links{display:flex;gap:2px;list-style:none}
-.nav-links a{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;font-size:15px;font-weight:500;color:var(--dim);transition:color .15s,background .15s}
-.nav-links a:hover{color:var(--text);background:rgba(244,244,242,.06)}
+.nav-links a{position:relative;display:inline-flex;align-items:center;min-height:44px;padding:0 14px;font-size:15px;font-weight:500;color:var(--dim);transition:color .15s}
+.nav-links a::after{content:"";position:absolute;left:14px;right:14px;bottom:10px;height:1.5px;background:var(--accent);transform:scaleX(0);transform-origin:left;transition:transform .2s cubic-bezier(.23,1,.32,1)}
+.nav-links a:hover{color:var(--text)}
+.nav-links a:hover::after,.nav-links a:focus-visible::after{transform:scaleX(1)}
 .nav-right{display:flex;align-items:center;gap:8px}
 .signin{height:44px;padding:0 18px;display:inline-flex;align-items:center;background:var(--accent);color:#141703;border-radius:10px;font-size:15px;font-weight:700;transition:background .15s}
 .signin:hover{background:#e1f36e}

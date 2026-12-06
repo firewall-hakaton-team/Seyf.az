@@ -20,6 +20,9 @@ service, keeps only their SHA-256, size and the verdict, and writes `SANDBOX_SUB
 1. Writes the sample, `job.json` and `monitor.ps1` to a new host folder, mapped **read-only** at `C:\seyf\in`; a second empty folder is the only writable mapping (`C:\seyf\out`).
 2. `wsb start` with networking, vGPU, clipboard, audio, video and printer redirection disabled.
 3. `wsb exec --run-as System` runs the monitor (a CLI-started sandbox has no logged-on user). It copies the sample, starts it, and for `DETONATE_RUN_SECONDS` (default 30) watches its process tree, new Run/RunOnce values, new scheduled tasks, files dropped in the Startup folders and new executables/scripts in AppData, Temp and Public.
+   With `-Show` (`DETONATE_SHOW=1`), `wsb connect` first opens the VM window on the host's desktop, and the monitor
+   runs with `--run-as ExistingLogin` in the session that window logged on: the sample, its windows and the monitor's
+   progress are visible, and the monitor shows what the sample did for 15 s before the VM goes away. Same VM settings.
 4. `wsb stop`; the VM is discarded and the host folder deleted. Jobs queue: Windows Sandbox runs one VM at a time.
 
 Findings `DYN_*` join the static ones. Persistence (Run key, scheduled task, Startup folder) is
@@ -27,12 +30,35 @@ Findings `DYN_*` join the static ones. Persistence (Run key, scheduled task, Sta
 quietly is suspicious, not malicious as static triage alone would say). EICAR stays malicious and is
 not run. If the run fails, the static verdict stands with `DYN_NOT_RUN`.
 
+## Reputation (VirusTotal)
+
+With `VT_API_KEY` in `.env`, `start.ps1` gives the detonator a VirusTotal key. While the file is
+analysed, the detonator looks up **its SHA-256 only** (`GET /api/v3/files/<sha256>`). The file itself
+is never uploaded: VirusTotal shares uploaded files with its partners, which would break end-to-end
+encryption. The consent dialog says so.
+
+- **found**: the report shows how many engines flag it, the family label, the last scan and a link.
+  5 or more malicious engines make the verdict malicious (`REPUTATION_MALICIOUS`); fewer, or any
+  suspicious, make it at least suspicious (`REPUTATION_FLAGGED`). Reputation never lowers a verdict.
+- **not-found**: nobody has uploaded these bytes; usual for new or targeted files.
+- **unavailable**: no answer (offline, rate limit of the free key, 4 a minute); the other checks stand.
+
+The API keeps only counts, the label and the scan time (`sandbox_submission.reputation`, migration 013)
+and rebuilds the link from the hash. The `sandbox` container on the internal network has no internet,
+so lookups need the Windows-host detonator.
+
 ## Demo on a Windows host
 
 Needs Windows 11 24H2 or later with Windows Sandbox enabled (`wsb.exe` on PATH) and Node 24.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File infra\sandbox-host\start.ps1
+```
+
+To watch every detonation in the Windows Sandbox window (demo):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File infra\sandbox-host\start.ps1 -Show
 ```
 
 ```powershell

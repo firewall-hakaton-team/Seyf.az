@@ -155,7 +155,7 @@ function Card({ item, n, now, stateOf }: { item: InboxItem; n: number; now: numb
     let best: { y: number; d: number } | null = null;
     stage.querySelectorAll('.lc-wire').forEach((w) => {
       const wr = w.getBoundingClientRect();
-      const y = wr.top + 6;
+      const y = wr.top; // the clothespin's top meets the rope, as on its own pin
       const d = Math.abs(r.top - y);
       if (cx >= wr.left && cx <= wr.right && (!best || d < best.d)) best = { y, d };
     });

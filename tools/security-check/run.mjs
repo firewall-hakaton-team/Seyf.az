@@ -184,7 +184,7 @@ for (const [name, url] of TARGETS) {
     }
     if (name === 'auth discovery') {
       const issuer = res.status === 200 ? JSON.parse(res.body.toString()).issuer : `HTTP ${res.status}`;
-      r.check(issuer === 'https://auth.seyf.localhost/realms/seyf', 'discovery issuer is https://auth.seyf.localhost/realms/seyf', issuer);
+      r.check(issuer === 'https://seyf.localhost/auth/realms/seyf', 'discovery issuer is https://seyf.localhost/auth/realms/seyf', issuer);
     }
   });
 }

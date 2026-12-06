@@ -102,8 +102,10 @@
 	import sec_headers
 	import safe_log
 	# The camera only for this origin, for scanning a fingerprint QR in the verify dialog (#30); never for the viewer.
-	header Permissions-Policy "camera=(self), microphone=(), geolocation=(), payment=(), usb=()"
-	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; manifest-src 'self'; connect-src 'self' https://s3.{$SEYF_DOMAIN:seyf.localhost} https://auth.{$SEYF_DOMAIN:seyf.localhost}; frame-src https://view.{$SEYF_DOMAIN:seyf.localhost}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
+	# The app's own policy; Keycloak's pages under /auth carry Keycloak's own CSP and frame policy.
+	@app not path /auth/*
+	header @app Permissions-Policy "camera=(self), microphone=(), geolocation=(), payment=(), usb=()"
+	header @app Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; font-src 'self'; manifest-src 'self'; connect-src 'self' https://s3.{$SEYF_DOMAIN:seyf.localhost}; frame-src https://view.{$SEYF_DOMAIN:seyf.localhost}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; require-trusted-types-for 'script'; trusted-types 'none'"
 
 	# Addition: explicit types for module scripts and WebAssembly
 	@mjs path *.mjs
@@ -115,7 +117,7 @@
 	header @assets Cache-Control "public, max-age=31536000, immutable"
 	# The page itself must be re-checked on every load (it names the current asset files), so an
 	# installed app or an old tab picks up a deploy. /api sets its own no-store.
-	@shell not path /assets/* /api/*
+	@shell not path /assets/* /api/* /auth/*
 	header @shell Cache-Control "no-cache"
 
 	handle /api/* {
@@ -130,6 +132,24 @@
 			# public routes see each client, not the proxy.
 			header_up X-Forwarded-For {client_ip}
 		}
+	}
+	# Sign-in (Keycloak), same origin as the app: only the seyf realm and its static resources.
+	# Keycloak runs at its root; its public URL (KC_HOSTNAME) carries the /auth prefix.
+	@kc path /auth/realms/seyf/* /auth/resources/*
+	handle @kc {
+		header {
+			# Defaults for responses that carry none (JSON, 404); Keycloak sets its own on its pages.
+			?Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		}
+		uri strip_prefix /auth
+		reverse_proxy seyf-keycloak:8080 {
+			header_down -Server
+			header_down -Via
+		}
+	}
+	handle /auth/* {
+		header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		respond 404
 	}
 	handle {
 		root * /srv/app
@@ -175,30 +195,12 @@
 # /metrics and /health answer 404 here; health is on the management port,
 # reachable only on the internal network.
 {$SEYF_SCHEME}auth.{$SEYF_DOMAIN:seyf.localhost} {
+	# Sign-in moved under the app origin (/auth). Old links and bookmarks are sent there.
 	import tls_{$SEYF_TLS:internal}
 	import errors
+	import sec_headers
 	import safe_log
-	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
-		X-Content-Type-Options "nosniff"
-		# Keycloak sets its own frame and referrer policy on its pages; these
-		# are defaults for responses that carry none (JSON, 404).
-		?X-Frame-Options "DENY"
-		?Referrer-Policy "no-referrer"
-		?Content-Security-Policy "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
-		-Server
-		-Via
-	}
-	@public path /realms/seyf/* /resources/*
-	handle @public {
-		reverse_proxy seyf-keycloak:8080 {
-			header_down -Server
-			header_down -Via
-		}
-	}
-	handle {
-		respond 404
-	}
+	redir https://{$SEYF_APP_HOST:seyf.localhost}/auth{uri} 308
 }
 
 # -------------------------------------------------------------- viewer origin
