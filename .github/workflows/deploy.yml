@@ -35,7 +35,7 @@ jobs:
       - run: npm run build -w @seyf/contracts -w @seyf/crypto
       - run: npm test -w @seyf/crypto -w @seyf/web -w @seyf/viewer
       - run: npm test -w @seyf/api
-      - run: node --test infra/sandbox-mock/test/*.test.ts
+      - run: node --test apps/sandbox/test/*.test.ts
 
   build:
     runs-on: ubuntu-latest
@@ -49,6 +49,7 @@ jobs:
       api: ${{ steps.api.outputs.digest }}
       caddy: ${{ steps.caddy.outputs.digest }}
       keycloak: ${{ steps.keycloak.outputs.digest }}
+      sandbox: ${{ steps.sandbox.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -90,6 +91,16 @@ jobs:
           tags: ${{ env.REGISTRY }}/seyf-keycloak:${{ github.sha }}
           cache-from: type=gha,scope=keycloak
           cache-to: type=gha,scope=keycloak,mode=max
+      - id: sandbox
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/sandbox
+          outputs: type=registry,rewrite-timestamp=true
+          provenance: false
+          sbom: false
+          tags: ${{ env.REGISTRY }}/seyf-sandbox:${{ github.sha }}
+          cache-from: type=gha,scope=sandbox
+          cache-to: type=gha,scope=sandbox,mode=max
       # Bound registry storage (the org is on the Free plan): keep the 10 newest versions of each image.
       # The server keeps its own copies of the last 5 releases, so rollback never needs the registry.
       - name: Prune old image versions
@@ -114,6 +125,13 @@ jobs:
           package-name: seyf-keycloak
           package-type: container
           min-versions-to-keep: 10
+      - if: always()
+        continue-on-error: true
+        uses: actions/delete-package-versions@v5
+        with:
+          package-name: seyf-sandbox
+          package-type: container
+          min-versions-to-keep: 10
 
   deploy:
     needs: [test, build]
@@ -135,6 +153,7 @@ jobs:
             echo "IMAGE_API=${{ env.REGISTRY }}/seyf-api@${{ needs.build.outputs.api }}"
             echo "IMAGE_CADDY=${{ env.REGISTRY }}/seyf-caddy@${{ needs.build.outputs.caddy }}"
             echo "IMAGE_KEYCLOAK=${{ env.REGISTRY }}/seyf-keycloak@${{ needs.build.outputs.keycloak }}"
+            echo "IMAGE_SANDBOX=${{ env.REGISTRY }}/seyf-sandbox@${{ needs.build.outputs.sandbox }}"
           } > bundle/images.env
           tar -czf bundle.tgz -C bundle images.env files.tar
           ls -lh bundle.tgz

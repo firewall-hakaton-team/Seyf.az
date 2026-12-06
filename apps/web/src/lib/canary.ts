@@ -7,9 +7,10 @@
  * Server-blind: the token is made here; the server only ever stores sha256(token).
  *
  * The package is rewritten by copying every untouched part byte for byte (still compressed) and
- * storing only the two changed parts uncompressed. Refuses (CanaryError) rather than guesses:
- * ZIP64, encrypted or unknown-method entries, a missing settings part, or a document that already
- * has an attached template.
+ * storing only the changed parts uncompressed. If Word already attached a template (it usually
+ * points at Normal.dotm), that relationship is retargeted to the canary instead of adding a second
+ * one. Refuses (CanaryError) rather than guesses: ZIP64, encrypted or unknown-method entries, a
+ * missing settings part, or a template whose relationship cannot be found.
  */
 
 export class CanaryError extends Error {
@@ -290,9 +291,40 @@ export async function armDocx(docx: Uint8Array, url: string): Promise<Uint8Array
   } catch (e) {
     throw e instanceof CanaryError ? e : new CanaryError('not-utf8');
   }
+  // Word itself usually writes an attached template (Normal.dotm). Then the canary takes over that
+  // relationship: settings.xml stays as it is and only the template's target changes.
+  const existing = existingTemplateId(sXml);
+  if (existing !== null) {
+    if (rXml === null) throw new CanaryError('bad-rels');
+    const newRels = stored(rels, rels!.name, enc.encode(retargetRel(rXml, existing, url)));
+    return writeZip(entries.map((e) => (e === rels ? newRels : e)));
+  }
   const newSettings = stored(settings, settings.name, enc.encode(patchSettings(sXml)));
   const newRels = stored(rels, rels?.name ?? SETTINGS_RELS, enc.encode(patchSettingsRels(rXml, url)));
   const out = entries.map((e) => (e === settings ? newSettings : e === rels ? newRels : e));
   if (!rels) out.push(newRels);
   return writeZip(out);
+}
+
+/** The relationship id of an existing <w:attachedTemplate>, or null when there is none. */
+export function existingTemplateId(settingsXml: string): string | null {
+  const t = /<w:attachedTemplate\b[^>]*>/.exec(settingsXml);
+  if (!t) return null;
+  const id = /\s[A-Za-z_][\w.-]*:id="([^"]+)"/.exec(t[0]);
+  if (!id) throw new CanaryError('bad-template');
+  return id[1]!;
+}
+
+/** Point the relationship `id` at the canary URL as an external attached template. */
+export function retargetRel(relsXml: string, id: string, url: string): string {
+  const re = /<Relationship\b[^>]*\/>|<Relationship\b[^>]*>[\s\S]*?<\/Relationship>/g;
+  let hits = 0;
+  const out = relsXml.replace(re, (el) => {
+    const m = /\sId="([^"]*)"/.exec(el);
+    if (!m || m[1] !== id) return el;
+    hits++;
+    return `<Relationship Id="${xmlAttr(id)}" Type="${REL_TYPE}" Target="${xmlAttr(url)}" TargetMode="External"/>`;
+  });
+  if (hits !== 1) throw new CanaryError('bad-rels');
+  return out;
 }

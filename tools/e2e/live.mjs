@@ -7,6 +7,7 @@
 import { chromium } from 'playwright';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import zlib from 'node:zlib';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -50,6 +51,42 @@ function makePdf(lines) {
   return Buffer.from(out, 'latin1');
 }
 
+const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+/** A minimal DOCX with a settings part (Word always writes one), stored entries, for the canary step. */
+function makeDocxWithSettings(paras) {
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const R = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  const files = {
+    '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>',
+    '_rels/.rels': '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+    'word/_rels/document.xml.rels': '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>',
+    'word/document.xml': `<?xml version="1.0" encoding="UTF-8"?><w:document ${W} ${R}><w:body>${paras.map((p) => `<w:p><w:r><w:t xml:space="preserve">${p}</w:t></w:r></w:p>`).join('')}</w:body></w:document>`,
+    'word/settings.xml': `<?xml version="1.0" encoding="UTF-8"?><w:settings ${W}><w:zoom w:percent="100"/><w:defaultTabStop w:val="720"/></w:settings>`,
+  };
+  const locals = [];
+  const centrals = [];
+  let off = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const n = Buffer.from(name);
+    const d = Buffer.from(text);
+    const crc = zlib.crc32(d);
+    const h = Buffer.alloc(30);
+    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x800, 6); h.writeUInt16LE(33, 12);
+    h.writeUInt32LE(crc, 14); h.writeUInt32LE(d.length, 18); h.writeUInt32LE(d.length, 22); h.writeUInt16LE(n.length, 26);
+    const c = Buffer.alloc(46);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(0x800, 8); c.writeUInt16LE(33, 14);
+    c.writeUInt32LE(crc, 16); c.writeUInt32LE(d.length, 20); c.writeUInt32LE(d.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(off, 42);
+    locals.push(h, n, d);
+    centrals.push(c, n);
+    off += 30 + n.length + d.length;
+  }
+  const cd = Buffer.concat(centrals);
+  const e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(Object.keys(files).length, 8); e.writeUInt16LE(Object.keys(files).length, 10);
+  e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(off, 16);
+  return Buffer.concat([...locals, cd, e]);
+}
+
 async function userContext(browser, tag) {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 940 }, acceptDownloads: true });
   const page = await ctx.newPage();
@@ -63,6 +100,9 @@ async function userContext(browser, tag) {
 
 async function login(page, username) {
   await page.goto(APP + '/');
+  // the app's sign-in screen first; the email only pre-fills Keycloak's own page (login_hint)
+  await page.getByRole('textbox', { name: 'Email' }).fill(`${username}@seyf.local`, { timeout: 30000 });
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL(/auth\.seyf\.localhost/, { timeout: 30000 });
   await page.locator('#username').fill(username);
   await page.locator('#password').fill(PASSWORD);
@@ -423,6 +463,53 @@ try {
     await N.ctx.close();
   }
 
+  /* 5i. Leak canary (#68) and consented sandbox (#67): Leyla arms a DOCX, Rauf opens and downloads it,
+         the copy calls home, then Rauf sends it to the sandbox, which flags the external relationship. */
+  await L.page.goto(APP + '/send');
+  await L.page.locator('input[type=file]').setInputFiles({ name: 'plan.docx', mimeType: DOCX_MIME, buffer: makeDocxWithSettings(['Quarterly plan', 'Nothing sensitive here.']) });
+  await L.page.locator('.verdict .strong').filter({ hasText: /^(No sensitive data found|Sensitive data found|Not scanned)$/ }).waitFor({ timeout: 30000 });
+  await L.page.getByLabel('Search recipients').fill('rauf');
+  await L.page.locator('.result', { hasText: 'rauf@seyf.local' }).click();
+  await L.page.locator('.recipient-card').first().waitFor();
+  await L.page.locator('.choice:has(input[value="internal"])').click();
+  await L.page.getByRole('checkbox', { name: /Arm a leak canary/ }).check();
+  await shot(L.page, 'leyla-canary-armed');
+  await L.page.getByRole('button', { name: 'Encrypt and send' }).click();
+  await L.page.getByText(/Encrypted for 1 recipient/).waitFor({ timeout: 60000 });
+  const canaryId = (await L.page.locator('code').filter({ hasText: /^[0-9a-f-]{36}$/ }).first().innerText()).trim();
+  ok('leyla: DOCX sent with a leak canary armed', /^[0-9a-f-]{36}$/.test(canaryId), canaryId);
+
+  await R.page.goto(`${APP}/t/${canaryId}`);
+  await R.page.getByRole('button', { name: 'Open securely' }).click({ timeout: 30000 });
+  await R.page.getByText('Verified and decrypted in this browser').waitFor({ timeout: 60000 });
+  const [dl] = await Promise.all([R.page.waitForEvent('download'), R.page.getByRole('button', { name: /^Download/ }).first().click()]);
+  const docx = fs.readFileSync(await dl.path());
+  const canaryUrl = /https:\/\/[^"<\s]+\/api\/canary\/[A-Za-z0-9_-]{43}/.exec(docx.toString('latin1'))?.[0];
+  ok('downloaded DOCX carries the canary as an external attachedTemplate', !!canaryUrl && docx.includes('rIdSeyfCanary'));
+  const unknown = await request(`${ORIGINS.app}/api/canary/${'A'.repeat(43)}`);
+  const hit = canaryUrl ? await request(canaryUrl.replace(APP, ORIGINS.app)) : { status: 0, body: Buffer.alloc(0) };
+  ok('canary URL answers like an unknown token (no oracle)', hit.status === 200 && unknown.status === 200 && hit.body.length === 0 && unknown.body.length === 0, `${hit.status}/${unknown.status}`);
+  if (env.MAIL_UI_PASSWORD) {
+    const mailAuth = { authorization: 'Basic ' + Buffer.from(`demo:${env.MAIL_UI_PASSWORD}`).toString('base64') };
+    let subject = '';
+    for (let i = 0; i < 20 && !subject; i++) {
+      const list = JSON.parse((await request(`${ORIGINS.mail}/api/v1/search?query=${encodeURIComponent('to:leyla@seyf.local subject:"opened outside Seyf"')}`, { headers: mailAuth })).body.toString());
+      subject = list.messages?.[0]?.Subject ?? '';
+      if (!subject) await L.page.waitForTimeout(500);
+    }
+    ok('leyla: content-free mail that her file was opened outside Seyf', /opened outside Seyf/.test(subject), subject || 'no mail');
+  }
+
+  await R.page.getByRole('button', { name: 'Detonate in sandbox' }).click();
+  await R.page.getByRole('checkbox', { name: /I understand/ }).check();
+  await shot(R.page, 'rauf-sandbox-consent');
+  await R.page.getByRole('button', { name: 'Send to sandbox' }).click();
+  const sbx = R.page.getByText(/^(Malicious|Suspicious|Nothing harmful)/);
+  await sbx.waitFor({ timeout: 120000 });
+  const sbxText = await R.page.locator('section[aria-label="Sandbox detonation"]').innerText();
+  await shot(R.page, 'rauf-sandbox-verdict');
+  ok('rauf: consented sandbox flags the armed DOCX (external relationship)', /Suspicious/.test(sbxText) && /loads something from outside/.test(sbxText), sbxText.split('\n').slice(0, 3).join(' | '));
+
   /* 6. Auditor verifies the chain */
   const A = await loginAndEnrol(browser, 'audit');
   await A.page.goto(APP + '/audit');
@@ -438,6 +525,8 @@ try {
   ok('audit page shows RECEIPT_SIGNED', has(rEv, 'RECEIPT_SIGNED'));
   ok('audit page shows APPROVAL_REQUESTED and APPROVED, then OPEN_GRANTED', has(aEv, 'APPROVAL_REQUESTED') && has(aEv, 'APPROVED') && has(aEv, 'OPEN_GRANTED'));
   ok('audit page shows REJECTED, and no key was released for that transfer', has(xEv, 'APPROVAL_REQUESTED') && has(xEv, 'REJECTED') && !has(xEv, 'OPEN_GRANTED') && !has(xEv, 'DOWNLOAD_URL_ISSUED'));
+  const cEv = await events(canaryId);
+  ok('audit page shows CANARY_ARMED, CANARY_TRIGGERED, SANDBOX_SUBMITTED and SANDBOX_RESULT', ['CANARY_ARMED', 'CANARY_TRIGGERED', 'SANDBOX_SUBMITTED', 'SANDBOX_RESULT'].every((x) => has(cEv, x)));
 
   if (recovered.length) ok('recovery code restores keys on a new device (backup unwrapped, keys checked against the record)', true, recovered.join(', '));
   ok('no CSP / Trusted Types violations or page errors in any browser context', violations.length === 0, violations.slice(0, 5).join(' || '));

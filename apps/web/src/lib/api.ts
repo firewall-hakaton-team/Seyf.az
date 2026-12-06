@@ -6,6 +6,10 @@
 import {
   API_PREFIX,
   AUDIT_HEAD_HEADER,
+  SANDBOX_CONSENT_HEADER,
+  SANDBOX_CONSENT_VALUE,
+  type SandboxResultResponse,
+  type SandboxSubmitResponse,
   type AdminDeleteTransferResponse,
   type AdminOverviewResponse,
   type AppFile,
@@ -116,6 +120,7 @@ interface RequestOptions {
   contentType?: string;
   accept: string;
   signal?: AbortSignal;
+  headers?: Record<string, string>;
 }
 
 async function request(method: string, path: string, init: RequestOptions): Promise<Response> {
@@ -124,7 +129,7 @@ async function request(method: string, path: string, init: RequestOptions): Prom
     endSession('unauthorized');
     throw new ApiError(401, 'UNAUTHENTICATED');
   }
-  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, Accept: init.accept };
+  const headers: Record<string, string> = { ...init.headers, Authorization: `Bearer ${token}`, Accept: init.accept };
   if (init.contentType) headers['Content-Type'] = init.contentType;
 
   let res: Response;
@@ -201,6 +206,17 @@ export const api = {
   reportEvent: (id: string, b: ClientEventRequest) => call<void>('POST', `/transfers/${enc(id)}/events`, b),
   submitReceipt: (id: string, b: SubmitReceiptRequest) => call<void>('POST', `/transfers/${enc(id)}/receipt`, b),
   // #68 leak canary: the server stores only the hash.
+  /** #67: the recipient's explicit consent sends these decrypted bytes to the organisation's sandbox. */
+  sandboxSubmit: async (id: string, bytes: Uint8Array, filename: string): Promise<SandboxSubmitResponse> => {
+    const res = await request('POST', `/transfers/${enc(id)}/sandbox`, {
+      body: bytes as Uint8Array<ArrayBuffer>,
+      contentType: 'application/octet-stream',
+      accept: 'application/json',
+      headers: { [SANDBOX_CONSENT_HEADER]: SANDBOX_CONSENT_VALUE, 'X-Filename': encodeURIComponent(filename).slice(0, 600) },
+    });
+    return (await res.json()) as SandboxSubmitResponse;
+  },
+  sandboxResult: (id: string, submissionId: string) => call<SandboxResultResponse>('GET', `/transfers/${enc(id)}/sandbox/${enc(submissionId)}`),
   armCanary: (id: string, b: ArmCanaryRequest) => call<void>('POST', `/transfers/${enc(id)}/canary`, b),
   receipts: (id: string) => call<TransferReceiptsResponse>('GET', `/transfers/${enc(id)}/receipts`),
 

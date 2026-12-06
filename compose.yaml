@@ -39,11 +39,8 @@ x-api-env: &api-env
   # External audit anchors (#28): every 10 minutes the chain head goes to the write-once bucket
   # seyf-anchors and, in the demo, to this mailbox in the mail catcher.
   AUDIT_ANCHOR_MAIL_TO: compliance@seyf.local
-  # Recipient-consented detonation (#67): MalSpectre on the demo host (infra/malspectre/), else the bundled mock
-  # (profile sandbox-mock). A dedicated MalSpectre account; values from .env, never in the repository.
-  MALSPECTRE_URL: ${MALSPECTRE_URL:-http://seyf-malspectre-mock:8000}
-  MALSPECTRE_USER: ${MALSPECTRE_USER:?run infra/scripts/gen-env.sh --add-missing}
-  MALSPECTRE_PASSWORD: ${MALSPECTRE_PASSWORD:?run infra/scripts/gen-env.sh --add-missing}
+  # Recipient-consented detonation (#67): the organisation's sandbox, reachable from the API only.
+  SANDBOX_URL: ${SANDBOX_URL:-http://seyf-sandbox:8080}
   MAIL_FROM: Seyf <no-reply@${SEYF_DOMAIN:-seyf.localhost}>
 
 x-api-build: &api-build
@@ -159,6 +156,11 @@ services:
       MP_DISABLE_VERSION_CHECK: "true"
       MP_BLOCK_REMOTE_CSS_AND_FONTS: "true"
       MP_MAX_MESSAGES: "500"
+      # Link Check follows the app links in Seyf mails. They point at Caddy (a private address,
+      # reached through its alias below) whose certificate comes from Caddy's local CA. Mailpit
+      # is not given that CA: the CA's key lives next to it in caddy-data. Demo mail catcher only.
+      MP_ALLOW_INTERNAL_HTTP_REQUESTS: "true"
+      MP_ALLOW_UNTRUSTED_TLS: "true"
     tmpfs:
       - /tmp:mode=1777
     networks:
@@ -212,26 +214,20 @@ services:
       retries: 12
       start_period: 20s
 
-  # MalSpectre-compatible mock (#67) for CI, local runs and the live e2e: COMPOSE_PROFILES=sandbox-mock.
-  # Stock Node image, script mounted read-only; on its own internal network with the API only.
-  sandbox-mock:
+  # Bundled static-triage sandbox (#67). Real deployments point SANDBOX_URL at a Windows Sandbox or CAPE
+  # host with the same API. On its own internal network: no internet, no published ports, and the API is
+  # the only other member. Files stay in memory and are dropped after their verdict.
+  sandbox:
     <<: *hardening
-    profiles: [sandbox-mock]
-    image: node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
+    build:
+      context: apps/sandbox
+    image: seyf/sandbox:local
     user: "1000:1000"
-    working_dir: /app
-    command: ["node", "server.ts"]
-    volumes:
-      - ./infra/sandbox-mock:/app:ro
-    environment:
-      PORT: "8000"
-      MALSPECTRE_USER: ${MALSPECTRE_USER:?run infra/scripts/gen-env.sh --add-missing}
-      MALSPECTRE_PASSWORD: ${MALSPECTRE_PASSWORD:?run infra/scripts/gen-env.sh --add-missing}
     networks:
       sandbox:
-        aliases: [seyf-malspectre-mock]
+        aliases: [seyf-sandbox]
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8000/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 6
@@ -261,7 +257,11 @@ services:
       - caddy-config:/config
     tmpfs:
       - /tmp:mode=1777
-    networks: [internal, edge]
+    networks:
+      internal:
+        # the public name resolves to Caddy inside the stack too (Mailpit's Link Check)
+        aliases: ["${SEYF_DOMAIN:-seyf.localhost}"]
+      edge: {}
     depends_on:
       api: { condition: service_healthy }
       keycloak: { condition: service_healthy }
@@ -270,7 +270,7 @@ services:
 networks:
   internal:
     internal: true
-  # the API and the MalSpectre mock only
+  # the API and the sandbox only
   sandbox:
     internal: true
   edge: {}

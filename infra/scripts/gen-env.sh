@@ -40,7 +40,6 @@ value_for() {
     S3_SECRET_KEY)               rand 40 'A-Za-z0-9' ;;
     WATERMARK_KEY)               head -c 32 /dev/urandom | base64 | tr -d '\n' ;;
     TRANSPARENCY_SIGNING_KEY)    head -c 32 /dev/urandom | base64 | tr -d '\n' ;;
-    MALSPECTRE_USER)             printf 'seyf-%s' "$(rand 8 'a-z0-9')" ;;
     DEMO_USER_PASSWORD)          printf '%s-%s-%s' "$(rand 6 'a-km-z2-9')" "$(rand 6 'A-HJ-NP-Z2-9')" "$(rand 6 'a-km-z2-9')" ;;
     *)                           rand 40 'A-Za-z0-9' ;;   # URL-safe: used inside connection URLs
   esac
