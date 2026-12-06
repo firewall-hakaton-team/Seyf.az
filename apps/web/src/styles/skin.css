@@ -3084,19 +3084,17 @@ a.appdl-row:hover {
     stroke-width: 1.2;
     transform-box: fill-box;
     transform-origin: center;
-    animation: si-tunnel 12s cubic-bezier(0.55, 0, 0.9, 0.6) infinite;
+    animation: si-tunnel 20s cubic-bezier(0.5, 0, 0.85, 0.65) infinite;
   }
-  .si-sq:nth-child(2) { animation-delay: -1s; }
-  .si-sq:nth-child(3) { animation-delay: -2s; }
-  .si-sq:nth-child(4) { animation-delay: -3s; }
-  .si-sq:nth-child(5) { animation-delay: -4s; }
-  .si-sq:nth-child(6) { animation-delay: -5s; }
-  .si-sq:nth-child(7) { animation-delay: -6s; }
-  .si-sq:nth-child(8) { animation-delay: -7s; }
-  .si-sq:nth-child(9) { animation-delay: -8s; }
-  .si-sq:nth-child(10) { animation-delay: -9s; }
-  .si-sq:nth-child(11) { animation-delay: -10s; }
-  .si-sq:nth-child(12) { animation-delay: -11s; }
+  .si-sq:nth-child(2) { animation-delay: -2s; }
+  .si-sq:nth-child(3) { animation-delay: -4s; }
+  .si-sq:nth-child(4) { animation-delay: -6s; }
+  .si-sq:nth-child(5) { animation-delay: -8s; }
+  .si-sq:nth-child(6) { animation-delay: -10s; }
+  .si-sq:nth-child(7) { animation-delay: -12s; }
+  .si-sq:nth-child(8) { animation-delay: -14s; }
+  .si-sq:nth-child(9) { animation-delay: -16s; }
+  .si-sq:nth-child(10) { animation-delay: -18s; }
   .si-art-kicker,
   .si-art-title {
     position: relative;
@@ -3131,11 +3129,11 @@ a.appdl-row:hover {
     transform: scale(0.02);
     opacity: 0;
   }
-  12% {
-    opacity: 0.7;
+  25% {
+    opacity: 0.55;
   }
-  70% {
-    opacity: 0.45;
+  60% {
+    opacity: 0.4;
   }
   100% {
     transform: scale(2.4);
@@ -3148,16 +3146,14 @@ a.appdl-row:hover {
     animation: none;
   }
   /* still: nested diamonds instead of the tunnel */
-    .si-sq:nth-child(1) { transform: scale(0.083); opacity: 0.6; }
-    .si-sq:nth-child(2) { transform: scale(0.167); opacity: 0.6; }
-    .si-sq:nth-child(3) { transform: scale(0.250); opacity: 0.6; }
-    .si-sq:nth-child(4) { transform: scale(0.333); opacity: 0.6; }
-    .si-sq:nth-child(5) { transform: scale(0.417); opacity: 0.6; }
-    .si-sq:nth-child(6) { transform: scale(0.500); opacity: 0.6; }
-    .si-sq:nth-child(7) { transform: scale(0.583); opacity: 0.6; }
-    .si-sq:nth-child(8) { transform: scale(0.667); opacity: 0.6; }
-    .si-sq:nth-child(9) { transform: scale(0.750); opacity: 0.6; }
-    .si-sq:nth-child(10) { transform: scale(0.833); opacity: 0.6; }
-    .si-sq:nth-child(11) { transform: scale(0.917); opacity: 0.6; }
-    .si-sq:nth-child(12) { transform: scale(1.000); opacity: 0.6; }
+    .si-sq:nth-child(1) { transform: scale(0.100); opacity: 0.55; }
+    .si-sq:nth-child(2) { transform: scale(0.200); opacity: 0.55; }
+    .si-sq:nth-child(3) { transform: scale(0.300); opacity: 0.55; }
+    .si-sq:nth-child(4) { transform: scale(0.400); opacity: 0.55; }
+    .si-sq:nth-child(5) { transform: scale(0.500); opacity: 0.55; }
+    .si-sq:nth-child(6) { transform: scale(0.600); opacity: 0.55; }
+    .si-sq:nth-child(7) { transform: scale(0.700); opacity: 0.55; }
+    .si-sq:nth-child(8) { transform: scale(0.800); opacity: 0.55; }
+    .si-sq:nth-child(9) { transform: scale(0.900); opacity: 0.55; }
+    .si-sq:nth-child(10) { transform: scale(1.000); opacity: 0.55; }
 }

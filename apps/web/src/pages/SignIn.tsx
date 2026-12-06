@@ -8,11 +8,11 @@ import { signIn } from '../lib/auth';
  * (Keycloak) asks for it on its own page. The email only becomes a `login_hint` that pre-fills that page.
  * Classes only (no style attributes: CSP style-src 'self').
  */
-const SQUARES = Array.from({ length: 12 }, (_, i) => i);
+const SQUARES = Array.from({ length: 10 }, (_, i) => i);
 
 /** Hovering the art speeds the tunnel up, eased in and out (WAAPI playbackRate, no styles). */
-const FAST = 8;
-const RAMP_MS = 700;
+const FAST = 3;
+const RAMP_MS = 900;
 function useSpeedUpOnHover(ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const el = ref.current;
@@ -26,7 +26,8 @@ function useSpeedUpOnHover(ref: RefObject<HTMLElement | null>) {
       const step = (now: number) => {
         const t = Math.min(1, (now - start) / RAMP_MS);
         rate = from + (target - from) * (1 - Math.pow(1 - t, 3));
-        for (const a of el.getAnimations({ subtree: true })) a.updatePlaybackRate(rate);
+        // set directly: keeps every ring's position continuous (updatePlaybackRate per frame made it skip)
+        for (const a of el.getAnimations({ subtree: true })) a.playbackRate = rate;
         if (t < 1) frame = requestAnimationFrame(step);
       };
       frame = requestAnimationFrame(step);

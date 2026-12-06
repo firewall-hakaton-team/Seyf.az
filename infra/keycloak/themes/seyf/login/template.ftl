@@ -149,7 +149,7 @@
   <div class="si-art" aria-hidden="true">
     <svg class="si-squares" viewBox="0 0 600 600" focusable="false">
       <g transform="rotate(45 300 300)">
-        <#list 0..11 as i>
+        <#list 0..9 as i>
           <rect class="si-sq" x="100" y="100" width="400" height="400" rx="36" vector-effect="non-scaling-stroke" />
         </#list>
       </g>
