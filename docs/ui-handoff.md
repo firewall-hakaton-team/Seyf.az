@@ -23,6 +23,7 @@ Read this before touching `apps/web/src` styling or `landing/`. It explains what
 | `AppDownload.tsx` | "Get the app" glass button and panel (`motion/react`). Builds are not published: entries are listed with "Coming soon" and no `href`. |
 | `feedback.tsx` | Drawn ticks, inline validation fields, copy feedback, progress button, skeleton rows. CSS lives in `skin.css`. |
 | `Shell.tsx` | Layout. On mobile (max-width 760px) the sidebar becomes a bottom glass dock; the active item is a lime pill that slides between items (`layoutId="dock-pill"`, spring). |
+| `pages/SignIn.tsx` | Sign-in screen from the Figma "Sign in" frames: email, Sign in, company SSO, restore with a code; split layout on desktop. **The app never handles a password.** Both buttons start the OIDC redirect (Keycloak asks for the password); the email only becomes `login_hint`. "Restore with a code" signs in and returns to `/recover`. A Figma password field and "keep me signed in" toggle were left out on purpose (a password in the SPA would need the password grant; tokens are memory-only). To get the password form in this design, theme Keycloak's login page instead (`infra/keycloak`). |
 | `ui.tsx` | Shared primitives (`Badge`, `Countdown`, `Link`, `initials`, `StatCard` still used by Admin). |
 | `reveal.ts` | Entrance animation for `.card`, `.page-head` and `[data-count]` count-up. |
 
@@ -40,7 +41,7 @@ SEYF_DEMO=1 node e2e/server.mjs /tmp/seyf-ui/web /tmp/seyf-ui/viewer   # http://
 ```
 
 - `SEYF_DEMO=1` seeds `seedDemo()` in `apps/web/e2e/server.mjs`: 10 inbox transfers to Leyla, 5 sent, 4 file requests. Seeded transfers have no ciphertext: they show in lists but cannot be opened.
-- Sign-in is the harness bypass, not a password. In the page, run `sessionStorage.setItem('seyf-harness-user', JSON.stringify({sub:'6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60', accessToken:'harness:6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60'}))` and reload. This is Leyla Məmmədova, `leyla@seyf.local`.
+- The sign-in screen shows first. Click Sign in: in the harness build `signIn()` just marks the tab as signed in (`sessionStorage seyf-harness-user`) and reloads; there is no password. Equivalent by hand: In the page, run `sessionStorage.setItem('seyf-harness-user', JSON.stringify({sub:'6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60', accessToken:'harness:6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60'}))` and reload. This is Leyla Məmmədova, `leyla@seyf.local`.
 - The rig keeps state in memory. After a restart, create keys again on first load (onboarding shows a throwaway recovery code). If the browser still holds keys from an earlier run you get "keys do not match"; clear that origin's IndexedDB and localStorage, then onboard again.
 - Landing: serve `landing/` statically (any static server). Its "Daxil ol" links to `http://127.0.0.1:5173/`.
 - Full automated run: `sh apps/web/e2e/run.sh` (needs Playwright Chromium).
@@ -49,5 +50,6 @@ SEYF_DEMO=1 node e2e/server.mjs /tmp/seyf-ui/web /tmp/seyf-ui/viewer   # http://
 
 - Mirror dock, DropZone and bento in Figma.
 - Use `DropZone` in `RequestUpload.tsx` and Drive; asymmetric bento for Send, Sent, Audit, Admin.
+- Keycloak login page theme in the same look (real email + password form).
 - Not verified: real-device dock feel, Safari/Firefox, 761 to 1024px widths, keyboard-focus tooltips, e2e after the latest UI changes, CSP and Trusted Types check in a production build.
 - Landing: some mid sections were not reviewed after the recolour.
