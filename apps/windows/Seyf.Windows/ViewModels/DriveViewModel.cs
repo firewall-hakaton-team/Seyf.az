@@ -145,6 +145,18 @@ public sealed partial class DriveViewModel : ViewModelBase
     public string MountDetail => IsMounted
         ? "Open, edit and save from any app. Files are encrypted before they leave this PC."
         : MountUnavailable ?? $"Turn on to use My files as drive {DriveLetter} in every app.";
+    /// <summary>Stays in the sidebar (a toast goes away): why the drive couldn't be shown, or files that failed to save.</summary>
+    public string? DriveProblem => _mountError is not null && !IsMounted ? _mountError
+        : S.FailedSaves switch
+        {
+            0 => null,
+            1 => "1 file couldn't be saved. Its changes are kept on this PC only, until it is saved again.",
+            var n => $"{n} files couldn't be saved. Their changes are kept on this PC only, until they are saved again.",
+        };
+    public bool HasDriveProblem => DriveProblem is not null;
+    private string? _mountError;
+    private int _lastFailed;
+    private DispatcherTimer? _problemTimer;
     public string CurrentPath => _path.Count == 0 ? "\\" : "\\" + string.Join('\\', _path.Select(n => n.Name));
     public string FolderName => _path.Count == 0 ? "My files" : _path[^1].Name;
     public bool CanGoUp => _path.Count > 0;
@@ -179,8 +191,18 @@ public sealed partial class DriveViewModel : ViewModelBase
     internal void Attach()
     {
         RaiseAll();
+        _problemTimer?.Start();
         if (_attached) return;
         _attached = true;
+        // Failed saves clear when a save works again, with no event to say so: look once a second while attached.
+        _problemTimer ??= new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) =>
+        {
+            if (S.FailedSaves == _lastFailed) return;
+            _lastFailed = S.FailedSaves;
+            OnPropertyChanged(nameof(DriveProblem));
+            OnPropertyChanged(nameof(HasDriveProblem));
+        });
+        _problemTimer.Start();
         _ = Load();
         _ = LoadUsage();
         if (S.Config.MountOnUnlock && CanMount && !S.IsMounted) _ = ToggleMount();
@@ -188,6 +210,7 @@ public sealed partial class DriveViewModel : ViewModelBase
 
     internal void Detach()
     {
+        _problemTimer?.Stop();
         _loadGen++;
         foreach (var t in Transfers) t.Cts.Cancel();
         Items.Clear();
@@ -198,7 +221,7 @@ public sealed partial class DriveViewModel : ViewModelBase
 
     private void RaiseAll()
     {
-        foreach (var p in new[] { nameof(IsMounted), nameof(DriveLetter), nameof(MountTitle), nameof(MountDetail), nameof(CanMount), nameof(CanToggleMount), nameof(MountUnavailable), nameof(Email), nameof(DisplayName), nameof(Initials) })
+        foreach (var p in new[] { nameof(IsMounted), nameof(DriveLetter), nameof(MountTitle), nameof(MountDetail), nameof(DriveProblem), nameof(HasDriveProblem), nameof(CanMount), nameof(CanToggleMount), nameof(MountUnavailable), nameof(Email), nameof(DisplayName), nameof(Initials) })
             OnPropertyChanged(p);
     }
 
@@ -694,7 +717,19 @@ public sealed partial class DriveViewModel : ViewModelBase
                     }))
                     _shell.Notify($"{DriveLetter} removed from File Explorer.");
             }
-            else if (await _shell.RunAsync(S.MountAsync))
+            else if (await _shell.RunAsync(async () =>
+                     {
+                         try
+                         {
+                             await S.MountAsync();
+                             _mountError = null;
+                         }
+                         catch (Exception e) when (e is not OperationCanceledException)
+                         {
+                             _mountError = "Couldn't show the drive: " + ShellViewModel.Describe(e);
+                             throw;
+                         }
+                     }))
             {
                 _shell.Notify($"Your files are in File Explorer as {S.MountedAs}");
             }
@@ -843,19 +878,10 @@ public sealed partial class SettingsViewModel : ViewModelBase
         try
         {
             // A separate Seyf.exe asks Windows for admin permission (UAC) for this one step; this window stays as it is.
-            var code = await Task.Run(() =>
-            {
-                using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, arg) { UseShellExecute = false, CreateNoWindow = true })!;
-                p.WaitForExit();
-                return p.ExitCode;
-            });
+            var install = arg == "--install-badges";
+            var (_, message) = await Task.Run(() => OperatingSystem.IsWindows() ? Platform.BadgeInstall.Elevate(install) : (0, ""));
             BadgesInstalled = Platform.BadgeInstall.IsInstalled();
-            BadgesNote = code switch
-            {
-                0 => "Done. Restart File Explorer (or sign out and in) for the change to show.",
-                1223 => "Windows didn't get administrator permission, so nothing changed.",
-                _ => $"That didn't work (code {code}).",
-            };
+            BadgesNote = message;
         }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException)
         {

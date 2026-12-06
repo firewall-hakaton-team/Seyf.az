@@ -176,6 +176,8 @@
                             AutomationProperties.Name="Show My files in File Explorer" />
             </Grid>
             <TextBlock Classes="small muted" TextWrapping="Wrap" Text="{Binding MountDetail}" />
+            <TextBlock Classes="small" Foreground="{StaticResource DangerHint}" TextWrapping="Wrap" Text="{Binding DriveProblem}"
+                       IsVisible="{Binding HasDriveProblem}" AutomationProperties.Name="Drive problem" />
             <Button Classes="sm" IsVisible="{Binding IsMounted}" Command="{Binding OpenInExplorerCommand}" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <v:Icon Data="{StaticResource I.External}" Width="12" Height="12" />

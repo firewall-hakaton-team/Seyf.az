@@ -32,6 +32,15 @@ internal sealed class Session(AppConfig cfg, IPlatform platform, IBackend backen
     public MeResponse? Me { get; private set; }
     public SeyfVolume? Volume { get; private set; }
     public bool IsMounted => _mount is not null;
+    /// <summary>Files on the drive whose last save failed (their changes are only in memory).</summary>
+    public int FailedSaves
+    {
+        get
+        {
+            try { return _mount?.FailedSaves ?? 0; }
+            catch (ObjectDisposedException) { return 0; }
+        }
+    }
     public string? MountedAs { get; private set; }
 
     public SessionState State =>

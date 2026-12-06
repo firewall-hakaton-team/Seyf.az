@@ -31,6 +31,7 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
     private readonly ConcurrentDictionary<Node, byte> _failed = new();
 
     public bool SaveFailed(Node n) => _failed.ContainsKey(n);
+    public int FailedSaves => _failed.Count;
 
     private void Saved(Node n) => _failed.TryRemove(n, out _);
 

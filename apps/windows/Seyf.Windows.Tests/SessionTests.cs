@@ -38,6 +38,18 @@ public sealed class SessionTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Failed_saves_are_counted_while_mounted_only()
+    {
+        await UnlockFirstTimeAsync();
+        Assert.Equal(0, _s.FailedSaves);
+        await _s.MountAsync();
+        _platform.Drive.FailedSaves = 2;
+        Assert.Equal(2, _s.FailedSaves);
+        await _s.LockAsync(force: true);
+        Assert.Equal(0, _s.FailedSaves);
+    }
+
+    [Fact]
     public async Task States_follow_sign_in_setup_and_lock()
     {
         Assert.Equal(SessionState.SignedOut, _s.State);
@@ -202,6 +214,7 @@ internal sealed class FakePlatform : IPlatform
     internal sealed class FakeDrive : IDriveMount
     {
         public bool Saves { get; set; } = true;
+        public int FailedSaves { get; set; }
         public bool Throw { get; set; }
         public Action? OnFlush { get; set; }
 
