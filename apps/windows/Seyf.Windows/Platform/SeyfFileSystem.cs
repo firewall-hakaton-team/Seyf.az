@@ -23,8 +23,11 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
     private const uint AttrReadOnly = 0x1, AttrDirectory = 0x10, AttrArchive = 0x20;
     private const uint CleanupDeleteFlag = 0x01;
     private const int StatusEndOfFile = unchecked((int)0xC0000011);
-    private readonly byte[] _fileSd = Sd(inherit: false);
-    private readonly byte[] _dirSd = Sd(inherit: true);
+    // Built on first use (WinFsp asks for them), so the save logic can be tested off Windows.
+    private readonly Lazy<byte[]> _fileSdLazy = new(() => Sd(inherit: false));
+    private readonly Lazy<byte[]> _dirSdLazy = new(() => Sd(inherit: true));
+    private byte[] _fileSd => _fileSdLazy.Value;
+    private byte[] _dirSd => _dirSdLazy.Value;
     private readonly ConcurrentDictionary<FileHandle, byte> _open = new();
     private readonly FileIds _ids = new();
     /// <summary>Files whose last save failed (for the red badge in Explorer); cleared by the next successful save.</summary>
@@ -66,6 +69,33 @@ internal sealed class SeyfFileSystem(SeyfVolume volume, Action touch, Action<str
             catch (Exception e) when (e is not OutOfMemoryException)
             {
                 SaveError(h.Node, $"saving a file failed: {e.GetType().Name}"); // content-free: never a message that could hold a name
+                ok = false;
+            }
+        }
+        // Files already closed whose save failed: their changes are only in memory, so they must be saved (or the
+        // caller told) before a lock or unmount wipes them.
+        foreach (var n in _failed.Keys.ToList())
+        {
+            if (!n.Dirty || _open.Keys.Any(h => h.Node == n)) continue;
+            try
+            {
+                Run(volume.CloseAsync(volume.Open(n), ct)); // a close saves a dirty file and keeps it if that fails
+                if (!n.Dirty) Saved(n);
+                else ok = false;
+            }
+            catch (FsException e)
+            {
+                SaveError(n, $"saving a file failed: {e.Reason}");
+                ok = false;
+            }
+            catch (OperationCanceledException)
+            {
+                SaveError(n, "saving a file took too long");
+                ok = false;
+            }
+            catch (Exception e) when (e is not OutOfMemoryException)
+            {
+                SaveError(n, $"saving a file failed: {e.GetType().Name}");
                 ok = false;
             }
         }

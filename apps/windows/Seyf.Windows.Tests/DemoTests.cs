@@ -79,6 +79,27 @@ public sealed class DemoTests
         return 0;
     });
 
+#pragma warning disable CA1416 // SeyfFileSystem is Windows-only, but these calls don't touch WinFsp or Windows APIs
+    [Fact]
+    public Task Lock_flush_retries_closed_files_whose_save_failed() => WithVolume(new DemoOptions { FailUploads = true }, (backend, v) =>
+    {
+        var fs = new SeyfFileSystem(v, () => { }, _ => { });
+        fs.Create("\\Unsaved.txt", 0, 0, 0, null!, 0, out var node, out var desc, out _, out _);
+        v.WriteAsync((FileHandle)desc, 0, new byte[] { 1, 2, 3 }).GetAwaiter().GetResult();
+        fs.Cleanup(node, desc, "\\Unsaved.txt", 0); // the copy ends: the save fails
+        fs.Close(node, desc);
+        Assert.Equal(1, fs.FailedSaves);
+        Assert.False(fs.FlushAll(default)); // Lock must hear about it (it asks before losing the changes)
+        Assert.Equal(1, fs.FailedSaves);
+
+        backend.Options.FailUploads = false;
+        Assert.True(fs.FlushAll(default)); // and saves it once the server takes it
+        Assert.Equal(0, fs.FailedSaves);
+        Assert.Equal(BadgeState.Stored, Badges.Of(v.Peek("\\Unsaved.txt")));
+        return Task.FromResult(0);
+    });
+#pragma warning restore CA1416
+
     [Fact]
     public Task Attention_seed_has_an_incomplete_and_an_unreadable_file() => WithVolume(new DemoOptions { Attention = true }, async (_, v) =>
     {
