@@ -293,14 +293,15 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
   color: var(--accent);
 }
 
-/* text inputs: the parent wraps the <input> in a span.pf-v5-c-form-control and draws its border in ::before/::after */
+/* text inputs: the parent wraps the <input> in a span.pf-v5-c-form-control and draws its border in ::before/::after.
+   One plain field: 10px corners, a solid neutral border, focus = lime border only. */
 .si-card .pf-v5-c-form-control {
-  --pf-v5-c-form-control--BackgroundColor: var(--v-input);
+  --pf-v5-c-form-control--BackgroundColor: #111113;
   --pf-v5-c-form-control--Color: #fff;
-  height: 48px;
-  border: 1px solid var(--v-input-line);
-  border-radius: 14px;
-  background: var(--v-input);
+  height: 46px;
+  border: 1px solid #2a2b2f;
+  border-radius: 10px;
+  background: #111113;
   color: #fff;
   overflow: hidden;
 }
@@ -311,7 +312,7 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
 .si-card .pf-v5-c-form-control > input,
 .si-card .pf-v5-c-form-control > select {
   height: 100%;
-  padding: 0 16px;
+  padding: 0 14px;
   border: 0;
   background: transparent;
   color: #fff;
@@ -320,27 +321,45 @@ body.seyf span:not([class*='fa-']):not(.fas):not(.far):not(.fa) {
 }
 .si-card .pf-v5-c-form-control:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px rgba(218, 244, 63, 0.18);
 }
 .si-card .pf-v5-c-form-control.pf-m-error {
   border-color: #ff8274;
 }
+
+/* password + show/hide: one field with the eye inside it, not two boxes */
 .si-card .pf-v5-c-input-group {
-  gap: 8px;
+  gap: 0;
+  height: 46px;
+  border: 1px solid #2a2b2f;
+  border-radius: 10px;
+  background: #111113;
+  overflow: hidden;
 }
-/* show/hide password and restart-login buttons */
+.si-card .pf-v5-c-input-group:focus-within {
+  border-color: var(--accent);
+}
+.si-card .pf-v5-c-input-group:has(.pf-m-error) {
+  border-color: #ff8274;
+}
+.si-card .pf-v5-c-input-group .pf-v5-c-form-control {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
 .si-card .pf-v5-c-button.pf-m-control {
-  height: 48px;
-  min-width: 48px;
-  border: 1px solid var(--v-input-line);
-  border-radius: 14px;
-  background: var(--v-input);
+  height: 100%;
+  min-width: 44px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--v-gray);
 }
 .si-card .pf-v5-c-button.pf-m-control::after {
   display: none;
 }
-.si-card .pf-v5-c-button.pf-m-control:hover {
+.si-card .pf-v5-c-button.pf-m-control:hover,
+.si-card .pf-v5-c-button.pf-m-control:focus-visible {
   color: var(--text);
 }
 

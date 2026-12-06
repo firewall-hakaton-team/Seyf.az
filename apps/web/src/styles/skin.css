@@ -2947,8 +2947,16 @@ a.appdl-row:hover {
   font-weight: 500;
 }
 .si-field .input {
-  height: 48px;
-  border-radius: 14px;
+  height: 46px;
+  padding: 0 14px;
+  border: 1px solid #2a2b2f;
+  border-radius: 10px;
+  background: #111113;
+}
+.si-field .input:focus {
+  border-color: var(--accent);
+  box-shadow: none;
+  outline: none;
 }
 .si-note {
   margin: -2px 0 2px;
