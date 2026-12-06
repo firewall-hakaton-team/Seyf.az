@@ -150,8 +150,8 @@
     <svg class="si-squares" viewBox="0 0 600 600" focusable="false">
       <g transform="rotate(45 300 300)">
         <#list 0..8 as i>
-          <#assign size = 520 - i * 54>
-          <rect class="si-sq" x="${300 - size / 2}" y="${300 - size / 2}" width="${size}" height="${size}" rx="${46 - i * 3}" />
+          <#assign size = 400 - i * 40>
+          <rect class="si-sq" x="${300 - size / 2}" y="${300 - size / 2}" width="${size}" height="${size}" rx="${36 - i * 3}" />
         </#list>
       </g>
     </svg>

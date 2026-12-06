@@ -48,8 +48,8 @@ function Art() {
     <svg className="si-squares" viewBox="0 0 600 600" aria-hidden="true" focusable="false">
       <g transform="rotate(45 300 300)">
         {SQUARES.map((i) => {
-          const size = 520 - i * 54;
-          return <rect key={i} className="si-sq" x={300 - size / 2} y={300 - size / 2} width={size} height={size} rx={46 - i * 3} />;
+          const size = 400 - i * 40;
+          return <rect key={i} className="si-sq" x={300 - size / 2} y={300 - size / 2} width={size} height={size} rx={36 - i * 3} />;
         })}
       </g>
     </svg>
