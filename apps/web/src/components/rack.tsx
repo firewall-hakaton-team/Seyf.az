@@ -404,10 +404,6 @@ export function LanyardStage({ count, tabs, children }: { count: number; tabs: R
         </div>
       </header>
       {children}
-      <footer className="ly-foot">
-        <span>Only this browser can open them.</span>
-        <span>Hover to shimmer · Click to flip · Drag to move</span>
-      </footer>
     </section>
   );
 }
