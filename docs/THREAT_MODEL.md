@@ -101,6 +101,7 @@ The desktop app is a second trusted client with the same crypto (`seyf-drive-v1`
 8. **Key verification is first-contact trust** unless users compare fingerprints out of band.
 9. **Guest links are only as strong as the two channels.** Whoever holds both the link and the code can open the file. The server together with the guest's mailbox can try all 2^40 codes offline against the stored verifier. Strictly confidential refuses guests for this reason. The sender name a guest sees comes from the server; the guest has no pinned key to compare.
 10. **A file-request link lets anyone who holds it upload.** The e-mail code proves only that the uploader reads that mailbox; it is not an identity. Members see such files as external. The policy verdict comes from the uploader's browser and can be faked.
+11. **Sign-in shares the app's origin.** Keycloak is served at `/auth` on the app origin so an installed app (iOS home screen) keeps the whole sign-in inside itself; on a separate origin iOS opens a browser sheet that cannot see the app's PKCE state. Consequence: script running on the app origin could also drive the sign-in page. The app's CSP (`script-src 'self'`, Trusted Types, no inline script) is what prevents that, and script on the app origin could already read keys in memory, so this adds little. Keycloak's pages keep their own CSP; only `/auth/realms/seyf/*` and `/auth/resources/*` are proxied.
 
 ## 6. Out of scope
 

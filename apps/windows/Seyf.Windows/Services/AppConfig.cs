@@ -8,7 +8,7 @@ namespace Seyf.Windows.Services;
 internal sealed record AppConfig
 {
     public string ApiBase { get; init; } = "https://seyf.localhost/api";
-    public string Issuer { get; init; } = "https://auth.seyf.localhost/realms/seyf";
+    public string Issuer { get; init; } = "https://seyf.localhost/auth/realms/seyf";
     public string ClientId { get; init; } = "seyf-windows";
     public int RedirectPort { get; init; } = 47613;
     public string WebApp { get; init; } = "https://seyf.localhost/";

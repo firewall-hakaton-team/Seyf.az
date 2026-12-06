@@ -11,7 +11,7 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 export const ORIGINS = {
   app: 'https://seyf.localhost',
   store: 'https://s3.seyf.localhost',
-  auth: 'https://auth.seyf.localhost',
+  auth: 'https://seyf.localhost/auth',
   view: 'https://view.seyf.localhost',
   mail: 'https://mail.seyf.localhost',
 };
