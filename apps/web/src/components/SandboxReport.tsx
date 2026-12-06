@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { SandboxReputation, SandboxResultResponse } from '@seyf/contracts';
 import { IconAlert, IconShieldCheck } from './Icons';
-import { Badge, CopyButton, type Tone } from './ui';
+import { CopyButton } from './ui';
 import { formatDateTime } from '../lib/format';
 
 /**
@@ -39,11 +39,7 @@ const VERDICT = {
   clean: { word: 'No threats found', advice: 'None of the checks found anything harmful.' },
 } as const;
 
-const SEV: Record<Severity, { word: string; tone: Tone }> = {
-  high: { word: 'High', tone: 'danger' },
-  medium: { word: 'Medium', tone: 'warn' },
-  low: { word: 'Low', tone: 'neutral' },
-};
+const SEV: Record<Severity, { word: string }> = { high: { word: 'High' }, medium: { word: 'Medium' }, low: { word: 'Low' } };
 
 /** Findings that mean the file is a program or a script, i.e. something a detonation would run. */
 const RUNNABLE = new Set(['EXECUTABLE_PE', 'EXECUTABLE_ELF', 'EXECUTABLE_MACHO', 'SCRIPT_EXTENSION']);
@@ -151,7 +147,7 @@ export function SandboxReport({ r, name }: { r: SandboxResultResponse; name: str
               <tr key={i}>
                 <td className="muted">{x.check}</td>
                 <td>{x.result}</td>
-                <td>{x.sev ? <Badge tone={SEV[x.sev].tone}>{SEV[x.sev].word}</Badge> : <span className="muted">–</span>}</td>
+                <td>{x.sev ? <span className={`sbx-sev ${x.sev}`}>{SEV[x.sev].word}</span> : <span className="muted">–</span>}</td>
               </tr>
             ))}
           </tbody>

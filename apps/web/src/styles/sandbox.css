@@ -119,3 +119,24 @@
   overflow-wrap: anywhere;
   min-width: 0;
 }
+
+/* Severity: a quiet pill, coloured only for medium and high. */
+.sbx-sev {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--text-2) 10%, transparent);
+}
+.sbx-sev.medium {
+  color: var(--warn);
+  background: var(--warn-soft);
+}
+.sbx-sev.high {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
