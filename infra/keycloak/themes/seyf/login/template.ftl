@@ -260,7 +260,6 @@
     </div>
     <div class="si-foot">
         <@loginFooter.content/>
-        <p>FireWall 26 · Track C2</p>
     </div>
   </main>
 </div>

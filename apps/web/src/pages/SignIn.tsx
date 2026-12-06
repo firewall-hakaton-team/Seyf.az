@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 import { BrandMark } from '../components/Icons';
 import { signIn } from '../lib/auth';
 
@@ -9,6 +9,39 @@ import { signIn } from '../lib/auth';
  * Classes only (no style attributes: CSP style-src 'self').
  */
 const SQUARES = Array.from({ length: 9 }, (_, i) => i);
+
+/** Hovering the art makes the squares spin and pulse much faster, eased in and out (WAAPI playbackRate, no styles). */
+const FAST = 7;
+const RAMP_MS = 700;
+function useSpeedUpOnHover(ref: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
+    let rate = 1;
+    let frame = 0;
+    const rampTo = (target: number) => {
+      cancelAnimationFrame(frame);
+      const from = rate;
+      const start = performance.now();
+      const step = (now: number) => {
+        const t = Math.min(1, (now - start) / RAMP_MS);
+        rate = from + (target - from) * (1 - Math.pow(1 - t, 3));
+        for (const a of el.getAnimations({ subtree: true })) a.updatePlaybackRate(rate);
+        if (t < 1) frame = requestAnimationFrame(step);
+      };
+      frame = requestAnimationFrame(step);
+    };
+    const fast = () => rampTo(FAST);
+    const slow = () => rampTo(1);
+    el.addEventListener('pointerenter', fast);
+    el.addEventListener('pointerleave', slow);
+    return () => {
+      cancelAnimationFrame(frame);
+      el.removeEventListener('pointerenter', fast);
+      el.removeEventListener('pointerleave', slow);
+    };
+  }, [ref]);
+}
 
 function Art() {
   return (
@@ -25,6 +58,8 @@ function Art() {
 
 export function SignInPage() {
   const [email, setEmail] = useState('');
+  const art = useRef<HTMLDivElement>(null);
+  useSpeedUpOnHover(art);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,7 +86,7 @@ export function SignInPage() {
 
   return (
     <main className="si">
-      <div className="si-art" aria-hidden="true">
+      <div className="si-art" aria-hidden="true" ref={art}>
         <Art />
         <p className="si-art-kicker">Encrypted in your browser</p>
         <p className="si-art-title">The server sees nothing</p>
@@ -93,7 +128,6 @@ export function SignInPage() {
           </p>
         </form>
 
-        <p className="si-foot">Firewall 26 · Track C2</p>
       </div>
     </main>
   );
