@@ -194,7 +194,7 @@
         fctx.shadowBlur = 0;
       }
       if (T >= P_MORPH) {
-        var pa = clamp((T - P_MORPH) / .2), pw = Math.min(260, W * .5);
+        var pa = clamp((T - P_MORPH) / .2), pw = W - 32; // the full width, 16px in from each side
         fctx.globalAlpha = pa; fctx.fillStyle = css(deep); fctx.fillRect(16, Hh - 42, pw, 4);
         fctx.fillStyle = css(AC); fctx.fillRect(16, Hh - 42, pw * ease((T - P_MORPH) / (P_DISS - P_MORPH)), 4);
       }
