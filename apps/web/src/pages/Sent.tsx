@@ -207,7 +207,7 @@ export function SentPage() {
                     return (
                       <div className="recip" key={r.userId}>
                         <div className="ellipsis">
-                          <span className="strong">{r.displayName || r.email}</span> <span className="muted">· {r.email}</span>
+                          <span className="strong">{r.displayName || r.email}</span> <span className="muted gap-l">{r.email}</span>
                           <div className="muted tiny">
                             {r.opensUsed}/{r.maxOpens} opens
                             {r.lastOpenAt ? ` · last ${formatDateTime(r.lastOpenAt)}` : ''}
@@ -234,7 +234,7 @@ export function SentPage() {
                     return (
                       <div className="recip" key={g.linkId}>
                         <div className="ellipsis">
-                          <span className="strong">{g.email}</span> <span className="muted">· guest link</span>
+                          <span className="strong">{g.email}</span> <span className="muted gap-l">guest link</span>
                           <div className="muted tiny">
                             {g.opensUsed}/{g.maxOpens} opens
                             {g.lastOpenAt ? ` · last ${formatDateTime(g.lastOpenAt)}` : ''}

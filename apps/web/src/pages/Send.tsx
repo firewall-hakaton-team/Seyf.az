@@ -469,7 +469,7 @@ export function SendPage() {
                 <div className="spacer ellipsis">
                   <div className="strong ellipsis">{sanitizeFileName(f.name)}</div>
                   <div className="muted small">
-                    {formatBytes(f.size)} · {f.type}
+                    {formatBytes(f.size)}<span className="gap-l">{f.type}</span>
                   </div>
                 </div>
                 {f.scan.s === 'done' ? (
@@ -627,7 +627,7 @@ export function SendPage() {
                     </span>
                     <div className="spacer ellipsis">
                       <div className="strong ellipsis">{g}</div>
-                      <div className="muted small">Guest link · no account</div>
+                      <div className="muted small">Guest link, no account</div>
                     </div>
                     <button type="button" className="icon-btn" aria-label={`Remove ${g}`} onClick={() => setGuests((l) => l.filter((x) => x !== g))}>
                       <IconX />
@@ -778,7 +778,7 @@ export function SendPage() {
         </div>
 
         {/* Summary */}
-        <aside className="card sticky-side summary" aria-labelledby="summary-title" data-shot="summary">
+        <aside className="card sticky-side summary on-enamel" aria-labelledby="summary-title" data-shot="summary">
           <div className="card-head">
             <h2 id="summary-title">Summary</h2>
           </div>
@@ -1134,7 +1134,7 @@ I will give you the access code separately.`,
             {members.map((r) => (
               <div className="recip" key={r.userId}>
                 <div className="ellipsis">
-                  <span className="strong">{r.displayName || r.email}</span> <span className="muted">· {r.email}</span>
+                  <span className="strong">{r.displayName || r.email}</span> <span className="muted gap-l">{r.email}</span>
                   <div className="mt-4">
                     <Fingerprint value={r.fpText} />
                   </div>

@@ -99,7 +99,7 @@ export function TransfersPanel({ uploads, downloads }: { uploads: UploadQueue; d
             key={t.id}
             icon={<IconUpload />}
             name={t.name}
-            detail={`${formatBytes(t.size)} · ${t.state === 'done' ? 'encrypted and stored' : `${t.stored} of ${t.chunks} chunks stored`}`}
+            detail={`${formatBytes(t.size)}, ${t.state === 'done' ? 'encrypted and stored' : `${t.stored} of ${t.chunks} chunks stored`}`}
             fraction={uploadFraction(t)}
             state={UPLOAD_STATE[t.state]}
             error={t.error}

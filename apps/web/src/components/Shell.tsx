@@ -137,7 +137,7 @@ export function Shell({ children }: { children: ReactNode }) {
         Skip to content
       </a>
 
-      <header className="topbar">
+      <header className="topbar on-enamel">
         <button ref={menuBtn} type="button" className="icon-btn" aria-label="Menu" aria-expanded={drawer} aria-controls="sidebar" onClick={() => setDrawer((d) => !d)}>
           {drawer ? <IconX /> : <IconMenu />}
         </button>
@@ -149,7 +149,7 @@ export function Shell({ children }: { children: ReactNode }) {
         </Link>
       </header>
 
-      <aside className="side" id="sidebar" ref={side} aria-label="Sidebar">
+      <aside className="side on-enamel" id="sidebar" ref={side} aria-label="Sidebar">
         <Link to="/" className="brand side-brand" aria-label="Seyf, inbox">
           <Logo />
         </Link>
@@ -161,9 +161,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <NavItem to="/drive" icon={<IconDrive />} label="My files" path={path} />
           <NavItem to="/sent" icon={<IconOutbox />} label="Sent" path={path} />
           <NavItem to="/requests" icon={<IconUpload />} label="File requests" path={path} />
-          <div className="nav-section" aria-hidden="true">
-            People and keys
-          </div>
+          <div className="nav-gap" aria-hidden="true" />
           <NavItem to="/contacts" icon={<IconUsers />} label="Contacts" path={path} />
           <NavItem to="/guardian-requests" icon={<IconKey />} label="Guardian requests" path={path} />
           {isApprover ? <NavItem to="/approvals" icon={<IconCheck />} label="Approvals" path={path} /> : null}

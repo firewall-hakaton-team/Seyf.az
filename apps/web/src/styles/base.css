@@ -252,3 +252,7 @@ ul.plain {
     scroll-behavior: auto !important;
   }
 }
+/* separates a secondary value from the one before it, instead of a middle dot */
+.gap-l {
+  margin-left: var(--space-2);
+}

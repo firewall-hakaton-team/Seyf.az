@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { IconRefresh } from './Icons';
+import { DialProgress } from './Dial';
 
 /*
  * Feedback: a field that refuses a value shakes briefly and shows why under it; one that accepts it shows
@@ -95,7 +96,7 @@ export function ProgressButton({
       aria-label={state === 'busy' ? `${label}: ${pct}%` : state === 'done' ? doneLabel : undefined}
       onClick={onClick}
     >
-      {state === 'busy' ? <span className="spinner" aria-hidden="true" /> : state === 'done' ? <DrawnTick className="pbtn-tick" /> : null}
+      {state === 'busy' ? <DialProgress value={progress} className="pbtn-dial" /> : state === 'done' ? <DrawnTick className="pbtn-tick" /> : null}
       <span>{state === 'busy' ? `Sending… ${pct}%` : state === 'done' ? doneLabel : label}</span>
     </button>
   );

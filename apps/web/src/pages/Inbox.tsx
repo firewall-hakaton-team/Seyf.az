@@ -81,18 +81,18 @@ export function InboxPage() {
                       <div className="title">
                         {i.external ? (
                           <>
-                            {i.external.email} <span className="muted small">· external, through your file request</span>
+                            {i.external.email} <span className="muted small gap-l">external, through your file request</span>
                           </>
                         ) : (
                           <>
-                            {i.senderDisplayName || i.senderEmail} <span className="muted small">· {i.senderEmail}</span>
+                            {i.senderDisplayName || i.senderEmail} <span className="muted small gap-l">{i.senderEmail}</span>
                           </>
                         )}
                       </div>
                       <div className="meta">
                         <LabelChip label={i.label} />
                         <span>{formatDateTime(i.createdAt)}</span>
-                        <span>
+                        <span className={i.openable && Date.parse(i.expiresAt) - now < 86_400_000 ? 'warn-text' : undefined}>
                           <IconClock /> <Countdown until={i.expiresAt} now={now} />
                         </span>
                         <span>
@@ -102,7 +102,7 @@ export function InboxPage() {
                     </div>
                   </div>
                   <div className="row list-end">
-                    <Badge tone={st.tone}>{st.text}</Badge>
+                    {i.openable ? null : <Badge tone={st.tone}>{st.text}</Badge>}
                     <IconChevronRight width={18} height={18} className="muted" />
                   </div>
                 </Link>

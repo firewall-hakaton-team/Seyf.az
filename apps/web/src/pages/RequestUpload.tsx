@@ -357,7 +357,7 @@ export function RequestUploadPage({ requestId }: { requestId: string }) {
               </label>
               {file ? (
                 <div className="small">
-                  <span className="strong break">{file.name}</span> <span className="muted">· {formatBytes(file.size)}</span>
+                  <span className="strong break">{file.name}</span> <span className="muted gap-l">{formatBytes(file.size)}</span>
                 </div>
               ) : null}
               {scan.s === 'running' ? <div className="small muted">Checking for sensitive data…</div> : null}

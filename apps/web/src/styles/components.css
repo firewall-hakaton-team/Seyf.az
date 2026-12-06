@@ -212,6 +212,11 @@
   width: 18px;
   height: 18px;
 }
+.pbtn-dial {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
 .pbtn.busy:disabled,
 .pbtn.done:disabled {
   opacity: 1;
@@ -1346,4 +1351,140 @@ dialog.modal[open] {
 .dz-glyph {
   width: 18px;
   height: 18px;
+}
+
+/* ---------- enamel surface ----------
+   A dark island in either theme (the Send summary): the theme tokens are remapped to enamel and brass,
+   so every component inside keeps working and the main action turns brass. */
+.on-enamel {
+  color-scheme: dark;
+  --surface: var(--enamel);
+  --surface-2: var(--enamel-2);
+  --surface-3: var(--enamel-3);
+  --border: var(--enamel-line);
+  --border-strong: #3F5D4F;
+  --text: var(--enamel-text);
+  --text-2: #CCD6CE;
+  --muted: var(--enamel-muted);
+  --accent: var(--brass);
+  --accent-hover: var(--brass-2);
+  --accent-ink: var(--brass-ink);
+  --accent-soft: #3A3315;
+  --focus: var(--brass);
+  --ok: #85CC87;
+  --ok-soft: #173A22;
+  --warn: #F4A25C;
+  --warn-soft: #3A3417;
+  --danger: #F58B84;
+  --danger-soft: #42221B;
+  --label-public: var(--enamel-muted);
+  --label-internal: #7CD2AE;
+  --label-confidential: #F4A25C;
+  --label-strict: #F58B84;
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--enamel);
+}
+.on-enamel :focus-visible {
+  outline-color: var(--brass);
+}
+
+/* ---------- the dial (components/Dial.tsx) ---------- */
+.dial {
+  display: block;
+  overflow: visible;
+  color: var(--brass);
+}
+.dial-bezel {
+  fill: none;
+  stroke: var(--enamel-line);
+  stroke-width: 1.5;
+}
+.dial-plate {
+  fill: var(--enamel-2);
+}
+.dial-minor {
+  stroke: var(--enamel-muted);
+  stroke-width: 0.8;
+  opacity: 0.55;
+}
+.dial-major {
+  stroke: var(--enamel-text);
+  stroke-width: 1.6;
+}
+.dial-num {
+  fill: var(--enamel-muted);
+  font-family: var(--font-sans);
+  font-size: 9px;
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+.dial-knob {
+  fill: var(--enamel-3);
+  stroke: var(--enamel-line);
+}
+.dial-grip {
+  fill: none;
+  stroke: var(--enamel-line);
+  stroke-width: 6;
+  stroke-dasharray: 1.2 2.2;
+}
+.dial-knob-mark,
+.dial-index {
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+.dial-index {
+  fill: currentColor;
+  stroke-width: 1;
+  stroke-linejoin: round;
+}
+.dial-face {
+  transform-box: view-box;
+  transform-origin: 100px 100px;
+}
+/* The one authored motion: the combination is dialled once, right, left, right, and the dial settles. */
+.dial-turn .dial-face {
+  animation: dial-turn var(--motion-slow) cubic-bezier(0.3, 0, 0.2, 1) 200ms both;
+}
+@keyframes dial-turn {
+  0% {
+    transform: rotate(-200deg);
+  }
+  45% {
+    transform: rotate(48deg);
+  }
+  75% {
+    transform: rotate(-14deg);
+  }
+  100% {
+    transform: rotate(0deg);
+  }
+}
+.dial-progress {
+  display: block;
+}
+.dial-progress-track {
+  stroke: currentColor;
+  stroke-width: 14;
+  opacity: 0.3;
+}
+.dial-progress-lit {
+  stroke: currentColor;
+  stroke-width: 14;
+}
+/* a disabled main action on enamel is a quiet plate, not faded brass */
+.on-enamel .btn-primary:disabled,
+.on-enamel .btn-primary[aria-disabled='true'] {
+  opacity: 1;
+  background: var(--enamel-2);
+  border-color: var(--enamel-line);
+  color: var(--enamel-muted);
+}
+.on-enamel .pbtn.busy:disabled,
+.on-enamel .pbtn.done:disabled {
+  background: var(--brass);
+  border-color: var(--brass);
+  color: var(--brass-ink);
 }

@@ -21,6 +21,7 @@ ${px(t.space, 'space-').join('\n')}
 ${px(t.radius, 'radius-').join('\n')}
 ${vars(t.motion, 'motion-').join('\n')}
 ${px(t.layout, 'layout-').join('\n')}
+${vars(t.color.enamel, '').join('\n')}
 }
 
 :root,
@@ -38,6 +39,7 @@ ${scheme('dark').join('\n')}
   :root {
     --motion-fast: 0ms;
     --motion-base: 0ms;
+    --motion-slow: 0ms;
   }
 }
 `;
@@ -60,6 +62,12 @@ for (const s of ['light', 'dark']) for (const [f, b] of PAIRS) {
   const r = ratio(t.color[s][f], t.color[s][b]);
   if (r < 4.5) { bad++; console.error(`AA FAIL ${s}: ${f} on ${b} = ${r.toFixed(2)}`); }
 }
+// The sidebar is enamel in both themes.
+const E = t.color.enamel;
+for (const [f, b] of [['enamel-text', 'enamel'], ['enamel-muted', 'enamel'], ['enamel-text', 'enamel-3'], ['brass', 'enamel'], ['brass', 'enamel-3'], ['brass-ink', 'brass']]) {
+  const r = ratio(E[f], E[b]);
+  if (r < 4.5) { bad++; console.error(`AA FAIL enamel: ${f} on ${b} = ${r.toFixed(2)}`); }
+}
 if (bad) process.exit(1);
 
 if (process.argv.includes('--check')) {
@@ -67,5 +75,5 @@ if (process.argv.includes('--check')) {
   console.log('tokens.css up to date; contrast AA ok');
 } else {
   fs.writeFileSync(out, css);
-  console.log(`wrote ${path.relative(process.cwd(), out)}; contrast AA ok (${PAIRS.length * 2} pairs)`);
+  console.log(`wrote ${path.relative(process.cwd(), out)}; contrast AA ok (${PAIRS.length * 2 + 6} pairs)`);
 }

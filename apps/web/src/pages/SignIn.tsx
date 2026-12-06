@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Dial } from '../components/Dial';
 import { Logo } from '../components/Icons';
 import { signIn } from '../lib/auth';
 
@@ -36,8 +37,15 @@ export function SignInPage() {
 
   return (
     <main className="signin" data-signin="">
-      <div className="signin-box">
+      <section className="signin-door on-enamel" aria-label="Seyf">
         <Logo className="signin-logo" />
+        <Dial className="signin-dial dial-turn" />
+        <p className="signin-claim">
+          Files leave your browser already locked.
+          <span>Only the people you send them to can open them.</span>
+        </p>
+      </section>
+      <div className="signin-box">
         <h1>Sign in to Seyf</h1>
         <p className="muted">Use your company account. You enter your password on your company’s sign-in page, not here.</p>
 
@@ -77,7 +85,6 @@ export function SignInPage() {
           </button>
         </p>
       </div>
-      <p className="signin-foot tiny muted">Files are encrypted in your browser before they leave it.</p>
     </main>
   );
 }

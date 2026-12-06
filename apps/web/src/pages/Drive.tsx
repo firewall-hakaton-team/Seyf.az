@@ -393,8 +393,8 @@ export function DrivePage({ dirId }: { dirId: string | null }) {
         <div className="usage">
           <span className="small">
             <span className="strong">{formatBytes(stats.usedSpace)}</span>
-            {stats.quota > 0 ? ` of ${formatBytes(stats.quota)} used` : ' used'} · {plural(files, 'file', 'files')}
-            {top ? <span className="muted"> · most space: {mimeLabel(top.mime)}</span> : null}
+            {stats.quota > 0 ? ` of ${formatBytes(stats.quota)} used, ` : ' used, '}{plural(files, 'file', 'files')}
+            {top ? <span className="muted gap-l">Most space: {mimeLabel(top.mime)}</span> : null}
           </span>
           {stats.quota > 0 ? <progress className="bar" max={1} value={quotaFrac} aria-label={`${Math.round(quotaFrac * 100)}% of quota used`} /> : null}
         </div>

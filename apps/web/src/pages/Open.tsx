@@ -675,14 +675,14 @@ function ResultView({
                     {result.files.map((f, i) => (
                       <li key={i}>
                         <button type="button" className={`file-choice ${i === selected ? 'active' : ''}`} aria-pressed={i === selected} onClick={() => onSelect(i)}>
-                          <span className="ellipsis">{f.name}</span> <span className="muted">· {formatBytes(f.meta.size)}</span>
+                          <span className="ellipsis">{f.name}</span> <span className="muted gap-l">{formatBytes(f.meta.size)}</span>
                         </button>
                       </li>
                     ))}
                   </ul>
                 ) : (
                   <>
-                    {file.name} <span className="muted">· {formatBytes(file.meta.size)}</span>
+                    {file.name} <span className="muted gap-l">{formatBytes(file.meta.size)}</span>
                   </>
                 )}
               </dd>

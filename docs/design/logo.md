@@ -22,12 +22,13 @@ All three options are drawn on a 16-unit grid as a single filled path, so they s
 
 - [logo/seyf-mark.svg](logo/seyf-mark.svg): the mark, `currentColor`. In the app: `BrandMark` and `Logo` in `apps/web/src/components/Icons.tsx` (the path is `MARK_PATH`).
 - [logo/seyf-logo.svg](logo/seyf-logo.svg): mark and wordmark. The wordmark is "Seyf" set in IBM Plex Sans SemiBold, 15/16 of the mark's height, 6 units after it. In the app the wordmark is live text, not outlines.
-- [logo/seyf-app-icon.svg](logo/seyf-app-icon.svg): white mark on Seyf blue, square, for app and home-screen icons. The PNGs in `apps/web/public/icons/` are rendered from it.
-- `apps/web/public/favicon.svg`: the mark in Seyf blue, lighter blue in dark mode.
+- [logo/seyf-app-icon.svg](logo/seyf-app-icon.svg): brass mark on green enamel, square, for app and home-screen icons. The PNGs in `apps/web/public/icons/` are rendered from it.
+- `apps/web/public/favicon.svg`: the mark in enamel green, brass in dark mode.
 
 ## Colour
 
-- Light: `accent` `#2F49C7` on light surfaces. Dark: `#93A5FF`. One colour only: black, white or the accent.
+- On paper: enamel green `#1B5A43`. On the green sidebar and dark surfaces: brass `#E5BE77`. One colour at a time: brass, green, black or white.
+- Why green and brass: the subject is a safe. Old safes are painted steel, enamelled dark green, with a brass dial and handle. The palette comes from that object, not from a SaaS template.
 - Minimum size: 16 px. Clear space around it: at least 4 px at 16 px, a quarter of the mark's width above that.
 
 The Windows app (Avalonia) can use the same path and the colours from `design/tokens.json`. Its `seyf.ico` is not changed in this branch.

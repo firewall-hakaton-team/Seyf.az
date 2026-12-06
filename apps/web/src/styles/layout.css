@@ -45,7 +45,7 @@
 /* the sidebar's column keeps its colour below the sticky sidebar on long pages */
 @media (min-width: 901px) {
   .app {
-    background: linear-gradient(to right, var(--surface) calc(var(--layout-sidebar) - 1px), var(--border) 0 var(--layout-sidebar), var(--bg) 0);
+    background: linear-gradient(to right, var(--enamel) var(--layout-sidebar), var(--bg) 0);
   }
 }
 
@@ -57,13 +57,52 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-4) var(--space-3);
-  background: var(--surface);
-  border-right: 1px solid var(--border);
+  padding: var(--space-5) var(--space-3) var(--space-4);
+  background: var(--enamel);
+  color: var(--enamel-text);
   overflow-y: auto;
+  scrollbar-color: var(--enamel-line) transparent;
+}
+/* The sidebar is the safe's door: green enamel in both themes, brass for the dial and the main action. */
+.side .logo,
+.side .brand,
+.side .brand:hover {
+  color: var(--enamel-text);
+}
+.side .logo-mark,
+.topbar .logo-mark {
+  color: var(--brass);
+}
+.side :focus-visible,
+.topbar :focus-visible {
+  outline-color: var(--brass);
+}
+.side .btn-primary {
+  background: var(--brass);
+  border-color: var(--brass);
+  color: var(--brass-ink);
+}
+.side .btn-primary:hover:not(:disabled) {
+  background: var(--brass-2);
+  border-color: var(--brass-2);
+}
+.side .btn-secondary {
+  background: transparent;
+  border-color: var(--enamel-line);
+  color: var(--enamel-text);
+}
+.side .btn-secondary:hover:not(:disabled) {
+  background: var(--enamel-2);
 }
 .side-brand {
-  padding: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+.side-brand .logo-mark {
+  width: 24px;
+  height: 24px;
+}
+.side-brand .logo-word {
+  font-size: var(--text-lg);
 }
 .side-cta {
   margin: 0 0 var(--space-1);
@@ -80,7 +119,7 @@
   min-height: 36px;
   padding: 0 var(--space-3);
   border-radius: var(--radius-md);
-  color: var(--text-2);
+  color: var(--enamel-muted);
   text-decoration: none;
   font-weight: var(--weight-medium);
   transition: background-color var(--motion-fast) var(--motion-ease), color var(--motion-fast) var(--motion-ease);
@@ -88,25 +127,20 @@
 .nav-item svg {
   width: 18px;
   height: 18px;
-  color: var(--muted);
 }
 .nav-item:hover {
-  background: var(--surface-2);
-  color: var(--text);
+  background: var(--enamel-2);
+  color: var(--enamel-text);
 }
 .nav-item[aria-current='page'] {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--enamel-3);
+  color: var(--enamel-text);
 }
 .nav-item[aria-current='page'] svg {
-  color: var(--accent);
+  color: var(--brass);
 }
-.nav-section {
-  margin: var(--space-4) var(--space-3) var(--space-1);
-  font-size: var(--text-xs);
-  line-height: var(--leading-xs);
-  font-weight: var(--weight-medium);
-  color: var(--muted);
+.nav-gap {
+  height: var(--space-4);
 }
 .side-foot {
   margin-top: auto;
@@ -114,7 +148,7 @@
   flex-direction: column;
   gap: var(--space-2);
   padding-top: var(--space-3);
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--enamel-line);
 }
 .side-status {
   display: inline-flex;
@@ -123,12 +157,12 @@
   padding: var(--space-1) var(--space-3);
   font-size: var(--text-xs);
   line-height: var(--leading-xs);
-  color: var(--muted);
+  color: var(--enamel-muted);
   text-decoration: none;
   border-radius: var(--radius-sm);
 }
 .side-status:hover {
-  color: var(--text);
+  color: var(--enamel-text);
 }
 .side-status svg {
   width: 14px;
@@ -149,12 +183,17 @@
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
+  color: var(--enamel-text);
   text-align: left;
   cursor: pointer;
 }
 .account-btn:hover,
 .account-btn[aria-expanded='true'] {
-  background: var(--surface-2);
+  background: var(--enamel-2);
+}
+.account-btn .avatar {
+  background: var(--enamel-3);
+  color: var(--enamel-text);
 }
 .account-name {
   flex: 1 1 auto;
@@ -163,7 +202,10 @@
 .account-chev {
   width: 16px;
   height: 16px;
-  color: var(--muted);
+  color: var(--enamel-muted);
+}
+.menu {
+  color: var(--text);
 }
 .menu {
   position: absolute;
@@ -271,8 +313,18 @@
     gap: var(--space-2);
     height: 56px;
     padding: 0 var(--space-2);
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
+    background: var(--enamel);
+    color: var(--enamel-text);
+  }
+  .topbar .icon-btn {
+    color: var(--enamel-text);
+  }
+  .topbar .icon-btn:hover {
+    background: var(--enamel-2);
+  }
+  .topbar .brand,
+  .topbar .brand:hover {
+    color: var(--enamel-text);
   }
   .side {
     position: fixed;
@@ -445,12 +497,16 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-5) var(--space-5);
-  background: var(--surface);
-  border-right: 1px solid var(--border);
+  background: var(--enamel);
 }
 .boot-side .logo {
   margin-bottom: var(--space-4);
+  color: var(--enamel-text);
 }
+.boot-side .logo-mark {
+  color: var(--brass);
+}
+
 .boot i,
 .sk-row i {
   display: block;
@@ -458,6 +514,7 @@
   background: var(--surface-2);
 }
 .boot-side i {
+  background: var(--enamel-2);
   height: 14px;
   width: 70%;
 }
@@ -485,8 +542,6 @@
     align-items: center;
     height: 56px;
     padding: 0 var(--space-4);
-    border-right: 0;
-    border-bottom: 1px solid var(--border);
   }
   .boot-side i {
     display: none;
@@ -529,45 +584,105 @@
   justify-content: center;
 }
 
-/* ---------- sign-in ---------- */
+/* ---------- sign-in: the safe door on the left, the form on paper ---------- */
 .signin {
   min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+}
+.signin-door {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-6);
-  padding: var(--space-6) var(--space-4);
+  gap: var(--space-10);
+  padding: var(--space-16) var(--space-8);
+  overflow: hidden;
 }
-.signin-box {
-  width: min(400px, 100%);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  padding: var(--space-8);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-}
-.signin-logo {
-  margin-bottom: var(--space-2);
+.signin-door .signin-logo {
+  position: absolute;
+  top: var(--space-6);
+  left: var(--space-8);
 }
 .signin-logo .logo-mark {
   width: 24px;
   height: 24px;
+  color: var(--brass);
+}
+.signin-logo .logo-word {
+  font-size: var(--text-lg);
+}
+.signin-dial {
+  width: min(400px, 52vh, 80%);
+  height: auto;
+}
+.signin-claim {
+  max-width: 36ch;
+  text-align: center;
+  font-size: var(--text-lg);
+  line-height: var(--leading-lg);
+  font-weight: var(--weight-medium);
+  text-wrap: balance;
+}
+.signin-claim span {
+  display: block;
+  margin-top: var(--space-2);
+  font-size: var(--text-base);
+  line-height: var(--leading-base);
+  font-weight: var(--weight-regular);
+  color: var(--muted);
+}
+.signin-box {
+  align-self: center;
+  justify-self: center;
+  width: min(380px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-8) var(--space-4);
+}
+.signin-box h1 {
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+  letter-spacing: -0.02em;
 }
 .signin-alt {
-  padding-top: var(--space-3);
+  padding-top: var(--space-4);
   border-top: 1px solid var(--border);
   color: var(--muted);
 }
-.signin-foot {
-  text-align: center;
-}
-@media (max-width: 480px) {
+@media (max-width: 860px) {
+  .signin {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .signin-door {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: var(--space-5);
+    padding: var(--space-16) var(--space-5) var(--space-6);
+  }
+  .signin-door .signin-logo {
+    left: var(--space-5);
+    top: var(--space-5);
+  }
+  .signin-dial {
+    width: 112px;
+    flex: none;
+  }
+  .signin-claim {
+    text-align: left;
+    font-size: var(--text-md);
+    line-height: var(--leading-md);
+  }
+  .signin-claim span {
+    font-size: var(--text-sm);
+    line-height: var(--leading-sm);
+  }
   .signin-box {
-    padding: var(--space-6) var(--space-5);
+    align-self: start;
+    padding-top: var(--space-6);
   }
 }
 
