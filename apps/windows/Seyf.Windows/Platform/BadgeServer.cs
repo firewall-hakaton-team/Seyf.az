@@ -24,7 +24,7 @@ namespace Seyf.Windows.Platform;
 internal sealed class BadgeServer : IDisposable
 {
     internal const string Key = @"Software\Seyf\Badges";
-    private const int Listeners = 4;
+    private const int Listeners = 16; // Explorer asks from several threads at once; the DLL retries when all are busy
     private const int MaxWatched = 4096;
 
     private readonly SeyfVolume _volume;
@@ -35,6 +35,7 @@ internal sealed class BadgeServer : IDisposable
     private readonly ConcurrentDictionary<string, BadgeState> _watched = new(StringComparer.OrdinalIgnoreCase);
     private readonly Timer _timer;
     private int _ticking;
+    private readonly PipeSecurity _security = CurrentUserOnly();
 
     public BadgeServer(SeyfVolume volume, string driveLetter, Func<Node, bool> saveFailed)
     {
@@ -104,14 +105,16 @@ internal sealed class BadgeServer : IDisposable
         }
     }
 
-    private NamedPipeServerStream Create()
+    private static PipeSecurity CurrentUserOnly()
     {
-        var me = WindowsIdentity.GetCurrent().User!;
         var security = new PipeSecurity();
-        security.AddAccessRule(new PipeAccessRule(me, PipeAccessRights.ReadWrite | PipeAccessRights.CreateNewInstance, AccessControlType.Allow));
-        return NamedPipeServerStreamAcl.Create(_pipe, PipeDirection.InOut, Listeners, PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous, 0, 0, security);
+        security.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User!, PipeAccessRights.ReadWrite | PipeAccessRights.CreateNewInstance, AccessControlType.Allow));
+        return security;
     }
+
+    private NamedPipeServerStream Create() =>
+        NamedPipeServerStreamAcl.Create(_pipe, PipeDirection.InOut, Listeners, PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous, 0, 0, _security);
 
     private void Watch(string path, BadgeState state)
     {
@@ -119,14 +122,25 @@ internal sealed class BadgeServer : IDisposable
         _watched[path] = state;
     }
 
-    /// <summary>Re-checks the items Explorer showed; tells Explorer about every one whose badge changed.</summary>
+    /// <summary>
+    /// Re-checks the items Explorer showed and tells Explorer about every one whose badge changed. Files being saved, or
+    /// whose save failed, are announced even if Explorer never asked about them (a new file being copied in, or a question
+    /// that didn't get through), so their arrows or red X show without waiting for the copy to end.
+    /// </summary>
     private void Tick()
     {
         if (Interlocked.Exchange(ref _ticking, 1) == 1) return;
         try
         {
-            if (_watched.IsEmpty) return;
             var busy = Busy();
+            foreach (var (rel, state) in busy)
+            {
+                var path = _letter + ":" + rel;
+                if (_watched.TryGetValue(path, out var known) && known == state) continue;
+                Watch(path, state);
+                Shell.UpdateItem(path);
+            }
+            if (_watched.IsEmpty) return;
             foreach (var (path, old) in _watched)
             {
                 if (_stop.IsCancellationRequested) return;

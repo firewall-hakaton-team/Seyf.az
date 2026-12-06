@@ -121,7 +121,7 @@ static BOOL io(HANDLE h, BOOL write, void *buf, DWORD n)
     if (!ov.hEvent) return FALSE;
     ok = write ? WriteFile(h, buf, n, NULL, &ov) : ReadFile(h, buf, n, NULL, &ov);
     if (!ok && GetLastError() == ERROR_IO_PENDING) {
-        if (WaitForSingleObject(ov.hEvent, 250) != WAIT_OBJECT_0) {
+        if (WaitForSingleObject(ov.hEvent, 500) != WAIT_OBJECT_0) {
             CancelIoEx(h, &ov);
             GetOverlappedResult(h, &ov, &done, TRUE);
             CloseHandle(ov.hEvent);
@@ -134,21 +134,42 @@ static BOOL io(HANDLE h, BOOL write, void *buf, DWORD n)
     return ok;
 }
 
-static BYTE ask(const wchar_t *pipe, const wchar_t *path)
+/*
+ * Connects to the app's pipe. Explorer asks about many items at once from several threads, so every pipe instance can
+ * be busy (ERROR_PIPE_BUSY) or between two clients (ERROR_FILE_NOT_FOUND for a moment): wait and try again, up to
+ * about 400 ms in all, rather than answer "no badge" (Explorer would not ask again until the item changes).
+ */
+static HANDLE connect_pipe(const wchar_t *pipe)
+{
+    for (int attempt = 0; attempt < 8; attempt++) {
+        HANDLE h = CreateFileW(pipe, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
+        DWORD err;
+        if (h != INVALID_HANDLE_VALUE) return h;
+        err = GetLastError();
+        if (err == ERROR_PIPE_BUSY) WaitNamedPipeW(pipe, 50);
+        else if (err == ERROR_FILE_NOT_FOUND) Sleep(25);
+        else return INVALID_HANDLE_VALUE;
+    }
+    return INVALID_HANDLE_VALUE;
+}
+
+/* The state (0..4), or -1 if the app didn't answer: then nothing is cached, so the next question asks again. */
+static int ask(const wchar_t *pipe, const wchar_t *path)
 {
     size_t len = lstrlenW(path);
     BYTE req[2 + MAXPATH * 2];
     BYTE state = 0;
     HANDLE h;
     if (len == 0 || len >= MAXPATH) return 0;
-    h = CreateFileW(pipe, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
-    if (h == INVALID_HANDLE_VALUE && GetLastError() == ERROR_PIPE_BUSY && WaitNamedPipeW(pipe, 100))
-        h = CreateFileW(pipe, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, NULL);
-    if (h == INVALID_HANDLE_VALUE) return 0;
+    h = connect_pipe(pipe);
+    if (h == INVALID_HANDLE_VALUE) return -1;
     req[0] = (BYTE)(len & 0xFF);
     req[1] = (BYTE)(len >> 8);
     memcpy(req + 2, path, len * 2);
-    if (!io(h, TRUE, req, (DWORD)(2 + len * 2)) || !io(h, FALSE, &state, 1) || state > BADGES) state = 0;
+    if (!io(h, TRUE, req, (DWORD)(2 + len * 2)) || !io(h, FALSE, &state, 1) || state > BADGES) {
+        CloseHandle(h);
+        return -1;
+    }
     CloseHandle(h);
     return state;
 }
@@ -157,13 +178,16 @@ static BYTE state_of(const wchar_t *path)
 {
     wchar_t drive, pipe[160];
     BYTE s;
+    int answer;
     if (!path) return 0;
     read_config(&drive, pipe, 160);
     /* only "X:\something" on the Seyf drive; the drive root itself has no badge */
     if (!drive || !path[0] || path[1] != L':' || path[2] != L'\\' || !path[3]) return 0;
     if (upper(path[0]) != drive) return 0;
     if (cache_get(path, &s)) return s;
-    s = ask(pipe, path);
+    answer = ask(pipe, path);
+    if (answer < 0) return 0;
+    s = (BYTE)answer;
     cache_put(path, s);
     return s;
 }
