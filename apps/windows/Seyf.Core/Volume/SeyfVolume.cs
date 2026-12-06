@@ -140,6 +140,57 @@ public sealed class SeyfVolume : IDisposable
         return node;
     }
 
+    /// <summary>
+    /// The node at <paramref name="path"/> from the listings already in memory, whatever their age; null if any folder on
+    /// the way was never listed, or after lock. Never touches the network: for quick status questions (Explorer badges).
+    /// </summary>
+    public Node? Peek(string path)
+    {
+        if (_disposed) return null;
+        lock (_meta)
+        {
+            if (_disposed) return null;
+            var node = Root;
+            foreach (var part in Split(path))
+            {
+                if (!node.IsDir || !_dirs.TryGetValue(node.Id, out var d)) return null;
+                var next = d.Children.FirstOrDefault(k => string.Equals(k.Name, part, StringComparison.OrdinalIgnoreCase));
+                if (next is null) return null;
+                node = next;
+            }
+            return node;
+        }
+    }
+
+    /// <summary>
+    /// Paths ("\a\b.txt") of listed files with changes not yet on the server (being written, or created and not uploaded),
+    /// from memory only. Folders containing one are "syncing" in Explorer.
+    /// </summary>
+    public List<(string Path, Node Node)> BusyPaths()
+    {
+        var found = new List<(string, Node)>();
+        if (_disposed) return found;
+        lock (_meta)
+        {
+            if (_disposed) return found;
+            var stack = new Stack<(Node Dir, string Path)>();
+            stack.Push((Root, ""));
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            while (stack.Count > 0)
+            {
+                var (dir, path) = stack.Pop();
+                if (!seen.Add(dir.Id) || !_dirs.TryGetValue(dir.Id, out var d)) continue;
+                foreach (var c in d.Children)
+                {
+                    var p = path + "\\" + c.Name;
+                    if (c.IsDir) stack.Push((c, p));
+                    else if (c.Dirty || c.Pending) found.Add((p, c));
+                }
+            }
+        }
+        return found;
+    }
+
     public async Task<Node> RequireAsync(string path, CancellationToken ct = default) =>
         await ResolveAsync(path, ct) ?? throw new FsException(NtStatus.ObjectNameNotFound, "not found");
 
