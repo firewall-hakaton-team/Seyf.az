@@ -4,18 +4,60 @@
              xmlns:v="using:Seyf.Windows.Views"
              x:Class="Seyf.Windows.Views.SignInView"
              x:DataType="vm:SignInViewModel">
-  <Grid ColumnDefinitions="5*,7*">
+  <!-- The web sign-in screen (apps/web/src/pages/SignIn.tsx, skin.css .si-*): art on the left, "Welcome back!" and one
+       glass card on the right. As on the web, this app never sees a password: Sign in opens the company sign-in page in
+       the browser (OIDC + PKCE). There is no email field: the Windows sign-in doesn't pass a login hint. -->
+  <UserControl.Styles>
+    <Style Selector="Border.si-card">
+      <Setter Property="Padding" Value="24" />
+      <Setter Property="CornerRadius" Value="24" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="#24FFFFFF" />
+      <Setter Property="BoxShadow" Value="inset 0 1 0 0 #1AFFFFFF, 0 24 60 -24 #CC000000" />
+      <Setter Property="Background">
+        <LinearGradientBrush StartPoint="20%,0%" EndPoint="80%,100%">
+          <GradientStop Offset="0.2" Color="#D128292D" />
+          <GradientStop Offset="0.9" Color="#E6161619" />
+        </LinearGradientBrush>
+      </Setter>
+    </Style>
+    <!-- .si-card enters with a short rise (si-in, 520 ms) -->
+    <Style Selector="Window:not(.reduced) Border.si-card">
+      <Style.Animations>
+        <Animation Duration="0:0:0.52" Easing="CubicEaseOut" FillMode="Backward">
+          <KeyFrame Cue="0%"><Setter Property="Opacity" Value="0" /><Setter Property="TranslateTransform.Y" Value="12" /></KeyFrame>
+          <KeyFrame Cue="100%"><Setter Property="Opacity" Value="1" /><Setter Property="TranslateTransform.Y" Value="0" /></KeyFrame>
+        </Animation>
+      </Style.Animations>
+    </Style>
+    <!-- .si-primary: lime with a soft glow; .si-ghost: quiet outline -->
+    <Style Selector="Button.si-primary">
+      <Setter Property="MinHeight" Value="46" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Effect">
+        <DropShadowEffect BlurRadius="26" OffsetX="0" OffsetY="0" Color="#47DAF43F" />
+      </Setter>
+    </Style>
+    <Style Selector="Button.si-ghost">
+      <Setter Property="MinHeight" Value="46" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="FontSize" Value="13" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid ColumnDefinitions="*,*">
     <v:BrandPanel />
-    <Grid Grid.Column="1">
-      <Button Classes="ghost sm" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,18,22,0" Command="{Binding OpenSettingsCommand}">
+
+    <Grid Grid.Column="1" RowDefinitions="Auto,*,Auto">
+      <Button Classes="ghost sm" HorizontalAlignment="Right" Margin="0,18,22,0" Command="{Binding OpenSettingsCommand}">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <v:Icon Data="{StaticResource I.Gear}" Width="14" Height="14" />
           <TextBlock Text="SERVER SETTINGS" />
         </StackPanel>
       </Button>
 
-      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="430" Spacing="22">
-        <Border Classes="inner" IsVisible="{Binding IsDemo}" BorderBrush="{StaticResource Warn}" BorderThickness="1" Background="{StaticResource WarnSoft}">
+      <StackPanel Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" Width="400" Spacing="0" Margin="0,0,0,12">
+        <Border Classes="inner" IsVisible="{Binding IsDemo}" BorderBrush="{StaticResource Warn}" BorderThickness="1" Background="{StaticResource WarnSoft}" Margin="0,0,0,24">
           <Grid ColumnDefinitions="Auto,*">
             <v:Icon Data="{StaticResource I.Warning}" Foreground="{StaticResource Warn}" Width="16" Height="16" Margin="0,0,12,0" VerticalAlignment="Top" />
             <TextBlock Grid.Column="1" FontSize="13" Foreground="{StaticResource Ink2}" TextWrapping="Wrap"
@@ -23,57 +65,61 @@
           </Grid>
         </Border>
 
-        <!-- Ready -->
-        <StackPanel Spacing="22" IsVisible="{Binding !IsWaiting}">
-          <StackPanel Spacing="8">
-            <TextBlock Classes="h1" Text="Sign in to Seyf" />
-            <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="Seyf opens your browser to sign in with your organisation account. You never type your password into this app." />
-          </StackPanel>
-          <Button Classes="primary big" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding SignInCommand}">
-            <StackPanel Orientation="Horizontal" Spacing="10">
-              <v:Icon Data="{StaticResource I.Globe}" Width="16" Height="16" />
-              <TextBlock Text="SIGN IN WITH YOUR BROWSER" VerticalAlignment="Center" />
+        <TextBlock HorizontalAlignment="Center" FontSize="32" FontWeight="Bold" Foreground="White" LetterSpacing="-0.3" Text="Welcome back!" />
+        <TextBlock HorizontalAlignment="Center" TextAlignment="Center" Margin="0,10,0,36" FontSize="14" Foreground="{StaticResource Muted}" TextWrapping="Wrap"
+                   Text="Sign in with your company account." />
+
+        <Border Classes="si-card">
+          <Border.RenderTransform><TranslateTransform /></Border.RenderTransform>
+          <StackPanel Spacing="14">
+            <!-- Ready -->
+            <StackPanel Spacing="14" IsVisible="{Binding !IsWaiting}">
+              <TextBlock FontSize="12" Foreground="{StaticResource Muted2}" TextWrapping="Wrap" LineHeight="18"
+                         Text="Seyf opens your company's sign-in page in your browser. You enter your password there, never here." />
+              <Button Classes="primary big si-primary" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding SignInCommand}"
+                      AutomationProperties.Name="Sign in">
+                <TextBlock Text="SIGN IN" />
+              </Button>
+              <Grid ColumnDefinitions="*,Auto,*">
+                <Rectangle Height="1" Fill="#1AFFFFFF" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Margin="12,0" FontSize="12" Foreground="{StaticResource Muted2}" Text="or" />
+                <Rectangle Grid.Column="2" Height="1" Fill="#1AFFFFFF" VerticalAlignment="Center" />
+              </Grid>
+              <Button Classes="si-ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding OpenWebAppCommand}">
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <v:Icon Data="{StaticResource I.External}" Width="13" Height="13" />
+                  <TextBlock Text="New here? Set up your keys in the web app" />
+                </StackPanel>
+              </Button>
             </StackPanel>
-          </Button>
-          <Border Classes="inner">
-            <Grid ColumnDefinitions="Auto,*">
-              <Border Classes="chip" Margin="0,0,12,0"><v:Icon Data="{StaticResource I.Shield}" /></Border>
-              <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                <TextBlock Classes="small muted" Text="Server" />
-                <TextBlock Text="{Binding ServerName}" FontWeight="Medium" Foreground="White" TextTrimming="CharacterEllipsis" />
-              </StackPanel>
-            </Grid>
-          </Border>
-        </StackPanel>
 
-        <!-- Waiting for the browser -->
-        <StackPanel Spacing="22" IsVisible="{Binding IsWaiting}">
-          <ProgressBar IsIndeterminate="True" />
-          <StackPanel Spacing="8">
-            <TextBlock Classes="h1" Text="Continue in your browser" />
-            <TextBlock Classes="muted" TextWrapping="Wrap"
-                       Text="Finish signing in in the browser tab that just opened. When it says you're signed in, come back here: Seyf continues by itself." />
+            <!-- Waiting for the browser -->
+            <StackPanel Spacing="14" IsVisible="{Binding IsWaiting}">
+              <ProgressBar IsIndeterminate="True" />
+              <TextBlock FontSize="18" FontWeight="Bold" Foreground="White" Text="Continue in your browser" />
+              <TextBlock FontSize="13" Foreground="{StaticResource Muted}" TextWrapping="Wrap" LineHeight="19"
+                         Text="Finish signing in in the browser tab that just opened. When it says you're signed in, come back here: Seyf continues by itself." />
+              <Grid ColumnDefinitions="*,10,Auto">
+                <Button Classes="si-ghost" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Command="{Binding OpenAgainCommand}">
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <v:Icon Data="{StaticResource I.External}" Width="13" Height="13" />
+                    <TextBlock Text="Open the page again" />
+                  </StackPanel>
+                </Button>
+                <Button Grid.Column="2" Classes="ghost si-ghost" Content="Cancel" Command="{Binding CancelCommand}" />
+              </Grid>
+            </StackPanel>
+
+            <TextBlock Classes="error" FontSize="12" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
           </StackPanel>
-          <StackPanel Orientation="Horizontal" Spacing="10">
-            <Button Command="{Binding OpenAgainCommand}">
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <v:Icon Data="{StaticResource I.External}" Width="13" Height="13" />
-                <TextBlock Text="OPEN THE PAGE AGAIN" />
-              </StackPanel>
-            </Button>
-            <Button Classes="ghost" Content="CANCEL" Command="{Binding CancelCommand}" />
-          </StackPanel>
-        </StackPanel>
+        </Border>
 
-        <TextBlock Classes="error" Text="{Binding Error}" IsVisible="{Binding Error, Converter={x:Static ObjectConverters.IsNotNull}}" />
-
-        <Rectangle Height="1" Fill="{StaticResource Line}" Opacity="0.6" />
-        <StackPanel Spacing="6">
-          <TextBlock Classes="small muted" TextWrapping="Wrap" Text="New to Seyf? Sign in once in the web app to create your keys, then come back." />
-          <Button Classes="link" HorizontalAlignment="Left" Command="{Binding OpenWebAppCommand}">Open Seyf in the browser</Button>
-        </StackPanel>
+        <TextBlock HorizontalAlignment="Center" Margin="0,18,0,0" FontSize="13" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis">
+          <Run Text="Server  " /><Run Text="{Binding ServerName}" Foreground="White" FontWeight="SemiBold" />
+        </TextBlock>
       </StackPanel>
+
+      <TextBlock Grid.Row="2" HorizontalAlignment="Center" Margin="0,0,0,22" FontSize="12" Foreground="{StaticResource Muted2}" Text="Firewall 26 · Track C2" />
     </Grid>
   </Grid>
 </UserControl>
