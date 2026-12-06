@@ -1,7 +1,8 @@
 /**
  * Leak canary (crypto-spec section 16). The sender's browser puts a canary URL into a DOCX before encryption and
  * registers SHA-256(token) here. When a decrypted copy is opened outside Seyf, Word fetches the URL: the event goes
- * into the audit chain and the sender gets one content-free mail per hour at most.
+ * into the audit chain (once per opening: Word's burst of requests within a minute is one event) and the sender
+ * gets one content-free mail per hour at most.
  *
  * The public route is no oracle: known, unknown and malformed tokens get the same response, after the same lookup;
  * the audit write and the mail happen after the response, off the request's timing.
@@ -19,6 +20,8 @@ import { isOwner, requireFound, requireUser } from '../policy/policy.js';
 export const CANARY_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const TOKEN_HASH = /^[A-Za-z0-9_-]{43}$/;
 export const CANARY_MAIL_INTERVAL_MS = 60 * 60 * 1000;
+/** Hits closer than this to the last recorded one belong to the same opening (Word sends a burst). */
+export const CANARY_OPEN_WINDOW_MS = 60 * 1000;
 const USER_AGENT_MAX = 200;
 
 export function canaryMessage(to: string, appOrigin: string): MailMessage {
@@ -98,18 +101,21 @@ export class CanaryService {
     let mailTo: string | null = null;
     try {
       await this.db.tx(async (c) => {
-        const r = await c.query<{ email: string; due: boolean }>(
+        const r = await c.query<{ email: string; due: boolean; fresh: boolean }>(
           `SELECT u.email,
-                  (k.last_mail_at IS NULL OR k.last_mail_at <= clock_timestamp() - make_interval(secs => $2::double precision / 1000)) AS due
+                  (k.last_mail_at IS NULL OR k.last_mail_at <= clock_timestamp() - make_interval(secs => $2::double precision / 1000)) AS due,
+                  (k.last_trigger_at IS NULL OR k.last_trigger_at <= clock_timestamp() - make_interval(secs => $3::double precision / 1000)) AS fresh
              FROM transfer_canary k
              JOIN transfer t ON t.id = k.transfer_id
              JOIN app_user u ON u.id = t.owner_id
             WHERE k.transfer_id = $1
               FOR UPDATE OF k`,
-          [transferId, CANARY_MAIL_INTERVAL_MS],
+          [transferId, CANARY_MAIL_INTERVAL_MS, CANARY_OPEN_WINDOW_MS],
         );
         const row = r.rows[0];
-        if (!row) return;
+        // the rest of a burst for an opening already recorded: nothing to add
+        if (!row || !row.fresh) return;
+        await c.query('UPDATE transfer_canary SET last_trigger_at = clock_timestamp() WHERE transfer_id = $1', [transferId]);
         if (row.due && this.mailer.enabled) {
           await c.query('UPDATE transfer_canary SET last_mail_at = clock_timestamp() WHERE transfer_id = $1', [transferId]);
           mailTo = row.email;
