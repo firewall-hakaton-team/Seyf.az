@@ -39,6 +39,9 @@ services:
     environment:
       SEYF_SCHEME: http://
       SEYF_TLS: proxy
+      # The host's front proxy on the "front" network. Narrow it to that proxy's address if the
+      # network has other members: anything listed here may name the client IP.
+      SEYF_TRUSTED_PROXIES: ${SEYF_TRUSTED_PROXIES:-private_ranges}
     networks:
       internal: {}
       front:
