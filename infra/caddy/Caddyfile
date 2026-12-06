@@ -227,11 +227,12 @@
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
+		# SAMEORIGIN, not DENY: Mailpit shows the Raw and HTML tabs in frames of its own origin.
+		X-Frame-Options "SAMEORIGIN"
 		Referrer-Policy "no-referrer"
 		Cache-Control "no-store"
 		# Mailpit's own CSP wins on its pages; this only covers replies that carry none (the 401).
-		?Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		?Content-Security-Policy "default-src 'none'; frame-ancestors 'self'"
 		-Server
 		-Via
 	}
