@@ -64,6 +64,9 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = usePath();
   const name = me.displayName || me.email;
   const title = pageTitle(path);
+  useEffect(() => {
+    document.title = `${title} · Seyf`;
+  }, [title]);
   const app = useRef<HTMLDivElement>(null);
   const topbar = useRef<HTMLElement>(null);
   const rail = useRef<HTMLElement>(null);
@@ -91,7 +94,8 @@ export function Shell({ children }: { children: ReactNode }) {
     <div className="app" ref={app}>
       <aside className="sidenav" ref={rail} data-dock="">
         <Link to="/" className="sidenav-brand" aria-label="Seyf, inbox">
-          SEYF
+          <img src="/favicon.svg" alt="" width="28" height="28" />
+          <span>Seyf</span>
         </Link>
         <hr className="sidenav-hr" />
         <nav className="sidenav-nav" aria-label="Main">
@@ -142,10 +146,6 @@ export function Shell({ children }: { children: ReactNode }) {
 
       <div className="main">
         <header className="navbar" ref={topbar}>
-          <div className="nav-crumbs">
-            <div className="crumb">Seyf</div>
-            <div className="crumb-title">{title}</div>
-          </div>
           <div className="navbar-right">
             <AppDownload />
             <NavTools name={name} ownFp={ownFp} />
