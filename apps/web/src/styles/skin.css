@@ -386,52 +386,67 @@ a {
   stroke-linejoin: round;
 }
 
-/* theme button: a sun whose rays fold away while a bite slides over it, leaving a moon
-   (after web.dev "Building a theme switch component"). Transform/opacity only. */
+/* theme switch: sun on the left, moon on the right, a knob that slides to the active side */
 .nt-theme {
+  position: relative;
+  display: block;
+  width: 60px;
+  height: 32px;
   padding: 0;
-  border: 0;
-  background: transparent;
+  border: 1px solid var(--v-line);
+  border-radius: 16px;
+  background: var(--v-inner);
+  color: var(--v-gray);
   cursor: pointer;
+  transition: border-color 160ms var(--ease-out);
   -webkit-tap-highlight-color: transparent;
 }
-.nt-theme svg {
-  width: 20px;
-  height: 20px;
-  overflow: visible;
+.nt-theme:hover {
+  border-color: rgb(var(--ch) / 0.3);
 }
-.sm-body,
-.sm-bite,
-.sm-rays {
-  transform-box: fill-box;
-  transform-origin: center;
-  transition: transform 320ms var(--ease-out), opacity 220ms var(--ease-out);
+.nt-theme:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }
-.sm-body {
-  fill: currentColor;
+.nt-theme-ico {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  width: 14px;
+  height: 14px;
+  margin-top: -7px;
+  opacity: 0.7;
 }
-.sm-bite {
-  transform: translate(8px, -8px);
+.nt-theme-ico.sun {
+  left: 8px;
 }
-.sm-rays {
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
+.nt-theme-ico.moon {
+  right: 8px;
 }
-.nt-theme.on .sm-body {
-  transform: scale(1.55);
+.nt-theme-ico svg,
+.nt-theme-knob svg {
+  width: 14px;
+  height: 14px;
 }
-.nt-theme.on .sm-bite {
-  transform: translate(0, 0);
+.nt-theme-knob {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--bg);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  transition: transform 220ms var(--ease-out);
 }
-.nt-theme.on .sm-rays {
-  opacity: 0;
-  transform: rotate(-30deg) scale(0.5);
+.nt-theme.on .nt-theme-knob {
+  transform: translateX(28px);
 }
 @media (prefers-reduced-motion: reduce) {
-  .sm-body,
-  .sm-bite,
-  .sm-rays {
+  .nt-theme-knob {
     transition: none;
   }
 }
