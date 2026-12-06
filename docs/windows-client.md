@@ -90,7 +90,7 @@ Items on the Seyf drive carry a OneDrive-style badge, with the same states and c
 | Tick: stored | "Uploaded" / no badge on a finished file (tone `ok`) | lime `#daf43f`, ink tick | file: `Readable`, `Finished`, not `Dirty`, not `Pending`. Folder: nothing below it syncing or failed |
 | Arrows: syncing | "Encrypting", "Uploading", "Uploading n%" (tone `info`) | tile `#1c1d21`, white arrows | `Dirty` (written in Explorer, not saved yet) or `Pending` (created here, first upload not done). Folder: a file below it is syncing |
 | `!`: needs attention | "Incomplete", "Can't be opened" (tone `warn`) | amber `#f2b54a`, ink `!` | `!Finished` (an upload that never completed) or `!Readable` (the key doesn't open it: not shared with these keys). Folders never get it |
-| X: failed | "Failed" (tone `danger`) | red `#ff5f5f`, white X | the drive's last save of the file failed and it still has unsaved changes (`SeyfFileSystem.SaveFailed`; cleared by the next successful save). Folder: a file below it failed |
+| X: failed | "Failed" (tone `danger`) | red `#ff5f5f`, white X | the drive's last save of the file failed and it still has unsaved changes (`SeyfFileSystem.SaveFailed`; cleared by the next successful save). Folder: a file below it failed. The sidebar also says how many files couldn't be saved, until they are |
 | none | | | not listed in memory yet, the drive root, or Seyf is locked or not running |
 
 A tampered file (`Broken` in the demo) has a readable key and a complete upload, so it gets the tick until it is read:
@@ -130,7 +130,7 @@ Windows' own handlers that can be up to four of OneDrive's, typically its least 
 `HKLM\...\ShellIconOverlayIdentifiers` shows the order.
 
 Rebuild the DLL after changing `seyf_badges.c`: `sh apps/windows/SeyfBadges/build.sh path/to/zig` (zig 0.14.1; the
-build is reproducible, SHA-256 of the checked-in DLL: `22e219d3d6fb5254cd287305ce8fd93e76b046686d6ee42cfcffbbd2843fb0d1`).
+build is reproducible, SHA-256 of the checked-in DLL: `52df82062cec8956d5551c9a0eaf9867e6bc0cfda962aed930e445bcb33eeedf`).
 Badge icons: `python3 apps/windows/tools/make_icon.py`.
 
 ## What the drive does
@@ -227,18 +227,21 @@ Build from source on Windows with the .NET 8 SDK:
 
 ```powershell
 pwsh apps/windows/publish.ps1      # runs every test in Seyf.sln, then publishes
+# or, with Windows PowerShell 5.1:
+powershell -ExecutionPolicy Bypass -File apps/windows/publish.ps1
 ```
 
 The output is `apps/windows/publish/`:
 
 | File | What |
 |---|---|
-| `Seyf.exe` | the whole app in one self-contained file (libsodium inside; no .NET runtime needed) |
+| `Seyf.exe` | the app, self-contained (libsodium inside; no .NET runtime needed) |
+| `winfsp-msil.dll` | the WinFsp .NET wrapper. It must stay a separate file: it finds its own version through its file path, which a single-file bundle doesn't have, and without it the drive can't mount |
 | `seyf.ico` | the drive icon; copied to `%LOCALAPPDATA%\Seyf\` when the drive mounts |
 | `Badges\` | `SeyfBadges.dll` and the four badge icons; copied to `%ProgramFiles%\Seyf\Badges\` by `--install-badges` |
 
 The script stops if any of them is missing. To install, copy the whole `publish` folder anywhere, such as
-`%LOCALAPPDATA%\Programs\Seyf\`; `Seyf.exe` alone runs too, but without the drive icon file and without badge setup.
+`%LOCALAPPDATA%\Programs\Seyf\`; `Seyf.exe` needs `winfsp-msil.dll` beside it for the drive; `seyf.ico` and `Badges\` only for the icon and badge setup.
 Nothing registered points into this folder, so it can be moved or deleted later (remove the badges first, below).
 To start Seyf at sign-in, put a shortcut in `shell:startup`.
 
@@ -321,6 +324,16 @@ On the Windows PC, with Docker Desktop running and Git Bash (comes with Git for 
   "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\ShellIconOverlayIdentifiers"` lists the four
   `SeyfBadge*` keys first); Explorer was restarted after that; `S:` is mounted (`reg query HKCU\Software\Seyf\Badges`
   shows `Drive` and `Pipe`); the folder has been listed (badges come from memory only, so open the folder once).
+- **Ask the app what badge a path gets** (while `S:` is mounted; prints 0 none, 1 stored, 2 syncing, 3 attention,
+  4 failed). If this is right but Explorer shows otherwise, the problem is on Explorer's side (restart it):
+  ```powershell
+  $name = (Get-ItemProperty HKCU:\Software\Seyf\Badges).Pipe -replace '^\\\\\.\\pipe\\', ''
+  $c = [IO.Pipes.NamedPipeClientStream]::new('.', $name, 'InOut'); $c.Connect(1000)
+  $b = [Text.Encoding]::Unicode.GetBytes('S:\Notes.md'); $c.Write([BitConverter]::GetBytes([uint16]($b.Length / 2)), 0, 2)
+  $c.Write($b, 0, $b.Length); $c.ReadByte(); $c.Dispose()
+  ```
+- **Badge setup failed.** The command and Settings print the reason. "in use and differs" means an older badge DLL with
+  the same version folder is loaded: restart Explorer (or Windows) and run it again.
 - **The overlay limit.** Windows uses only the first ~11 overlay handlers by name. Seyf's names sort first, so a
   handler from another app (often one of OneDrive's) loses its badge while Seyf's are installed. If an app updates and
   takes the first slots back, run **Set up badges** again: it re-reads the list and puts Seyf first again.
