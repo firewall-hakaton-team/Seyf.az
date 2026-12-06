@@ -1,0 +1,4 @@
+/* Only what the static prototype adds on top of the website's own CSS (app.css + skin.css, copied unchanged). */
+.ib-more { align-self: stretch; margin: 4px 0 0; justify-content: center; text-decoration: none; }
+.ib-grid > .ib-more { grid-column: 1 / -1; }
+.nt-pop[hidden] { display: none; }
