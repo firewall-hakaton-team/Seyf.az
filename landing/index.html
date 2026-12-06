@@ -330,10 +330,20 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-t
 .signin:active{transform:scale(.98)}
 .burger-btn{display:none;width:44px;height:44px;align-items:center;justify-content:center;border-radius:10px;border:1px solid var(--line)}
 .burger-btn svg{width:20px;height:20px}
-.mpanel{position:fixed;top:72px;left:0;right:0;z-index:49;background:var(--bg);border-bottom:1px solid var(--line);padding:8px var(--pad) 20px;font-family:var(--sans);text-transform:none;letter-spacing:0}
+.burger-btn .ic-x{display:none}
+.burger-btn[aria-expanded="true"] .ic-bars{display:none}
+.burger-btn[aria-expanded="true"] .ic-x{display:block}
+/* phone menu: a full-screen sheet under the header, big links, the sign-in as a real button */
+.mpanel{position:fixed;top:72px;left:0;right:0;bottom:0;z-index:49;display:flex;flex-direction:column;background:var(--bg);padding:20px var(--pad) calc(24px + env(safe-area-inset-bottom));font-family:var(--sans);text-transform:none;letter-spacing:0;animation:mp-in .22s cubic-bezier(.23,1,.32,1)}
 .mpanel[hidden]{display:none}
-.mpanel a{display:flex;align-items:center;min-height:52px;font-size:18px;font-weight:500;border-bottom:1px solid rgba(244,244,242,.08)}
-.mpanel a:last-child{border-bottom:0}
+@keyframes mp-in{from{opacity:0;transform:translateY(-8px)}}
+.mp-links{display:flex;flex-direction:column}
+.mp-links a{display:flex;align-items:center;justify-content:space-between;min-height:64px;font-size:30px;font-weight:600;letter-spacing:-.02em;color:var(--text);border-bottom:1px solid rgba(244,244,242,.1)}
+.mp-links a::after{content:"→";font-size:20px;font-weight:400;color:var(--dim);transition:transform .15s,color .15s}
+.mp-links a:active::after,.mp-links a:hover::after{transform:translateX(4px);color:var(--accent)}
+.mp-cta{margin-top:auto;display:flex;align-items:center;justify-content:center;height:56px;border-radius:14px;background:var(--accent);color:#141703;font-size:17px;font-weight:700}
+html.menu-open .nav{background:var(--bg)}
+html.menu-open{overflow:hidden}
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 .dl{position:relative;font-family:var(--sans);text-transform:none;letter-spacing:0}
 .dl-tab{height:44px;min-width:44px;padding:0 10px;display:flex;align-items:center;justify-content:center;gap:.5em;font-size:15px;border-radius:10px}
@@ -507,15 +517,17 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-t
       </div>
     </div>
     <a href="https://seyf.localhost" class="signin signin-nav" data-app-link>Daxil ol</a>
-    <button class="burger-btn" aria-expanded="false" aria-controls="mpanel" aria-label="Menyunu aç"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14"/></svg></button>
+    <button class="burger-btn" aria-expanded="false" aria-controls="mpanel" aria-label="Menyunu aç"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path class="ic-bars" d="M3 6h14M3 10h14M3 14h14"/><path class="ic-x" d="M5 5l10 10M15 5L5 15"/></svg></button>
   </div>
 </nav>
 <div class="mpanel" id="mpanel" hidden>
-  <a href="#top" data-go="home">Əsas</a>
-  <a href="#offer" data-go="offer">İmkanlar</a>
-  <a href="#credits" data-go="credits">Açıq mənbə</a>
-  <a href="#seyf" data-go="seyf">Seyf</a>
-  <a href="https://seyf.localhost" data-app-link>Daxil ol</a>
+  <nav class="mp-links" aria-label="Menyu">
+    <a href="#top" data-go="home">Əsas</a>
+    <a href="#offer" data-go="offer">İmkanlar</a>
+    <a href="#credits" data-go="credits">Açıq mənbə</a>
+    <a href="#seyf" data-go="seyf">Seyf</a>
+  </nav>
+  <a class="mp-cta" href="https://seyf.localhost" data-app-link>Daxil ol</a>
 </div>
 
 <!-- section 1: hero -->
@@ -851,10 +863,10 @@ else document.addEventListener('eyeloader:reveal', pageEnter, { once: true });
 
 /* ================= menu + anchors ================= */
 const burger = $('.burger-btn'), mpanel = $('#mpanel');
-function openMenu() { mpanel.hidden = false; burger.setAttribute('aria-expanded', 'true'); burger.setAttribute('aria-label', 'Menyunu bağla'); $('a', mpanel).focus(); }
+function openMenu() { mpanel.hidden = false; document.documentElement.classList.add('menu-open'); burger.setAttribute('aria-expanded', 'true'); burger.setAttribute('aria-label', 'Menyunu bağla'); $('a', mpanel).focus(); }
 function closeMenu(returnFocus) {
   if (mpanel.hidden) return;
-  mpanel.hidden = true; burger.setAttribute('aria-expanded', 'false'); burger.setAttribute('aria-label', 'Menyunu aç');
+  mpanel.hidden = true; document.documentElement.classList.remove('menu-open'); burger.setAttribute('aria-expanded', 'false'); burger.setAttribute('aria-label', 'Menyunu aç');
   if (returnFocus === true) burger.focus();
 }
 burger.addEventListener('click', () => mpanel.hidden ? openMenu() : closeMenu(true));
