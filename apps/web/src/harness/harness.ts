@@ -11,17 +11,18 @@ const DEFAULT: Session = {
   email: 'leyla@seyf.local',
   name: 'Leyla Məmmədova',
   roles: [],
-  accessToken: 'harness-token',
+  accessToken: 'harness:6f1c2b3a-4d5e-4f60-8a71-9b2c3d4e5f60',
 };
 
 export function harnessBoot(): void {
-  let s = DEFAULT;
+  // Signed in only when the tab says so (the test runner sets it, or the sign-in screen does).
+  let s: Session | null = null;
   try {
     const raw = sessionStorage.getItem('seyf-harness-user');
     if (raw) s = { ...DEFAULT, ...(JSON.parse(raw) as Partial<Session>) };
   } catch {
-    /* default */
+    /* signed out */
   }
-  harnessAdoptSession(s);
+  if (s) harnessAdoptSession(s);
   document.documentElement.dataset.harness = 'true';
 }
