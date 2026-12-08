@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { triage } from '../src/triage.ts';
-import { readEntry, listEntries, MAX_ENTRY_BYTES } from '../src/zip.ts';
+import { archiveReader, readEntry, listEntries, MAX_ENTRY_BYTES } from '../src/zip.ts';
 import { EICAR, docx, rels, zip } from './zipkit.ts';
 
 const t = (bytes: Buffer | string, name = 'file.bin') => triage(Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes, 'latin1'), name);
@@ -96,4 +96,46 @@ test('zip reader caps inflation (zip bomb) and survives garbage', () => {
   assert.equal(readEntry(bomb, e), null); // over the cap: refused, not inflated
   assert.equal(listEntries(Buffer.from('PK\u0003\u0004 not really a zip')), null);
   assert.deepEqual(t(Buffer.from('PK\u0003\u0004 not really a zip', 'latin1'), 'x.zip'), { verdict: 'clean', findings: [] });
+});
+
+/** One deflated entry, then `n` central-directory records that all point at its data (overlapping entries). */
+function overlapping(n: number): Buffer {
+  const one = zip({ 'a.bin': Buffer.alloc(MAX_ENTRY_BYTES - 1024, 0) }, true);
+  const cdAt = one.readUInt32LE(one.length - 22 + 16);
+  const cen = one.subarray(cdAt, one.length - 22);
+  const records = Array.from({ length: n }, () => cen);
+  const cd = Buffer.concat(records);
+  const end = Buffer.from(one.subarray(one.length - 22));
+  end.writeUInt16LE(n, 8);
+  end.writeUInt16LE(n, 10);
+  end.writeUInt32LE(cd.length, 12);
+  return Buffer.concat([one.subarray(0, cdAt), cd, end]);
+}
+
+test('overlapping entries are inflated once, and an archive has one inflation budget', () => {
+  const b = overlapping(2000);
+  assert.ok(b.length < 200 * 1024, 'the attack file is small');
+  const entries = listEntries(b) ?? [];
+  assert.equal(entries.length, 2000);
+  const read = archiveReader(b);
+  assert.ok(read(entries[0]!));
+  assert.equal(read(entries[1]!), null); // same data: skipped
+  const started = Date.now();
+  assert.deepEqual(t(b, 'x.zip').verdict, 'clean');
+  assert.ok(Date.now() - started < 3000, `triage took ${Date.now() - started} ms`);
+});
+
+test('separate entries that each blow the cap use up the budget instead of the CPU', () => {
+  const big = Buffer.alloc(MAX_ENTRY_BYTES + 1024, 0);
+  const files: Record<string, Buffer> = {};
+  for (let i = 0; i < 40; i++) files[`f${i}.bin`] = big;
+  const b = zip(files, true);
+  const read = archiveReader(b);
+  let tried = 0;
+  for (const e of listEntries(b) ?? []) {
+    const started = Date.now();
+    read(e);
+    if (Date.now() - started > 5) tried++;
+  }
+  assert.ok(tried <= 3, `inflated ${tried} entries`);
 });

@@ -15,8 +15,13 @@
 	skip_install_trust
 	servers {
 		protocols h1 h2
-		# Only the front proxy on the private network may set X-Forwarded-*.
-		trusted_proxies static private_ranges
+		# Who may set X-Forwarded-For. Default: nobody (127.0.0.1 is only this container), because locally
+		# browsers reach Caddy from a private Docker address and could otherwise pick their own client IP
+		# for the API's per-address rate limits. Behind a front proxy (infra/deploy/) SEYF_TRUSTED_PROXIES
+		# names it. Strict: the header is read right to left and the first untrusted address is the client,
+		# so a value the client put in front of the proxy's own entry is never used.
+		trusted_proxies static {$SEYF_TRUSTED_PROXIES:127.0.0.1/32}
+		trusted_proxies_strict
 	}
 }
 

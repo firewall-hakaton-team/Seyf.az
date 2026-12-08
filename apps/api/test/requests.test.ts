@@ -180,6 +180,22 @@ describe('file-request links (crypto-spec section 14)', () => {
     expect((await pub('post', `/api/request/${id}/email`).send({ email })).status).toBe(429);
   });
 
+  it('wrong codes per address are bounded over the link lifetime (brute force)', async () => {
+    const id = await newLink();
+    const email = 'brute@partner.test';
+    for (let round = 0; round < 3; round++) {
+      expect((await pub('post', `/api/request/${id}/email`).send({ email })).status).toBe(204);
+      const code = lastCode(email)!;
+      const wrong = code === '000000' ? '000001' : '000000';
+      for (let i = 0; i < 5; i++) expect((await pub('post', `/api/request/${id}/verify`).send({ email, code: wrong })).status).toBe(422);
+      // Move the codes out of the mail-flood window: only the lifetime bound is left.
+      await ctx.owner.query(`UPDATE request_challenge SET created_at = created_at - interval '1 hour' WHERE request_id = $1`, [id]);
+    }
+    expect((await pub('post', `/api/request/${id}/email`).send({ email })).status).toBe(429);
+    // Other addresses on the same link are not affected.
+    expect((await pub('post', `/api/request/${id}/email`).send({ email: 'other@partner.test' })).status).toBe(204);
+  });
+
   it('a token covers one upload of its own link only', async () => {
     const a = await newLink();
     const b = await newLink();

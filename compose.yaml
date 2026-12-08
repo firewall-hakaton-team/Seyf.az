@@ -254,6 +254,8 @@ services:
       # Behind another TLS proxy (infra/deploy/): SEYF_SCHEME=http:// and SEYF_TLS=proxy
       SEYF_SCHEME: ${SEYF_SCHEME:-}
       SEYF_TLS: ${SEYF_TLS:-internal}
+      # Who may set X-Forwarded-For (see infra/caddy/Caddyfile). Locally: nobody.
+      SEYF_TRUSTED_PROXIES: ${SEYF_TRUSTED_PROXIES:-127.0.0.1/32}
     # Non-root Caddy binds 80/443 through this per-container sysctl; no capabilities.
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "0"
